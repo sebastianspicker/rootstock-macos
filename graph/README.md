@@ -76,14 +76,17 @@ NEO4J_PASSWORD=CHANGE_ME bash graph/pipeline.sh examples/demo-scan.json \
   --cve-scan-export examples/cve-scan-export.json
 ```
 
-The pipeline runs inference in two stages around the vulnerability import.
-`rootstock-graph-infer --stage edges` creates the inferred relationships that
-the vulnerability importer's category heuristics read, then
-`rootstock-graph-import-vulnerabilities` links CVEs, and finally
-`rootstock-graph-infer --stage score` classifies tiers and computes risk scores
-and recommendations from both. Running `rootstock-graph-infer` without
-`--stage` does both stages in order; use the staged form, or the pipeline,
-when CVE data should influence tiers and scores.
+The pipeline runs inference in two stages around the vulnerability import:
+
+1. `rootstock-graph-infer --stage edges` creates the inferred relationships that
+   the vulnerability importer's category heuristics read.
+2. `rootstock-graph-import-vulnerabilities` links CVEs.
+3. `rootstock-graph-infer --stage score` classifies tiers and computes risk
+   scores and recommendations from both.
+
+Running `rootstock-graph-infer` without `--stage` does both stages in order; use
+the staged form, or the pipeline, when CVE data should influence tiers and
+scores.
 
 The score stage writes a `risk_score`, `risk_level` and `risk_reasons` on each
 application (the plain-language facts behind the number), and
@@ -119,22 +122,25 @@ importing (the number of removed nodes is printed). Pass
 still accepted and is the default behaviour.
 
 Besides applications and privacy grants, the import records host evidence:
-`Process` nodes (`INSTANCE_OF` an app, `PARENT_OF` their children, `RUNS_ON` the
-host), `NetworkListener` nodes (`LISTENS_ON` from the process and app,
-`EXPOSED_ON` the host, flagged `exposed` when not loopback and
-`reachable_without_firewall` when the firewall is off), `TrustedCertificate`
-nodes from the user and admin trust settings (`TRUSTS_CERTIFICATE`,
-`SAME_CERTIFICATE` when an app's signing chain uses it), `BrowserExtension`
-nodes (`HAS_EXTENSION` from the browser app) and `InstalledPackage` receipts
-(`INSTALLED_BY` from the apps they installed). Their keys start with the
-`scan_id`, so replacing a host removes them too. Account, remote-control,
-Software Update, DNS, proxy and hosts-file settings are properties of the
-Computer node. A `LaunchItem` is keyed by `item_key` (`<type>:<path>:<label>`)
-and an `XPC_Service` by its plist `path`, so two plists that share a label stay
-two nodes; both keep `label` as an indexed property. Launch items also carry
-their arguments, `DYLD_*` environment (as `KEY=value` strings), triggers, load
-state, program hash and containing app bundle. Queries 106-118 cover this
-evidence.
+
+- `Process` nodes (`INSTANCE_OF` an app, `PARENT_OF` their children, `RUNS_ON` the
+  host).
+- `NetworkListener` nodes (`LISTENS_ON` from the process and app, `EXPOSED_ON`
+  the host, flagged `exposed` when not loopback and `reachable_without_firewall`
+  when the firewall is off).
+- `TrustedCertificate` nodes from the user and admin trust settings
+  (`TRUSTS_CERTIFICATE`, `SAME_CERTIFICATE` when an app's signing chain uses it).
+- `BrowserExtension` nodes (`HAS_EXTENSION` from the browser app).
+- `InstalledPackage` receipts (`INSTALLED_BY` from the apps they installed).
+
+Their keys start with the `scan_id`, so replacing a host removes them too.
+Account, remote-control, Software Update, DNS, proxy and hosts-file settings are
+properties of the Computer node. A `LaunchItem` is keyed by `item_key`
+(`<type>:<path>:<label>`) and an `XPC_Service` by its plist `path`, so two
+plists that share a label stay two nodes; both keep `label` as an indexed
+property. Launch items also carry their arguments, `DYLD_*` environment (as
+`KEY=value` strings), triggers, load state, program hash and containing app
+bundle. Queries 106-118 cover this evidence.
 
 Use `rootstock-graph-query --list` for the packaged query catalog. The packaged
 [query guide](src/rootstock_graph/resources/queries/README.md) explains result
@@ -162,13 +168,16 @@ NEO4J_PASSWORD=CHANGE_ME uv run --project graph --locked \
 ```
 
 `graph/pipeline.sh --refresh-cve` runs the fetch step for the pipeline's scan.
-Results are cached in `~/.rootstock/cache/nvd-installed.json` for seven days;
-without `--fetch`, or when NVD cannot be reached, the cached data is used and
-uncached targets are reported. `NVD_API_KEY` is optional and raises the NVD rate
-limit; it is sent as a request header and never cached. The bundle id to CPE
-mapping lives in `src/rootstock_graph/vulnerability/cpe_catalog.py`; extend it
-for apps that `--list-cpe-targets` reports as uncatalogued. Queries 104 and 105
-list NVD matches per app and for the macOS release.
+
+- Results are cached in `~/.rootstock/cache/nvd-installed.json` for seven days;
+  without `--fetch`, or when NVD cannot be reached, the cached data is used and
+  uncached targets are reported.
+- `NVD_API_KEY` is optional and raises the NVD rate limit; it is sent as a
+  request header and never cached.
+- The bundle id to CPE mapping lives in
+  `src/rootstock_graph/vulnerability/cpe_catalog.py`; extend it for apps that
+  `--list-cpe-targets` reports as uncatalogued.
+- Queries 104 and 105 list NVD matches per app and for the macOS release.
 
 ## API and viewer
 

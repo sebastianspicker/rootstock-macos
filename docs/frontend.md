@@ -45,18 +45,21 @@ path, and query workspace.
 - Read the host posture on the Scope page: the host's risk level, the settings
   that weaken it, and the settings the scan could not read.
 - Triage a deterministic risk queue, open a finding dossier in place, and move
-  selected evidence into graph inspection without losing context. Each dossier
-  opens with a one-line explanation of the node kind, lists the reasons behind
-  the risk score, and explains what every relationship asserts. Dossiers group
-  the key facts of each kind before the remaining recorded fields: Host
-  settings on the Computer (accounts, remote control, Software Update,
-  XProtect, DNS, proxies, hosts entries, macOS CVE counts; an unread setting
-  shows "Not collected"), arguments, `DYLD_*` environment (highlighted),
-  triggers, load state, hash and containing bundle on launch items, the
-  executable hash and download host on applications, and the endpoint,
-  certificate, extension, receipt or process facts on those kinds.
-  `AFFECTED_BY` rows say whether the version matched Rootstock's curated
-  registry or an NVD CPE.
+  selected evidence into graph inspection without losing context. Each dossier:
+  - opens with a one-line explanation of the node kind;
+  - lists the reasons behind the risk score;
+  - explains what every relationship asserts;
+  - groups the key facts of each kind before the remaining recorded fields:
+    - Host settings on the Computer: accounts, remote control, Software Update,
+      XProtect, DNS, proxies, hosts entries, macOS CVE counts. An unread setting
+      shows "Not collected".
+    - On launch items: arguments, `DYLD_*` environment (highlighted), triggers,
+      load state, hash and containing bundle.
+    - On applications: the executable hash and download host.
+    - The endpoint, certificate, extension, receipt or process facts on those
+      kinds.
+  - `AFFECTED_BY` rows say whether the version matched Rootstock's curated
+    registry or an NVD CPE.
 - Search and filter the Graph workspace, select nodes from the canvas or
   semantic list, inspect relationships, and control the viewport.
 - Select endpoints, compute or reset an ordered route, and preserve a completed
@@ -78,22 +81,30 @@ edges. PNG export captures the current viewport on the canvas ground color
 and adds a footer with the host, snapshot time, the modeled-exposure caveat, and
 the observed and inferred line samples.
 
-Observed relationships are drawn as solid lines and inferred ones as
-dashed violet lines; a modeled path is drawn thicker in violet with
-numbered steps on its nodes. Traversable relationships end in an arrowhead and
-non-traversable ones in a small open circle. The Key at the top left of the
-Graph workspace explains these marks, the node shapes and severity marks, and
-lists node kinds as buttons that hide or show each kind. A kind whose nodes carry
-different colors shows a segmented swatch (up to four colors) in the Key and in
-the node-kind filters, with a "n colours in this kind" note.
-The header's provenance chip appears only when the status is Partial or
-Unavailable, in the amber gap color, because collection gaps are evidence. Relationship labels
-appear from 75% zoom when there are at most 150 visible relationships; from
-that zoom they also appear for the modeled path and for the selected or hovered
-node when the graph is denser. Below 45% zoom
-only selected, hovered, and on-path nodes keep their labels. After a path is
-found, Paths lists its steps in order, with each relationship's kind, whether
-it is observed or inferred, and whether it is traversable.
+Drawing marks, Key and provenance chip:
+
+- Observed relationships are drawn as solid lines and inferred ones as
+  dashed violet lines; a modeled path is drawn thicker in violet with
+  numbered steps on its nodes.
+- Traversable relationships end in an arrowhead and non-traversable ones in a
+  small open circle.
+- The Key at the top left of the Graph workspace explains these marks, the node
+  shapes and severity marks, and lists node kinds as buttons that hide or show
+  each kind. A kind whose nodes carry different colors shows a segmented swatch
+  (up to four colors) in the Key and in the node-kind filters, with a "n colours
+  in this kind" note.
+- The header's provenance chip appears only when the status is Partial or
+  Unavailable, in the amber gap color, because collection gaps are evidence.
+
+Labels and paths:
+
+- Relationship labels appear from 75% zoom when there are at most 150 visible
+  relationships; from that zoom they also appear for the modeled path and for
+  the selected or hovered node when the graph is denser.
+- Below 45% zoom only selected, hovered, and on-path nodes keep their labels.
+- After a path is found, Paths lists its steps in order, with each
+  relationship's kind, whether it is observed or inferred, and whether it is
+  traversable.
 
 Static layout uses exact repulsion through 256 nodes and deterministic
 Barnes-Hut repulsion above that threshold (opening ratio 0.7, seed 42).
