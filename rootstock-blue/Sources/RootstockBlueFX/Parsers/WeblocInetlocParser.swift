@@ -3,7 +3,7 @@
 /// Honesty: never crafts phishing webloc/inetloc payloads or rewrites Internet Location files.
 public struct WeblocInetlocParser: SurfaceMarkerParser {
     static let spec = SurfaceMarkerSpec(
-        manifest: PluginManifest(id: "WEBLOCINETLOC", tier: .tier2, description: "Webloc/inetloc delivery surface markers"),
+        manifest: PluginManifest(id: "WEBLOCINETLOC"),
         fileStem: "webloc_inetloc_delivery",
         fieldPrefix: "webloc",
         eventType: "webloc.delivery",

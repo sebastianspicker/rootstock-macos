@@ -2,7 +2,7 @@
 /// Honesty: never reads Notes body contents or exports note secrets.
 public struct NotesMetadataPlaneParser: SurfaceMarkerParser {
     static let spec = SurfaceMarkerSpec(
-        manifest: PluginManifest(id: "NOTESMETADATA", tier: .tier2, description: "Notes metadata plane markers"),
+        manifest: PluginManifest(id: "NOTESMETADATA"),
         fileStem: "notes_metadata_plane",
         fieldPrefix: "notesmeta",
         eventType: "notes.metadata",

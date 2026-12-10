@@ -8,7 +8,6 @@ import RootstockCore
 public struct PeriodicMarkerLabAction: LabAction {
     public static let id = "lab.persist.periodic_marker"
     public static let consent = ConsentPolicy.labDefault
-    public static let riskClass = RiskClass.labOnly
 
     public static let markerName = "rootstock-red-lab-periodic.marker"
     public static let techniqueNote = """
@@ -46,9 +45,5 @@ public struct PeriodicMarkerLabAction: LabAction {
 
     private static func copy(markerURL: URL) -> FileMarkerCopy {
         FileMarkerCopy(plan: FileMarkerPlanCopy(message: "Dry-run periodic plan: would plant marker at \(markerURL.path). No /etc/periodic writes.", steps: ["Lab marker: \(markerURL.path)", "Do not write /etc/periodic or /usr/local/etc/periodic", Self.techniqueNote], cleanup: ["Delete \(markerURL.path)", "Confirm system periodic directories untouched"]), apply: FileMarkerApplyCopy(dryRunMessage: "Dry-run: would write periodic marker at \(markerURL.path)", successMessage: "Planted periodic technique marker at \(markerURL.path)", steps: ["Create lab periodic dir", "Write JSON technique marker (not a root script)"], cleanup: ["Delete \(markerURL.path)"]), status: FileMarkerStatusCopy(presentMessage: "Periodic marker present", absentMessage: "Periodic marker absent", presentCleanup: ["Delete \(markerURL.path)"], absentCleanup: ["No artifact"]), remove: FileMarkerRemoveCopy(dryRunMessage: { exists in "Dry-run: would delete periodic marker (exists=\(exists))" }, successMessage: { exists in "Removed periodic marker (wasPresent=\(exists))" }, steps: ["Delete \(markerURL.path)"], cleanup: ["System periodic dirs never modified"]))
-    }
-
-    public static func resolveLabRoot(params: [String: String]) -> URL {
-        LabPaths.resolveLabRoot(params: params)
     }
 }

@@ -1,6 +1,6 @@
 public struct WalletPassPathParser: SurfaceMarkerParser {
     static let spec = SurfaceMarkerSpec(
-        manifest: PluginManifest(id: "WLTPASS", tier: .tier2, description: "Wallet pass path markers"),
+        manifest: PluginManifest(id: "WLTPASS"),
         fileStem: "wallet_pass_path",
         fieldPrefix: "wltpass",
         eventType: "wallet.pass",

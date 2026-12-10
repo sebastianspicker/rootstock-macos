@@ -3,7 +3,7 @@
 /// Honesty: never mounts attacker shares or writes credentials to NetAuth.
 public struct NetworkShareMountParser: SurfaceMarkerParser {
     static let spec = SurfaceMarkerSpec(
-        manifest: PluginManifest(id: "NETWORKSHAREMOUNT", tier: .tier2, description: "Network share mount surface markers"),
+        manifest: PluginManifest(id: "NETWORKSHAREMOUNT"),
         fileStem: "network_share_mount",
         fieldPrefix: "share",
         eventType: "network.share_mount",

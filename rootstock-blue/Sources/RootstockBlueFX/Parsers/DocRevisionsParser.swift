@@ -6,11 +6,7 @@ import RootstockBlueCore
 /// Surfaces prior document versions for recovery and sensitive-document IR context
 /// without dumping full document bodies into the case by default.
 public struct DocRevisionsParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "DOCREVISIONS",
-        tier: .tier2,
-        description: "DocumentRevisions / Versions inventory (path / version markers)"
-    )
+    public let manifest = PluginManifest(id: "DOCREVISIONS")
 
     public init() {}
 

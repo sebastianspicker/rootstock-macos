@@ -1,6 +1,6 @@
 public struct MapsLocationPathParser: SurfaceMarkerParser {
     static let spec = SurfaceMarkerSpec(
-        manifest: PluginManifest(id: "MAPSLOC", tier: .tier2, description: "Maps location residual markers"),
+        manifest: PluginManifest(id: "MAPSLOC"),
         fileStem: "maps_location_path",
         fieldPrefix: "mapsloc",
         eventType: "maps.location",

@@ -2,7 +2,7 @@
 /// Honesty: never breaks app sandbox or forges container entitlements.
 public struct SandboxContainerDepthParser: SurfaceMarkerParser {
     static let spec = SurfaceMarkerSpec(
-        manifest: PluginManifest(id: "SANDBOXCONTAINER", tier: .tier2, description: "Sandbox container depth markers"),
+        manifest: PluginManifest(id: "SANDBOXCONTAINER"),
         fileStem: "sandbox_container_depth",
         fieldPrefix: "sbxctr",
         eventType: "sandbox.container",

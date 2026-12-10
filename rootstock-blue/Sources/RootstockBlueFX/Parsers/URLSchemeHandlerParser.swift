@@ -6,11 +6,7 @@ import RootstockBlueCore
 /// Inventories LaunchServices / CFBundleURLTypes / opener path markers for IR.
 /// Honesty: never registers schemes or rewrites handlers.
 public struct URLSchemeHandlerParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "URLSCHEMEHANDLER",
-        tier: .tier2,
-        description: "URL scheme / document-handler delivery surface (path markers)"
-    )
+    public let manifest = PluginManifest(id: "URLSCHEMEHANDLER")
 
     public init() {}
 

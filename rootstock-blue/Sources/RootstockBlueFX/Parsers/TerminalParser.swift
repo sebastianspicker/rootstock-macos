@@ -3,11 +3,7 @@ import Foundation
 import RootstockBlueCore
 
 public struct TerminalParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "TERMSESSIONS",
-        tier: .tier1,
-        description: "Shell history files (.zsh_history, .bash_history)"
-    )
+    public let manifest = PluginManifest(id: "TERMSESSIONS")
 
     public init() {}
 

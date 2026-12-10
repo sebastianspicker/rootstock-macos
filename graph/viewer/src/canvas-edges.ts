@@ -170,19 +170,6 @@ function towards(from: Point, to: Point, distance: number): Point {
   };
 }
 
-/** Kept for callers that only need a straight trimmed segment. */
-export function edgeSegment(
-  source: Point,
-  target: Point,
-  sourceRadius: number,
-  targetRadius: number,
-): { source: Point; target: Point } {
-  return {
-    source: towards(source, target, sourceRadius),
-    target: towards(target, source, targetRadius + 5),
-  };
-}
-
 function curveBounds(curve: EdgeCurve, margin: number): Bounds {
   if (curve.loop) {
     const { center, radius } = curve.loop;

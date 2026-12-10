@@ -3,11 +3,7 @@ import RootstockBlueCore
 
 /// Recent documents / MRU lists (plist or JSON) → timeline events with file entities.
 public struct RecentItemsParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "RECENTITEMS",
-        tier: .tier2,
-        description: "Recent documents and MRU file lists"
-    )
+    public let manifest = PluginManifest(id: "RECENTITEMS")
 
     public init() {}
 

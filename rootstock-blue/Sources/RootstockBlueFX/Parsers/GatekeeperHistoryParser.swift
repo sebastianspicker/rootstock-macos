@@ -14,11 +14,7 @@ public struct GatekeeperHistoryParser: ArtifactParser {
         let sourceURL: URL
     }
 
-    public let manifest = PluginManifest(
-        id: "GATEKEEPER",
-        tier: .tier2,
-        description: "Gatekeeper assessment history (allowed/denied paths)"
-    )
+    public let manifest = PluginManifest(id: "GATEKEEPER")
 
     public init() {}
 

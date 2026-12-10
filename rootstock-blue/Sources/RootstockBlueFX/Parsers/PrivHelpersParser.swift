@@ -10,11 +10,7 @@ import RootstockBlueCore
 /// binary↔launchd pairing, risk tags (tmp path, unsigned/unknown team, orphan),
 /// entity IDs, inventory merge, and fixture-backed detections.
 public struct PrivHelpersParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "PRIVHELPERS",
-        tier: .tier1,
-        description: "SMJobBless PrivilegedHelperTools + paired LaunchDaemons"
-    )
+    public let manifest = PluginManifest(id: "PRIVHELPERS")
 
     public init() {}
 

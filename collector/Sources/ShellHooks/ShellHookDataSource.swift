@@ -10,7 +10,6 @@ import FileACLInspection
 /// every interactive shell session.
 public struct ShellHookDataSource: DataSource {
     public let name = "Shell Hooks"
-    public let requiresElevation = false
 
     /// Shell hook paths to check. Tilde-prefixed paths are per-user.
     static let hookPaths: [String] = [

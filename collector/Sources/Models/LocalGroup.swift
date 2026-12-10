@@ -6,8 +6,6 @@ public struct LocalGroup: Codable, Sendable, GraphNode {
     public let gid: Int
     public let members: [String]
 
-    public var nodeType: String { "LocalGroup" }
-
     public init(name: String, gid: Int, members: [String]) {
         self.name = name
         self.gid = gid

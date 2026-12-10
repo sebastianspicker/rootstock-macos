@@ -6,11 +6,7 @@ import RootstockBlueCore
 /// Covers Microsoft Office, Teams, Slack recent documents/channels markers,
 /// deeper than generic Apple RecentDocuments for collab IR narrative.
 public struct OfficeMRUParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "OFFICEMRU",
-        tier: .tier2,
-        description: "Office/Teams/Slack collaboration MRU with risk tags"
-    )
+    public let manifest = PluginManifest(id: "OFFICEMRU")
 
     public init() {}
 

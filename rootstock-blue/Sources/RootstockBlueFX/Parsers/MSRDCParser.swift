@@ -6,11 +6,7 @@ import RootstockBlueCore
 /// Surfaces host, user, client app, and last-connected markers for lateral
 /// movement / remote-access IR - not credential material from RDP sessions.
 public struct MSRDCParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "MSRDC",
-        tier: .tier2,
-        description: "Remote desktop client connection history (MSRDC/RDP)"
-    )
+    public let manifest = PluginManifest(id: "MSRDC")
 
     public init() {}
 

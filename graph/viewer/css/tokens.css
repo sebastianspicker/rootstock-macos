@@ -13,7 +13,6 @@
   --pane-selected: #e1ebfb;
   --hover: rgba(15, 23, 42, 0.05);
   --signal-dim: rgba(11, 92, 213, 0.1);
-  --overlay: rgba(244, 246, 249, 0.96);
 
   /* Text and rules */
   --text: #0f172a;
@@ -32,7 +31,6 @@
   --annotation: #6d28d9;
   --annotation-dim: rgba(109, 40, 217, 0.08);
   --path: var(--annotation);
-  --path-dim: var(--annotation-dim);
   --gap: #8a5a00;
   --gap-rule: #b07d00;
   --gap-dim: rgba(217, 154, 0, 0.12);
@@ -62,8 +60,6 @@
   --size-4: 14px;
   --size-5: 16px;
   --size-6: 20px;
-  --size-7: 24px;
-  --size-8: 28px;
 
   /* Space (4px base) */
   --space-1: 4px;
@@ -73,8 +69,6 @@
   --space-5: 24px;
   --space-6: 32px;
   --space-7: 48px;
-  --space-8: 64px;
-  --space-9: 96px;
   --sheet-gutter: clamp(16px, 4vw, 24px);
 
   /* Shape, elevation, motion */
@@ -102,7 +96,6 @@
     --pane-selected: #1c2b45;
     --hover: rgba(148, 163, 184, 0.08);
     --signal-dim: rgba(77, 148, 255, 0.14);
-    --overlay: rgba(13, 17, 23, 0.96);
     --text: #e6edf3;
     --muted: #a6b1bd;
     --subtle: #8a96a3;
@@ -140,7 +133,6 @@
   --pane-selected: #1c2b45;
   --hover: rgba(148, 163, 184, 0.08);
   --signal-dim: rgba(77, 148, 255, 0.14);
-  --overlay: rgba(13, 17, 23, 0.96);
   --text: #e6edf3;
   --muted: #a6b1bd;
   --subtle: #8a96a3;

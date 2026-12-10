@@ -15,8 +15,6 @@ public struct SandboxProfile: Codable, Sendable, GraphNode {
     public let hasUnconstrainedNetwork: Bool
     public let hasUnconstrainedFileRead: Bool
 
-    public var nodeType: String { "SandboxProfile" }
-
     public struct Rules: Codable, Sendable {
         public let fileReadRules: [String]
         public let fileWriteRules: [String]

@@ -8,7 +8,6 @@ import HostCommand
 /// Filters to groups that affect privilege escalation or remote access.
 public struct GroupDataSource: DataSource {
     public let name = "Local Groups"
-    public let requiresElevation = false
     private let runCommand: (String, [String]) -> String?
 
     /// Groups with security-relevant membership. Other groups are noise.
@@ -20,10 +19,6 @@ public struct GroupDataSource: DataSource {
 
     public init() {
         self.runCommand = Shell.run
-    }
-
-    init(runCommand: @escaping (String, [String]) -> String?) {
-        self.runCommand = runCommand
     }
 
     public func collect() async -> DataSourceResult {

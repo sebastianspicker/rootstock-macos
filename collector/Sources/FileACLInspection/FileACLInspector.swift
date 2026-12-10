@@ -22,10 +22,6 @@ public struct FileACLInspector {
         readACLEntries = Self.readACLEntriesWithDiagnostic
     }
 
-    public init(readACLEntries: @escaping (String) -> (entries: [String], error: String?)) {
-        self.readACLEntries = readACLEntries
-    }
-
     public func collectPath(
         _ path: String,
         category: String,

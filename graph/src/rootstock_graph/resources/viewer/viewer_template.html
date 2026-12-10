@@ -17,7 +17,7 @@
     <div class="brand" aria-label="Rootstock">
       <span class="brand-icon" aria-hidden="true">R</span>
       <strong class="brand-name">Rootstock</strong>
-      <span class="breadcrumb host" aria-label="Current snapshot">
+      <span class="breadcrumb" aria-label="Current snapshot">
         <span class="meta" id="meta-info">loading provenance…</span>
       </span>
     </div>
@@ -77,7 +77,7 @@
           </div>
           <p id="search-status" class="field-help" role="status" aria-live="polite"></p>
         </div>
-        <div id="sidebar-header" class="compat-navigation" hidden>
+        <div id="sidebar-header" hidden>
           <div class="tabs" role="tablist" aria-label="Workbench tools">
             <button id="tab-explore" role="tab" aria-selected="true" aria-controls="explore-panel">Explore</button>
             <button id="tab-queries" role="tab" aria-selected="false" aria-controls="queries-panel">Queries</button>
@@ -177,17 +177,17 @@
       <p id="graph-description" class="sr-only">Visual attack graph. Use the synchronized node list to select, inspect, and build paths without a pointer.</p>
       <div id="tooltip" role="tooltip" hidden></div>
       <details id="graph-key" class="stage-key"><summary>Key</summary><div id="graph-key-body"></div></details>
-      <div id="focus-banner" class="stage-banner" role="status">
+      <div id="focus-banner" role="status">
         <span id="focus-text"></span><button id="focus-exit" type="button">Show all</button>
       </div>
-      <div id="path-banner" class="stage-banner" role="status" aria-live="polite">
+      <div id="path-banner" role="status" aria-live="polite">
         <strong>Modeled path</strong><span aria-hidden="true">·</span>
         <span id="path-text">Choose a source node from the graph or node list.</span>
         <span class="path-caveat">Preconditions, not proof</span>
         <button id="path-exit" type="button">Cancel</button>
       </div>
       <div id="context-menu" role="menu" aria-label="Node actions"></div>
-      <div id="controls" class="stage-toolbar" role="toolbar" aria-label="Graph view and analysis controls">
+      <div id="controls" role="toolbar" aria-label="Graph view and analysis controls">
         <div role="group" aria-label="View">
           <button id="btn-reset" type="button">Fit</button>
           <button id="btn-labels" type="button" aria-pressed="true">Labels</button>

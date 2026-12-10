@@ -5,8 +5,6 @@ import Foundation
 /// Enriches the graph User node with shell, home directory, and hidden status.
 /// Collected alongside local groups since both use dscl enumeration.
 public struct UserDetail: Codable, Sendable, GraphNode {
-    public var nodeType: String { "UserDetail" }
-
     /// Username (matches User node name).
     public let name: String
 

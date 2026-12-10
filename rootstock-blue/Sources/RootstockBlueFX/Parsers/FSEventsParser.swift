@@ -3,11 +3,7 @@ import Foundation
 import RootstockBlueCore
 
 public struct FSEventsParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "FSEVENTS",
-        tier: .tier1,
-        description: "FSEvents export JSONL under .fseventsd (alpha)"
-    )
+    public let manifest = PluginManifest(id: "FSEVENTS")
 
     public init() {}
 

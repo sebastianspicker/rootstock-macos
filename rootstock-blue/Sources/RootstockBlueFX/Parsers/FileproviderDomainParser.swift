@@ -1,6 +1,6 @@
 public struct FileproviderDomainParser: SurfaceMarkerParser {
     static let spec = SurfaceMarkerSpec(
-        manifest: PluginManifest(id: "FPDOM", tier: .tier2, description: "File Provider domain markers"),
+        manifest: PluginManifest(id: "FPDOM"),
         fileStem: "fileprovider_domain",
         fieldPrefix: "fpdom",
         eventType: "fileprovider.domain",

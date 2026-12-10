@@ -1,17 +1,4 @@
 import { drawEdges, drawNodes } from "./canvas-drawing";
-export {
-  drawEdges,
-  drawNodes,
-  drawNodeShape,
-  nodeShape,
-  drawPolygon,
-  edgeSegment,
-  drawArrowhead,
-  drawEdgeLabel,
-  drawSelectionRings,
-  drawNodeLabel,
-} from "./canvas-drawing";
-export { canvasLabelColor } from "./canvas-cache";
 /** Draws the graph canvas and translates pointer gestures into node dragging or viewport panning. */
 
 import type { Controller } from "./runtime";

@@ -4,11 +4,7 @@ import RootstockBlueCore
 import RootstockMacFacts
 
 public struct AutostartParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "AUTOSTART",
-        tier: .tier1,
-        description: "LaunchAgents, LaunchDaemons, and login-item style plists"
-    )
+    public let manifest = PluginManifest(id: "AUTOSTART")
 
     public init() {}
 

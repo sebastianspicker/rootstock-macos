@@ -4,11 +4,7 @@ import RootstockBlueCore
 /// Host inventory from SystemVersion.plist and SystemConfiguration preferences.
 /// Emits normalized `host.basic_info` envelopes with host entity refs (not a flat CSV dump).
 public struct BasicInfoParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "BASICINFO",
-        tier: .tier1,
-        description: "Host basic info (SystemVersion, ComputerName, HostName)"
-    )
+    public let manifest = PluginManifest(id: "BASICINFO")
 
     public init() {}
 

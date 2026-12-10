@@ -70,9 +70,4 @@ public struct SyntheticEventProfile: Codable, Sendable {
             )
         }
     }
-
-    public static func load(from url: URL) throws -> SyntheticEventProfile {
-        let data = try Data(contentsOf: url)
-        return try JSONDecoder().decode(SyntheticEventProfile.self, from: data)
-    }
 }

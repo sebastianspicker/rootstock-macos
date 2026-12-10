@@ -1,6 +1,6 @@
 public struct BooksPathPlaneParser: SurfaceMarkerParser {
     static let spec = SurfaceMarkerSpec(
-        manifest: PluginManifest(id: "BKPATH", tier: .tier2, description: "Books path plane markers"),
+        manifest: PluginManifest(id: "BKPATH"),
         fileStem: "books_path_plane",
         fieldPrefix: "bkpath",
         eventType: "books.path",

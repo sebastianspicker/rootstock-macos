@@ -1,6 +1,6 @@
 public struct CalendarServerPathParser: SurfaceMarkerParser {
     static let spec = SurfaceMarkerSpec(
-        manifest: PluginManifest(id: "CALDAV", tier: .tier2, description: "Calendar CalDAV residual markers"),
+        manifest: PluginManifest(id: "CALDAV"),
         fileStem: "calendar_server_path",
         fieldPrefix: "caldav",
         eventType: "calendar.caldav",

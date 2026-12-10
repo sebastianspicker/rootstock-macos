@@ -2,8 +2,6 @@ import Foundation
 
 /// A system extension registered via the SystemExtensions framework.
 public struct SystemExtension: GraphNode {
-    public var nodeType: String { "SystemExtension" }
-
     /// Extension bundle identifier.
     public let identifier: String
 

@@ -2,8 +2,6 @@ import Foundation
 
 /// A persistence mechanism: launchd job, login item, cron job, or login hook.
 public struct LaunchItem: GraphNode {
-    public var nodeType: String { "LaunchItem" }
-
     /// Label or identifier for this persistence item (e.g., "com.apple.logd").
     public let label: String
 

@@ -4,29 +4,23 @@ import Foundation
 public protocol Collector: Sendable {
     static var id: String { get }
     static var cost: CollectorCost { get }
-    static var requires: [PrivilegeRequirement] { get }
-    static var riskClass: RiskClass { get }
 
     func collect(context: EvaluationContext) async throws -> CollectedState
 }
 
 public extension Collector {
     static var cost: CollectorCost { .medium }
-    static var requires: [PrivilegeRequirement] { [.user] }
-    static var riskClass: RiskClass { .readOnly }
 }
 
 /// Pure evaluation of collected state into findings.
 public protocol Check: Sendable {
     static var id: String { get }
-    static var riskClass: RiskClass { get }
     static var cost: CollectorCost { get }
 
     func evaluate(state: CollectedState, context: EvaluationContext) async throws -> [Finding]
 }
 
 public extension Check {
-    static var riskClass: RiskClass { .readOnly }
     static var cost: CollectorCost { .low }
 }
 
@@ -81,12 +75,10 @@ public struct ActionResult: Codable, Sendable, Equatable {
 public protocol Action: Sendable {
     static var id: String { get }
     static var consent: ConsentPolicy { get }
-    static var riskClass: RiskClass { get }
 
     func run(context: EvaluationContext) async throws -> ActionResult
 }
 
 public extension Action {
-    static var riskClass: RiskClass { .labOnly }
     static var consent: ConsentPolicy { .labDefault }
 }

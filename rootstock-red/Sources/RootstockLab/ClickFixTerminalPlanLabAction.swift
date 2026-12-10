@@ -5,7 +5,6 @@ import RootstockCore
 public struct ClickFixTerminalPlanLabAction: LabAction {
     public static let id = "lab.surface.clickfix_terminal_plan"
     public static let consent = ConsentPolicy.labDefault
-    public static let riskClass = RiskClass.labOnly
 
     public init() {}
 
@@ -50,9 +49,5 @@ public struct ClickFixTerminalPlanLabAction: LabAction {
             status: FileMarkerStatusCopy(presentMessage: "ClickFix Terminal plan present", absentMessage: "ClickFix Terminal plan absent", presentCleanup: ["Delete \(markerURL.path)"], absentCleanup: ["No artifact"]),
             remove: FileMarkerRemoveCopy(dryRunMessage: { exists in "Dry-run: would delete ClickFix Terminal plan (exists=\(exists))" }, successMessage: { exists in "Removed ClickFix Terminal plan (wasPresent=\(exists))" }, steps: ["Delete \(markerURL.path)"], cleanup: ["No paste-run payloads were delivered"])
         )
-    }
-
-    public static func resolveLabRoot(params: [String: String]) -> URL {
-        LabPaths.resolveLabRoot(params: params)
     }
 }

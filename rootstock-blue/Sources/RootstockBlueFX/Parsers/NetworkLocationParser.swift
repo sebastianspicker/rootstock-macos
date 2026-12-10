@@ -13,11 +13,7 @@ public struct NetworkLocationParser: ArtifactParser {
         let extra: [String: Any]
     }
 
-    public let manifest = PluginManifest(
-        id: "NETLOCATION",
-        tier: .tier2,
-        description: "Network locations and interface/service configuration"
-    )
+    public let manifest = PluginManifest(id: "NETLOCATION")
 
     public init() {}
 

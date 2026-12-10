@@ -2,8 +2,6 @@ import Foundation
 
 /// A browser extension installed in a Chromium-family, Firefox, or Safari profile.
 public struct BrowserExtension: GraphNode {
-    public var nodeType: String { "BrowserExtension" }
-
     /// Browser the extension is installed in.
     public let browser: Browser
 

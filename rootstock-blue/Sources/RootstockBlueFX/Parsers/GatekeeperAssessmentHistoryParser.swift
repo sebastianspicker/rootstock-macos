@@ -2,7 +2,7 @@
 /// Honesty: never clears Gatekeeper assessments or disables syspolicyd.
 public struct GatekeeperAssessmentHistoryParser: SurfaceMarkerParser {
     static let spec = SurfaceMarkerSpec(
-        manifest: PluginManifest(id: "GKASSESSMENTHIST", tier: .tier2, description: "Gatekeeper assessment history surface markers"),
+        manifest: PluginManifest(id: "GKASSESSMENTHIST"),
         fileStem: "gatekeeper_assessment_history",
         fieldPrefix: "gkh",
         eventType: "gatekeeper.assessment",

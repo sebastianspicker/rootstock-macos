@@ -1,6 +1,6 @@
 public struct PodcastsPathPlaneParser: SurfaceMarkerParser {
     static let spec = SurfaceMarkerSpec(
-        manifest: PluginManifest(id: "PODPATH", tier: .tier2, description: "Podcasts path plane markers"),
+        manifest: PluginManifest(id: "PODPATH"),
         fileStem: "podcasts_path_plane",
         fieldPrefix: "podpath",
         eventType: "podcasts.path",

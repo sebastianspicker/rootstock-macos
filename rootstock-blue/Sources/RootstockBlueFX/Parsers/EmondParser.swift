@@ -18,11 +18,7 @@ public struct EmondParser: ArtifactParser {
         let extra: [String: String]
     }
 
-    public let manifest = PluginManifest(
-        id: "EMOND",
-        tier: .tier1,
-        description: "Event Monitor Daemon (emond) rules under /etc/emond.d"
-    )
+    public let manifest = PluginManifest(id: "EMOND")
 
     public init() {}
 

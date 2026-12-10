@@ -11,7 +11,6 @@ import RootstockCore
 public struct ShellRCLabAction: LabAction {
     public static let id = "lab.persist.shellrc"
     public static let consent = ConsentPolicy.labDefault
-    public static let riskClass = RiskClass.labOnly
 
     public static let markerPrefix = "# rootstock-red-lab-shellrc-marker"
     public static let defaultMarker =

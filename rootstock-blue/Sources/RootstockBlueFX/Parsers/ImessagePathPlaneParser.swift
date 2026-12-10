@@ -1,6 +1,6 @@
 public struct ImessagePathPlaneParser: SurfaceMarkerParser {
     static let spec = SurfaceMarkerSpec(
-        manifest: PluginManifest(id: "IMSGPATH", tier: .tier2, description: "iMessage path plane markers"),
+        manifest: PluginManifest(id: "IMSGPATH"),
         fileStem: "imessage_path_plane",
         fieldPrefix: "imsgpath",
         eventType: "imessage.path",

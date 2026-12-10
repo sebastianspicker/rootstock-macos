@@ -34,13 +34,6 @@ public enum CustodyLog {
         }
     }
 
-    /// Strictly decode every custody JSONL record. Any malformed record invalidates the package.
-    public static func decode(contentsOf url: URL) throws -> [CustodyEvent] {
-        var events: [CustodyEvent] = []
-        try forEach(contentsOf: url) { events.append($0) }
-        return events
-    }
-
     /// Strictly stream custody records in file order without retaining the log.
     public static func forEach(
         contentsOf url: URL,

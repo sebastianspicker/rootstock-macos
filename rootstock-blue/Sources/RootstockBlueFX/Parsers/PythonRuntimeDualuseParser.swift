@@ -2,7 +2,7 @@
 /// Honesty: never executes third-party Python payloads or drops malicious site-packages.
 public struct PythonRuntimeDualuseParser: SurfaceMarkerParser {
     static let spec = SurfaceMarkerSpec(
-        manifest: PluginManifest(id: "PYTHONRUNTIME", tier: .tier2, description: "Python runtime dual-use markers"),
+        manifest: PluginManifest(id: "PYTHONRUNTIME"),
         fileStem: "python_runtime_dualuse",
         fieldPrefix: "pyrun",
         eventType: "python.runtime",

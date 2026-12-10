@@ -3,7 +3,7 @@
 /// Honesty: never reads Mail contents or modifies user Mail rules.
 public struct MailRulesAutomationParser: SurfaceMarkerParser {
     static let spec = SurfaceMarkerSpec(
-        manifest: PluginManifest(id: "MAILRULESAUTO", tier: .tier2, description: "Mail rules automation surface markers"),
+        manifest: PluginManifest(id: "MAILRULESAUTO"),
         fileStem: "mail_rules_automation",
         fieldPrefix: "mail_rules",
         eventType: "mail.rules",

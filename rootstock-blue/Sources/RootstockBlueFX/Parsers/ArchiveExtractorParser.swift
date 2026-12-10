@@ -6,11 +6,7 @@ import RootstockBlueCore
 /// Inventories extractor apps and drop hints from offline markers.
 /// Does not strip quarantine attributes or craft bypass archives.
 public struct ArchiveExtractorParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "ARCHIVEEXTRACTOR",
-        tier: .tier2,
-        description: "Archive quarantine extractor surface (third-party vs stock)"
-    )
+    public let manifest = PluginManifest(id: "ARCHIVEEXTRACTOR")
 
     public init() {}
 

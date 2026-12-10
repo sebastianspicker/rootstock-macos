@@ -3,7 +3,7 @@
 export { renderNodeList, resetNodeList } from "./node-list";
 
 import { element } from "./runtime";
-import { displayKind, safeNodeColor } from "./model";
+import { displayKind } from "./model";
 import { kindSwatch, renderGraphKey } from "./legend";
 import type { Controller } from "./runtime";
 
@@ -121,10 +121,6 @@ export function riskLabel(value: unknown): string {
   return typeof value === "string" ? value.toLowerCase() : "";
 }
 
-export function nodeColor(node: Controller["state"]["graph"]["nodes"][number]): string {
-  return safeNodeColor(node.properties._color);
-}
-
 export function riskMetric(risk: string, count: number): HTMLDivElement {
   return element("div", { class: `risk-metric ${risk}` }, [
     element("strong", { text: String(count) }),
@@ -182,14 +178,6 @@ export function nodeListItem(
     button.addEventListener(enter, () => emphasize(node.id));
   for (const leave of ["mouseleave", "blur"]) button.addEventListener(leave, () => emphasize(null));
   return element("li", {}, [button]);
-}
-
-export function nodeShapeClass(kind: string): string {
-  if (/keychain|credential/i.test(kind)) return "key";
-  if (/permission|tcc|file|configuration/i.test(kind)) return "shield";
-  if (/launch|persistence/i.test(kind)) return "diamond";
-  if (/recommendation|remediation/i.test(kind)) return "check";
-  return "application";
 }
 
 export function buildFilters(controller: Controller): void {

@@ -6,11 +6,7 @@ import RootstockBlueCore
 /// Labels operator visibility as strong / partial / thin from offline markers.
 /// Never dumps TCC.db rows or live-subscribes Endpoint Security.
 public struct TCCESFVisibilityParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "TCCESFVISIBILITY",
-        tier: .tier2,
-        description: "TCC/ESF visibility depth (strong|partial|thin)"
-    )
+    public let manifest = PluginManifest(id: "TCCESFVISIBILITY")
 
     private struct VisibilityReport {
         let tccListable: Bool

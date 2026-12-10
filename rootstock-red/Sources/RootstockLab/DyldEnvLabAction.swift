@@ -9,7 +9,6 @@ import RootstockCore
 public struct DyldEnvLabAction: LabAction {
     public static let id = "lab.surface.dyld_env"
     public static let consent = ConsentPolicy.labDefault
-    public static let riskClass = RiskClass.labOnly
 
     public static let techniqueNote = """
     Technique documentation (alpha - no live process injection): DYLD_INSERT_LIBRARIES / \

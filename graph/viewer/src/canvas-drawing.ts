@@ -12,15 +12,7 @@ import { nodeRadius, safeNodeColor } from "./model";
 import type { Controller } from "./runtime";
 import type { ViewerNode } from "./types";
 import type { CanvasHandlers } from "./canvas";
-export {
-  drawEdges,
-  drawEdgeLabel,
-  drawArrowhead,
-  edgeSegment,
-  edgeStyle,
-  edgeIsInferred,
-  edgeIsTraversable,
-} from "./canvas-edges";
+export { drawEdges } from "./canvas-edges";
 type Point = { x: number; y: number };
 
 export type NodeShape = "circle" | "diamond" | "square" | "triangle" | "hexagon";

@@ -2,7 +2,7 @@
 /// Honesty: never enables Bluetooth pairing or spoofs Continuity identities.
 public struct BluetoothContinuityDepthParser: SurfaceMarkerParser {
     static let spec = SurfaceMarkerSpec(
-        manifest: PluginManifest(id: "BTCONTINUITY", tier: .tier2, description: "Bluetooth Continuity depth markers"),
+        manifest: PluginManifest(id: "BTCONTINUITY"),
         fileStem: "bluetooth_continuity_depth",
         fieldPrefix: "btcont",
         eventType: "bluetooth.continuity",

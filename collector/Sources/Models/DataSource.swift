@@ -5,9 +5,6 @@ public protocol DataSource {
     /// Human-readable name for logging (e.g., "TCC Database")
     var name: String { get }
 
-    /// Whether this source requires elevated privileges to collect fully
-    var requiresElevation: Bool { get }
-
     /// Collect data from this source.
     /// Returns partial results on failure - never throws to abort the entire scan.
     func collect() async -> DataSourceResult

@@ -8,7 +8,6 @@ import RootstockCore
 public struct AppSandboxPlanLabAction: LabAction {
     public static let id = "lab.surface.app_sandbox_plan"
     public static let consent = ConsentPolicy.labDefault
-    public static let riskClass = RiskClass.labOnly
 
     public init() {}
 
@@ -56,9 +55,5 @@ public struct AppSandboxPlanLabAction: LabAction {
             status: FileMarkerStatusCopy(presentMessage: "App-sandbox plan present", absentMessage: "App-sandbox plan absent", presentCleanup: ["Delete \(markerURL.path)"], absentCleanup: ["No artifact"]),
             remove: FileMarkerRemoveCopy(dryRunMessage: { exists in "Dry-run: would delete app-sandbox plan (exists=\(exists))" }, successMessage: { exists in "Removed app-sandbox plan (wasPresent=\(exists))" }, steps: ["Delete \(markerURL.path)"], cleanup: ["No entitlements were modified"])
         )
-    }
-
-    public static func resolveLabRoot(params: [String: String]) -> URL {
-        LabPaths.resolveLabRoot(params: params)
     }
 }

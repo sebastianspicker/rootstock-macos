@@ -8,7 +8,6 @@ import RootstockCore
 public struct KeychainPathPlanLabAction: LabAction {
     public static let id = "lab.surface.keychain_path_plan"
     public static let consent = ConsentPolicy.labDefault
-    public static let riskClass = RiskClass.labOnly
 
     public static let techniqueNote = """
     Technique documentation (alpha - path assessment only): operators assess presence of \
@@ -94,9 +93,5 @@ public struct KeychainPathPlanLabAction: LabAction {
                 cleanup: ["Keychain DBs never dumped by this action"]
             )
         )
-    }
-
-    public static func resolveLabRoot(params: [String: String]) -> URL {
-        LabPaths.resolveLabRoot(params: params)
     }
 }

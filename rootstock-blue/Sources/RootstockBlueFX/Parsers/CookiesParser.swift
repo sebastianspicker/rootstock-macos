@@ -17,11 +17,7 @@ public struct CookiesParser: ArtifactParser {
         let user: String
     }
 
-    public let manifest = PluginManifest(
-        id: "COOKIES",
-        tier: .tier2,
-        description: "Browser cookie domain inventory (no raw session values)"
-    )
+    public let manifest = PluginManifest(id: "COOKIES")
 
     public init() {}
 

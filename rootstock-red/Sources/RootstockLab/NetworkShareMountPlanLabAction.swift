@@ -5,7 +5,6 @@ import RootstockCore
 public struct NetworkShareMountPlanLabAction: DocumentationPlanLabAction {
     public static let id = "lab.surface.network_share_mount_plan"
     public static let consent = ConsentPolicy.labDefault
-    public static let riskClass = RiskClass.labOnly
 
     static let documentationPlan = DocumentationPlanSpec(
         focusDefault: "Network share mount",
@@ -20,9 +19,4 @@ public struct NetworkShareMountPlanLabAction: DocumentationPlanLabAction {
     )
 
     public init() {}
-
-
-    public static func resolveLabRoot(params: [String: String]) -> URL {
-        LabPaths.resolveLabRoot(params: params)
-    }
 }

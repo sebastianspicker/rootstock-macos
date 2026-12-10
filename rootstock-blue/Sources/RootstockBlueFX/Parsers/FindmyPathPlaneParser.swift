@@ -1,6 +1,6 @@
 public struct FindmyPathPlaneParser: SurfaceMarkerParser {
     static let spec = SurfaceMarkerSpec(
-        manifest: PluginManifest(id: "FMPATH", tier: .tier2, description: "Find My path plane markers"),
+        manifest: PluginManifest(id: "FMPATH"),
         fileStem: "findmy_path_plane",
         fieldPrefix: "fmpath",
         eventType: "findmy.path",

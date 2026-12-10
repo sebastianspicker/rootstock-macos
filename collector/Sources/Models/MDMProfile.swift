@@ -26,8 +26,6 @@ public struct TCCPolicy: Codable, Sendable {
 
 /// An installed MDM configuration profile and the TCC policies it enforces.
 public struct MDMProfile: GraphNode {
-    public var nodeType: String { "MDMProfile" }
-
     /// Unique profile identifier (reverse-DNS, e.g. "com.example.mdm.profile").
     public let identifier: String
 

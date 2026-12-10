@@ -7,11 +7,7 @@ import RootstockBlueCore
 /// Does not export full notification body content into case JSONL by default
 /// (privacy non-goal: no full message-body dumps).
 public struct NotificationsParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "NOTIFICATIONS",
-        tier: .tier2,
-        description: "Notification Center metadata markers (no full body dumps)"
-    )
+    public let manifest = PluginManifest(id: "NOTIFICATIONS")
 
     /// Body-like keys that must never be copied into envelopes.
     private static let forbiddenBodyKeys: Set<String> = [

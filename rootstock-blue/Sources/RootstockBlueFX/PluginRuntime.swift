@@ -211,11 +211,6 @@ public struct PluginRuntime: Sendable {
         ]
     }
 
-    /// Explicit post-incident forensic set (alias of full default for CLI messaging).
-    public static func defaultForensics() -> [any ArtifactParser] {
-        defaultTier1()
-    }
-
     public func parserIDs() -> [String] {
         parsers.map(\.manifest.id)
     }

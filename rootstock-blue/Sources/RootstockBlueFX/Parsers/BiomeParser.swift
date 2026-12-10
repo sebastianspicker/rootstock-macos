@@ -7,11 +7,7 @@ import RootstockBlueCore
 /// `Users/*/Library/Biome/streams/**`. This parser also accepts a simplified
 /// `streams.json` inventory listing.
 public struct BiomeParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "BIOME",
-        tier: .tier2,
-        description: "Biome / pattern-of-life stream events (app_launch, screen_time, media_playback)"
-    )
+    public let manifest = PluginManifest(id: "BIOME")
 
     public init() {}
 

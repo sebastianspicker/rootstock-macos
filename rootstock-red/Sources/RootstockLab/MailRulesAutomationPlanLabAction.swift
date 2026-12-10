@@ -5,7 +5,6 @@ import RootstockCore
 public struct MailRulesAutomationPlanLabAction: DocumentationPlanLabAction {
     public static let id = "lab.surface.mail_rules_automation_plan"
     public static let consent = ConsentPolicy.labDefault
-    public static let riskClass = RiskClass.labOnly
 
     static let documentationPlan = DocumentationPlanSpec(
         focusDefault: "Mail rules automation",
@@ -20,9 +19,4 @@ public struct MailRulesAutomationPlanLabAction: DocumentationPlanLabAction {
     )
 
     public init() {}
-
-
-    public static func resolveLabRoot(params: [String: String]) -> URL {
-        LabPaths.resolveLabRoot(params: params)
-    }
 }

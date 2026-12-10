@@ -6,8 +6,6 @@ import Foundation
 /// like TCC databases, keychain files, sudoers configs, and LaunchDaemon plists
 /// - the macOS equivalent of BloodHound's GenericAll/WriteDacl attack edges.
 public struct FileACL: Codable, Sendable, GraphNode {
-    public var nodeType: String { "FileACL" }
-
     /// Absolute filesystem path.
     public let path: String
 

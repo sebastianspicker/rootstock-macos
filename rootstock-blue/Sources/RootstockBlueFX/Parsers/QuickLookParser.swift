@@ -5,11 +5,7 @@ import RootstockBlueCore
 ///
 /// Sensitive paths in QL cache are high-ROI for IR (documents opened even if deleted).
 public struct QuickLookParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "QUICKLOOK",
-        tier: .tier2,
-        description: "QuickLook thumbnail cache inventory (previewed paths)"
-    )
+    public let manifest = PluginManifest(id: "QUICKLOOK")
 
     public init() {}
 

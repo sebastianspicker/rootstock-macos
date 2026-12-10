@@ -24,11 +24,7 @@ public struct ShellProfilesParser: ArtifactParser {
         let risks: [String]
     }
 
-    public let manifest = PluginManifest(
-        id: "SHELLPROFILES",
-        tier: .tier1,
-        description: "Shell init profiles (.zshrc, .bash_profile, /etc/profile, …)"
-    )
+    public let manifest = PluginManifest(id: "SHELLPROFILES")
 
     public init() {}
 

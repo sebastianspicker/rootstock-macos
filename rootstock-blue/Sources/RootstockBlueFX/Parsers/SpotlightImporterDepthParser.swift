@@ -1,6 +1,6 @@
 public struct SpotlightImporterDepthParser: SurfaceMarkerParser {
     static let spec = SurfaceMarkerSpec(
-        manifest: PluginManifest(id: "SPIMP", tier: .tier2, description: "Spotlight importer depth markers"),
+        manifest: PluginManifest(id: "SPIMP"),
         fileStem: "spotlight_importer_depth",
         fieldPrefix: "spimp",
         eventType: "spotlight.importer",

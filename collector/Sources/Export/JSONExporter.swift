@@ -25,28 +25,13 @@ public enum JSONExporterError: LocalizedError {
     }
 }
 
-/// Test-only failure points for exercising the no-partial-overwrite guarantee.
-///
-/// This is internal so it does not alter the collector's public CLI contract.
-enum JSONExporterTestFailure: Sendable {
-    case beforePublish
-    case createDestinationBeforePublish
-    case afterPublishBeforeDirectorySync
-}
-
 /// Serializes a ScanResult to JSON and writes it to disk.
 public struct JSONExporter {
     private let encoder: JSONEncoder
-    private let testFailure: JSONExporterTestFailure?
 
     public init() {
-        self.init(testFailure: nil)
-    }
-
-    init(testFailure: JSONExporterTestFailure?) {
         encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        self.testFailure = testFailure
     }
 
     /// Encode a ScanResult to JSON data.
@@ -95,17 +80,6 @@ public struct JSONExporter {
 
         try writePayload(data, named: temporaryName, stagingFD: stagingFD, path: path)
 
-        if testFailure == .beforePublish {
-            throw JSONExporterError.writeFailed(path, "test-injected failure before atomic publish")
-        }
-        if testFailure == .createDestinationBeforePublish {
-            try createRacingDestination(
-                filename,
-                directoryFD: directoryFD,
-                outputPath: path
-            )
-        }
-
         try publishTemporaryFile(
             temporaryName,
             as: filename,
@@ -115,13 +89,6 @@ public struct JSONExporter {
             force: force
         )
         shouldRemoveTemporaryFile = false
-
-        if testFailure == .afterPublishBeforeDirectorySync {
-            throw JSONExporterError.writeFailed(
-                path,
-                "output was published but directory durability is unknown (test-injected)"
-            )
-        }
 
         try synchronizeDirectory(directoryFD, outputPath: path)
     }
@@ -297,25 +264,6 @@ public struct JSONExporter {
                 "output was published but temporary cleanup failed: \(String(cString: strerror(errno)))"
             )
         }
-    }
-
-    private func createRacingDestination(
-        _ filename: String,
-        directoryFD: Int32,
-        outputPath: String
-    ) throws {
-        let fd = openat(
-            directoryFD,
-            filename,
-            O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW,
-            mode_t(S_IRUSR | S_IWUSR)
-        )
-        guard fd >= 0 else {
-            throw JSONExporterError.writeFailed(outputPath, String(cString: strerror(errno)))
-        }
-        defer { _ = close(fd) }
-        try writeAll(Data("racer".utf8), to: fd, path: outputPath)
-        try synchronizeFile(fd, path: outputPath)
     }
 
     private func synchronizeFile(_ fd: Int32, path: String) throws {

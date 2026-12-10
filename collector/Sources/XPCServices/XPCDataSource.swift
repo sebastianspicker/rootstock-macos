@@ -16,7 +16,6 @@ import RootstockMacFacts
 /// Unreadable directories produce CollectionErrors rather than crashes.
 public struct XPCDataSource: DataSource {
     public let name = "XPC Services"
-    public let requiresElevation = false
 
     private let parser = LaunchdPlistParser()
     private let runCommand: ShellCommand

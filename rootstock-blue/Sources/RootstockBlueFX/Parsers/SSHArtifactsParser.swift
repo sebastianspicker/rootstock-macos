@@ -3,11 +3,7 @@ import RootstockBlueCore
 
 /// SSH keys and config forensics - metadata only (never dumps private key material as secrets).
 public struct SSHArtifactsParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "SSH",
-        tier: .tier2,
-        description: "SSH authorized_keys, known_hosts, and sshd_config directives"
-    )
+    public let manifest = PluginManifest(id: "SSH")
 
     /// Interesting sshd_config directives for IR (auth posture).
     private static let interestingDirectives: Set<String> = [

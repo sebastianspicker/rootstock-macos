@@ -9,11 +9,7 @@ import RootstockBlueCore
 /// Emits normalized fields, entity IDs, and fixture-backed detections for
 /// dangerous grants. It does not implement a complete sudo policy engine.
 public struct SudoersParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "SUDOERS",
-        tier: .tier1,
-        description: "sudoers and sudoers.d privilege policy entries"
-    )
+    public let manifest = PluginManifest(id: "SUDOERS")
 
     public init() {}
 

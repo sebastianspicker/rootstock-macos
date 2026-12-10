@@ -206,9 +206,6 @@ const EDGE_CLAUSES: [string, (value: string) => string][] = [
   ["cpe", (value) => `CPE: ${value}.`],
 ];
 
-export const nodeKindKeys: string[] = Object.keys(NODE_KINDS);
-export const edgeKindKeys: string[] = Object.keys(EDGE_KINDS);
-
 export function nodeKindDescription(kind: string): string {
   return Object.hasOwn(NODE_KINDS, kind) ? (NODE_KINDS[kind] ?? "") : "";
 }

@@ -69,14 +69,6 @@ public struct NetworkExtensionCollector: Collector {
 
     public init() {}
 
-    /// Whether a path is a stock OS network artifact (pf / ALF) - never an enterprise filter hit.
-    public static func isStockNetworkArtifactPath(_ path: String) -> Bool {
-        stockNetworkArtifacts.contains { $0.path == path }
-            || path == "/etc/pf.conf"
-            || path == "/etc/pf.anchors"
-            || path.hasSuffix("/com.apple.alf.plist")
-    }
-
     /// Classify a content-filter probe name as enterprise (true) vs stock noise (false).
     public static func isEnterpriseContentFilterHint(_ hint: String) -> Bool {
         let lower = hint.lowercased()

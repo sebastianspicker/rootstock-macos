@@ -2,7 +2,7 @@
 /// Honesty: never installs VPN profiles or rewrites network extension VPN configs.
 public struct VpnConfigDualuseParser: SurfaceMarkerParser {
     static let spec = SurfaceMarkerSpec(
-        manifest: PluginManifest(id: "VPNCONFIGDUAL", tier: .tier2, description: "VPN config dual-use markers"),
+        manifest: PluginManifest(id: "VPNCONFIGDUAL"),
         fileStem: "vpn_config_dualuse",
         fieldPrefix: "vpncfg",
         eventType: "vpn.config",

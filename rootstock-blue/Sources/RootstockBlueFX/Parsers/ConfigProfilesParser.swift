@@ -3,11 +3,7 @@ import RootstockBlueCore
 
 /// MDM / configuration profiles - forensic JSON exports, managed preferences, payload plists.
 public struct ConfigProfilesParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "CONFIGPROFILES",
-        tier: .tier2,
-        description: "MDM and configuration profile payloads"
-    )
+    public let manifest = PluginManifest(id: "CONFIGPROFILES")
 
     public init() {}
 

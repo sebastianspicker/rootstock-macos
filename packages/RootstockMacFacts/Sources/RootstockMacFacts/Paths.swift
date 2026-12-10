@@ -18,17 +18,12 @@ public enum MacSecurityPaths: Sendable {
         home.appendingPathComponent(userTCCDatabaseRelative)
     }
 
-    public static func userTCCDatabase(homePath: String) -> String {
-        (homePath as NSString).appendingPathComponent(userTCCDatabaseRelative)
-    }
-
     // MARK: Launchd / persistence
 
     public static let systemLaunchDaemons = "/Library/LaunchDaemons"
     public static let systemLaunchAgents = "/Library/LaunchAgents"
     public static let userLaunchAgentsRelative = "Library/LaunchAgents"
     public static let appleLaunchDaemons = "/System/Library/LaunchDaemons"
-    public static let appleLaunchAgents = "/System/Library/LaunchAgents"
 
     public static func userLaunchAgents(home: URL) -> URL {
         home.appendingPathComponent(userLaunchAgentsRelative)
@@ -39,9 +34,6 @@ public enum MacSecurityPaths: Sendable {
     public static let backgroundItemsBTMRelative =
         "Library/Application Support/com.apple.backgroundtaskmanagementagent/backgrounditems.btm"
 
-    public static let btmDataDirectory =
-        "/Library/Application Support/com.apple.backgroundtaskmanagementagent"
-
     // MARK: Sudoers
 
     public static let sudoers = "/etc/sudoers"
@@ -49,15 +41,8 @@ public enum MacSecurityPaths: Sendable {
 
     // MARK: MDM / PPPC
 
-    public static let configurationProfiles =
-        "/Library/ConfigurationProfiles"
     public static let pppcPayloadType =
         "com.apple.TCC.configuration-profile-policy"
-
-    // MARK: System extensions
-
-    public static let systemExtensions =
-        "/Library/SystemExtensions"
 
     // MARK: Authorization plugins
 

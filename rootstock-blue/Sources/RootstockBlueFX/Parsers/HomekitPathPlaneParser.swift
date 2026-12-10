@@ -1,6 +1,6 @@
 public struct HomekitPathPlaneParser: SurfaceMarkerParser {
     static let spec = SurfaceMarkerSpec(
-        manifest: PluginManifest(id: "HKPATH", tier: .tier2, description: "HomeKit path plane markers"),
+        manifest: PluginManifest(id: "HKPATH"),
         fileStem: "homekit_path_plane",
         fieldPrefix: "hkpath",
         eventType: "homekit.path",

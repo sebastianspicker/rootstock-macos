@@ -5,7 +5,6 @@ import RootstockCore
 public struct ContinuityAirDropPlanLabAction: LabAction {
     public static let id = "lab.surface.continuity_airdrop_plan"
     public static let consent = ConsentPolicy.labDefault
-    public static let riskClass = RiskClass.labOnly
 
     public init() {}
 
@@ -50,9 +49,5 @@ public struct ContinuityAirDropPlanLabAction: LabAction {
             status: FileMarkerStatusCopy(presentMessage: "Continuity/AirDrop plan present", absentMessage: "Continuity/AirDrop plan absent", presentCleanup: ["Delete \(markerURL.path)"], absentCleanup: ["No artifact"]),
             remove: FileMarkerRemoveCopy(dryRunMessage: { exists in "Dry-run: would delete Continuity/AirDrop plan (exists=\(exists))" }, successMessage: { exists in "Removed Continuity/AirDrop plan (wasPresent=\(exists))" }, steps: ["Delete \(markerURL.path)"], cleanup: ["No AirDrop transfers were forced"])
         )
-    }
-
-    public static func resolveLabRoot(params: [String: String]) -> URL {
-        LabPaths.resolveLabRoot(params: params)
     }
 }

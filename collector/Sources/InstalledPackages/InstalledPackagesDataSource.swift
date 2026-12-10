@@ -5,7 +5,6 @@ import Models
 /// Lists installer package receipts from `/var/db/receipts/*.plist`.
 public struct InstalledPackagesDataSource: DataSource {
     public let name = "Installed Packages"
-    public let requiresElevation = false
 
     static let maxReceipts = 5000
 

@@ -6,11 +6,7 @@ import RootstockBlueCore
 /// Accepts per-extension `manifest.json` trees or fixture-friendly
 /// `extensions.json` / `Extensions.json` inventories.
 public struct BrowserExtensionsParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "BROWSER_EXTENSIONS",
-        tier: .tier2,
-        description: "Chrome and Safari browser extensions (manifest inventory)"
-    )
+    public let manifest = PluginManifest(id: "BROWSER_EXTENSIONS")
 
     public init() {}
 

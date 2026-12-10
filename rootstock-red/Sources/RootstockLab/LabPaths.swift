@@ -40,17 +40,6 @@ public enum LabPaths: Sendable {
         return s.isEmpty ? emptyDefault : s
     }
 
-    /// Build a marker URL under `labRoot` / `subdirectory` / `fileName`.
-    public static func markerURL(
-        labRoot: URL,
-        subdirectory: String,
-        fileName: String
-    ) -> URL {
-        labRoot
-            .appendingPathComponent(subdirectory, isDirectory: true)
-            .appendingPathComponent(fileName, isDirectory: false)
-    }
-
     /// Encode a comma-separated list into a JSON string-array body fragment
     /// (e.g. `OPEN,EXEC` → `"OPEN","EXEC"` for embedding in `[\(…)]`).
     public static func jsonStringList(fromCSV csv: String) -> String {

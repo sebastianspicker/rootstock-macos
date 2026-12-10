@@ -8,7 +8,6 @@ import HostCommand
 /// and system configuration access.
 public struct AuthorizationDBDataSource: DataSource {
     public let name = "Authorization DB"
-    public let requiresElevation = false
 
     /// Key authorization rights to audit.
     static let keyRights = [

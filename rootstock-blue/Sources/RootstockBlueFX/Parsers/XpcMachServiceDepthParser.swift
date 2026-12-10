@@ -2,7 +2,7 @@
 /// Honesty: never registers XPC services or injects into Mach ports.
 public struct XpcMachServiceDepthParser: SurfaceMarkerParser {
     static let spec = SurfaceMarkerSpec(
-        manifest: PluginManifest(id: "XPCMACHSERVICE", tier: .tier2, description: "XPC Mach service depth markers"),
+        manifest: PluginManifest(id: "XPCMACHSERVICE"),
         fileStem: "xpc_mach_service_depth",
         fieldPrefix: "xpcmach",
         eventType: "xpc.mach_service",

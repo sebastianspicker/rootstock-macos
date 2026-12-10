@@ -9,7 +9,6 @@ import RootstockCore
 public struct LoginItemMarkerLabAction: LabAction {
     public static let id = "lab.persist.loginitem_marker"
     public static let consent = ConsentPolicy.labDefault
-    public static let riskClass = RiskClass.labOnly
 
     public static let defaultLabel = "com.rootstock.red.lab.loginitem"
     public static let btmNote = """

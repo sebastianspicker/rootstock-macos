@@ -12,11 +12,7 @@ import RootstockBlueCore
 /// (unknown vendor, tmp path, unsigned), entity IDs, fixture CI.
 /// Does not execute plugins or capture credentials.
 public struct AuthPluginsParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "AUTHPLUGINS",
-        tier: .tier1,
-        description: "Authorization / SecurityAgent plugins (auth-path persistence)"
-    )
+    public let manifest = PluginManifest(id: "AUTHPLUGINS")
 
     public init() {}
 

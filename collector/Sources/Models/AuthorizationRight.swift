@@ -2,8 +2,6 @@ import Foundation
 
 /// A macOS Authorization Services right and its configuration.
 public struct AuthorizationRight: GraphNode {
-    public var nodeType: String { "AuthorizationRight" }
-
     /// The right name (e.g., "system.privilege.admin").
     public let name: String
 

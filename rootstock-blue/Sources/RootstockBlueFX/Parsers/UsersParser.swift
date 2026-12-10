@@ -3,11 +3,7 @@ import Foundation
 import RootstockBlueCore
 
 public struct UsersParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "USERS",
-        tier: .tier1,
-        description: "Local user account plists (dslocal-style)"
-    )
+    public let manifest = PluginManifest(id: "USERS")
 
     public init() {}
 

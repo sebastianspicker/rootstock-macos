@@ -6,11 +6,7 @@ import RootstockBlueCore
 /// Inventories Shortcuts database / App Intents framework path markers for IR.
 /// Honesty: never runs shortcuts or forges intents.
 public struct ShortcutsAppIntentsParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "SHORTCUTSAPPINTENTS",
-        tier: .tier2,
-        description: "Shortcuts / App Intents automation lateral markers"
-    )
+    public let manifest = PluginManifest(id: "SHORTCUTSAPPINTENTS")
 
     public init() {}
 

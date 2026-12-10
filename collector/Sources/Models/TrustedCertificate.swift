@@ -2,8 +2,6 @@ import Foundation
 
 /// A certificate with explicit trust settings in the user or admin trust-settings domain.
 public struct TrustedCertificate: GraphNode {
-    public var nodeType: String { "TrustedCertificate" }
-
     /// Lower-case hex SHA-256 of the DER certificate.
     public let sha256: String
 

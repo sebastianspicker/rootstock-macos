@@ -4,11 +4,7 @@ import RootstockBlueCore
 /// Synthetic / simplified knowledgeC app-usage streams → pattern-of-life events.
 /// Emits entity-linked timeline rows.
 public struct KnowledgeCParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "KNOWLEDGEC",
-        tier: .tier2,
-        description: "knowledgeC-style app usage / portrait streams (version-tolerant)"
-    )
+    public let manifest = PluginManifest(id: "KNOWLEDGEC")
 
     public init() {}
 

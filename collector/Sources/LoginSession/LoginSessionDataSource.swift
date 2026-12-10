@@ -5,7 +5,6 @@ import HostCommand
 /// Enumerates active login sessions by parsing the output of `who`.
 public struct LoginSessionDataSource: DataSource {
     public let name = "Login Sessions"
-    public let requiresElevation = false
 
     public init() {}
 

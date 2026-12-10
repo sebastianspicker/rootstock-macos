@@ -169,12 +169,4 @@ public struct ESFEndpointSecurityCollector: Collector {
         let lower = path.lowercased()
         return appleSysextMarkers.contains { lower.contains($0.lowercased()) }
     }
-
-    /// Test helper: classify a probe path as Apple infrastructure (not third-party client).
-    public static func isAppleInfrastructurePath(_ path: String) -> Bool {
-        appleInfrastructureProbes.contains { $0.path == path }
-            || path == "/Library/SystemExtensions"
-            || path.hasPrefix("/System/Library/Frameworks/EndpointSecurity")
-            || path == "/usr/libexec/endpointsecurityd"
-    }
 }

@@ -19,7 +19,6 @@ import LaunchdPlists
 /// `launchctl list` and one `launchctl print system` run.
 public struct PersistenceDataSource: DataSource {
     public let name = "Persistence"
-    public let requiresElevation = false
 
     private let cronParser = CronParser()
     let plistParser = LaunchdPlistParser()

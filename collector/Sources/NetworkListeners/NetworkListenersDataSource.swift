@@ -9,7 +9,6 @@ import Models
 /// discovered `.app` bundle to that application's bundle ID.
 public struct NetworkListenersDataSource: DataSource {
     public let name = "Network Listeners"
-    public let requiresElevation = false
 
     static let netstatPath = "/usr/sbin/netstat"
     static let psPath = "/bin/ps"

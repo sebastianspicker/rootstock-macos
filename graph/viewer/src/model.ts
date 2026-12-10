@@ -15,15 +15,7 @@ import type {
   ViewerState,
 } from "./types";
 import { linkKey } from "./filtering";
-export {
-  computeVisibility,
-  filteredLinkIndexes,
-  filteredNodeIds,
-  focusedVisibility,
-  linkKey,
-  nodeIsVulnerable,
-  pathVisibility,
-} from "./filtering";
+export { computeVisibility, linkKey } from "./filtering";
 
 const DEFAULT_COLOR = "#8c99a8";
 const HEX_COLOR = /^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i;

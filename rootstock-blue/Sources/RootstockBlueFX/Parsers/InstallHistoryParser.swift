@@ -4,11 +4,7 @@ import RootstockBlueCore
 /// Software install history from InstallHistory.plist (Library/Receipts).
 /// Emits `software.install` envelopes with package/file entity refs for timeline/SQL.
 public struct InstallHistoryParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "INSTALLHISTORY",
-        tier: .tier2,
-        description: "InstallHistory.plist software package installs"
-    )
+    public let manifest = PluginManifest(id: "INSTALLHISTORY")
 
     public init() {}
 

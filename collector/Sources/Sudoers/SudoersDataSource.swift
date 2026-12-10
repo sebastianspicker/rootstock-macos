@@ -5,7 +5,6 @@ import RootstockMacFacts
 /// Parses /etc/sudoers and /etc/sudoers.d/* for NOPASSWD rules.
 public struct SudoersDataSource: DataSource {
     public let name = "Sudoers"
-    public let requiresElevation = false
 
     private let sudoersPath: String
     private let includeDirectoryPath: String

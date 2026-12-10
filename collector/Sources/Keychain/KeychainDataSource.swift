@@ -8,9 +8,6 @@ import Models
 public struct KeychainDataSource: DataSource {
     public var name: String { "Keychain" }
 
-    /// System keychain requires root; user login keychain is accessible when unlocked.
-    public var requiresElevation: Bool { false }
-
     public init() { }
 
     public func collect() async -> DataSourceResult {

@@ -2,8 +2,6 @@ import Foundation
 
 /// Keychain item metadata. NO secret values (passwords, keys, tokens) are ever stored here.
 public struct KeychainItem: GraphNode {
-    public var nodeType: String { "KeychainItem" }
-
     /// Human-readable label from the item's metadata.
     public let label: String
 

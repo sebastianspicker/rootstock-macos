@@ -7,14 +7,4 @@ public enum ProductMode: String, Codable, Sendable, CaseIterable {
     case deadBox = "dead_box"
     /// Synthetic fixture capture for detection engineering.
     case research = "research"
-
-    public var bannerTitle: String {
-        switch self {
-        case .deadBox: return "OFFLINE FORENSICS"
-        case .research: return "RESEARCH"
-        }
-    }
-
-    /// AUTH/block is never the default in any mode.
-    public var authBlockingDefault: Bool { false }
 }

@@ -8,7 +8,6 @@ import RootstockCore
 public struct NetworkExtensionPlanLabAction: LabAction {
     public static let id = "lab.surface.network_extension_plan"
     public static let consent = ConsentPolicy.labDefault
-    public static let riskClass = RiskClass.labOnly
 
     public init() {}
 
@@ -46,9 +45,5 @@ public struct NetworkExtensionPlanLabAction: LabAction {
             status: .init(presentMessage: "Network Extension plan present", absentMessage: "Network Extension plan absent", presentCleanup: ["Delete \(markerURL.path)"], absentCleanup: ["No artifact"]),
             remove: .init(dryRunMessage: { exists in "Dry-run: would delete Network Extension plan (exists=\(exists))" }, successMessage: { exists in "Removed Network Extension plan (wasPresent=\(exists))" }, steps: ["Delete \(markerURL.path)"], cleanup: ["No system NetworkExtension configuration was modified"])
         )
-    }
-
-    public static func resolveLabRoot(params: [String: String]) -> URL {
-        LabPaths.resolveLabRoot(params: params)
     }
 }

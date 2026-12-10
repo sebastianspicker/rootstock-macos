@@ -13,8 +13,6 @@ public struct RemoteAccessService: Codable, Sendable, GraphNode {
     public let port: Int?
     public let config: [String: String]
 
-    public var nodeType: String { "RemoteAccessService" }
-
     public init(service: String, enabled: Bool?, port: Int?, config: [String: String]) {
         self.service = service
         self.enabled = enabled

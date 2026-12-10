@@ -50,8 +50,7 @@ button:hover:not(:disabled) {
 button:active:not(:disabled) {
   background: var(--signal-dim);
 }
-button:disabled,
-[aria-disabled="true"] {
+button:disabled {
   cursor: not-allowed;
   opacity: 0.5;
 }

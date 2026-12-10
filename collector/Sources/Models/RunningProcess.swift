@@ -2,8 +2,6 @@ import Foundation
 
 /// A running process snapshot from `ps` output.
 public struct RunningProcess: GraphNode {
-    public var nodeType: String { "RunningProcess" }
-
     /// Process ID.
     public let pid: Int
 

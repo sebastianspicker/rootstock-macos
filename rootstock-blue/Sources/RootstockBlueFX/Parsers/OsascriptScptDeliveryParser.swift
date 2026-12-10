@@ -3,7 +3,7 @@
 /// Honesty: never compiles malicious .scpt payloads or executes third-party AppleScripts.
 public struct OsascriptScptDeliveryParser: SurfaceMarkerParser {
     static let spec = SurfaceMarkerSpec(
-        manifest: PluginManifest(id: "OSASCRIPTSCPT", tier: .tier2, description: "OSA/scpt delivery surface markers"),
+        manifest: PluginManifest(id: "OSASCRIPTSCPT"),
         fileStem: "osascript_scpt_delivery",
         fieldPrefix: "osa",
         eventType: "osascript.scpt",

@@ -8,7 +8,6 @@ import RootstockCore
 public struct DeveloperToolchainPlanLabAction: LabAction {
     public static let id = "lab.surface.developer_toolchain_plan"
     public static let consent = ConsentPolicy.labDefault
-    public static let riskClass = RiskClass.labOnly
 
     public init() {}
 
@@ -54,9 +53,5 @@ public struct DeveloperToolchainPlanLabAction: LabAction {
             status: FileMarkerStatusCopy(presentMessage: "Developer toolchain plan present", absentMessage: "Developer toolchain plan absent", presentCleanup: ["Delete \(markerURL.path)"], absentCleanup: ["No artifact"]),
             remove: FileMarkerRemoveCopy(dryRunMessage: { exists in "Dry-run: would delete developer toolchain plan (exists=\(exists))" }, successMessage: { exists in "Removed developer toolchain plan (wasPresent=\(exists))" }, steps: ["Delete \(markerURL.path)"], cleanup: ["No codesign of malware was performed"])
         )
-    }
-
-    public static func resolveLabRoot(params: [String: String]) -> URL {
-        LabPaths.resolveLabRoot(params: params)
     }
 }

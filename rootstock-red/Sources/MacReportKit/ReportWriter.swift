@@ -20,14 +20,4 @@ public enum ReportWriter {
             return Data(text.utf8)
         }
     }
-
-    public static func write(
-        format: ReportFormat,
-        findings: [Finding],
-        state: CollectedState? = nil,
-        to url: URL
-    ) throws {
-        let data = try render(format: format, findings: findings, state: state)
-        try data.write(to: url, options: .atomic)
-    }
 }

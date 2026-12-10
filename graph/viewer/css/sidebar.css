@@ -319,41 +319,6 @@
   border-radius: 50%;
   background: transparent;
 }
-.node-symbol-circle,
-.node-symbol-application {
-  border-radius: 50%;
-}
-.node-symbol-key {
-  border-radius: 50%;
-}
-.node-symbol-key::after {
-  content: "";
-  position: absolute;
-  width: 6px;
-  height: 1.5px;
-  left: 6px;
-  top: 3px;
-  background: currentColor;
-}
-.node-symbol-shield {
-  clip-path: polygon(50% 0, 88% 18%, 82% 72%, 50% 100%, 18% 72%, 12% 18%);
-}
-.node-symbol-diamond {
-  border-radius: 1px;
-  rotate: 45deg;
-  scale: 0.9;
-}
-.node-symbol-check {
-  border-radius: 50%;
-}
-.node-symbol-check::after {
-  content: "✓";
-  position: absolute;
-  inset: -4px 0 0 0;
-  font-size: 8px;
-  color: var(--ink);
-  text-align: center;
-}
 .node-list-label {
   grid-column: 1;
   grid-row: 1;

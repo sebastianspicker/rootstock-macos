@@ -152,10 +152,6 @@ struct ScanOrchestrator: Sendable {
         ]
     }
 
-    static var independentModuleIDs: [RootstockModuleID] {
-        independentModules.map(\.id)
-    }
-
     private func collectDataSourceResults(
         for modules: [IndependentModule]
     ) async -> [RootstockModuleID: TimedDataSourceResult] {

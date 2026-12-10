@@ -5,7 +5,6 @@ import HostCommand
 /// Discovers installed apps and extracts their entitlements.
 public struct EntitlementDataSource: DataSource {
     public let name = "Entitlements"
-    public let requiresElevation = false
 
     private let discovery: AppDiscovery
     private let extractor: EntitlementExtractor

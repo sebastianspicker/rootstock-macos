@@ -9,11 +9,6 @@ import type { NodeId, ViewerNode } from "./types";
 import { renderNodeList } from "./view";
 import { relationshipPanel } from "./inspector-relations";
 import { factPropertyKeys, keyFacts } from "./inspector-facts";
-export {
-  relationshipPanel,
-  relationshipSummaryRow,
-  relationshipDetail,
-} from "./inspector-relations";
 
 export function inspectNode(controller: Controller, nodeId: NodeId): void {
   const node = controller.state.graph.nodeById.get(nodeId) ?? null;

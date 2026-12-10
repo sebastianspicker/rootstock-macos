@@ -2,8 +2,6 @@ import Foundation
 
 /// An installer package receipt from `/var/db/receipts/`.
 public struct InstalledPackage: GraphNode {
-    public var nodeType: String { "InstalledPackage" }
-
     /// `PackageIdentifier` (fallback: receipt plist basename).
     public let packageId: String
 

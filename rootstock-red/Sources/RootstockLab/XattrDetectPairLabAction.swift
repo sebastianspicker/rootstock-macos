@@ -8,7 +8,6 @@ import RootstockCore
 public struct XattrDetectPairLabAction: LabAction {
     public static let id = "lab.purple.xattr_detect_pair"
     public static let consent = ConsentPolicy.labDefault
-    public static let riskClass = RiskClass.labOnly
 
     public static let markerName = "xattr-detect-pair.json"
     public static let defaultTechnique = "T1553.001"
@@ -53,9 +52,5 @@ public struct XattrDetectPairLabAction: LabAction {
 
     private static func copy(markerURL: URL, technique: String, events: String) -> FileMarkerCopy {
         FileMarkerCopy(plan: FileMarkerPlanCopy(message: "Dry-run xattr detect-pair plan: would write purple stub for \(technique) expecting [\(events)] (xattr/quarantine monitoring) at \(markerURL.path).", steps: ["Technique tag: \(technique)", "Expected ESF-style events for xattr/quarantine monitoring: \(events)", "Write purple detection-pair JSON: \(markerURL.path)", "No xattr mutations; pair with local ESF/osquery rules offline"], cleanup: ["Delete \(markerURL.path)", "Disable temporary detection rules if they keyed only on this lab path"]), apply: FileMarkerApplyCopy(dryRunMessage: "Dry-run: would write xattr detect-pair stub at \(markerURL.path)", successMessage: "Wrote xattr detect-pair stub at \(markerURL.path) (technique=\(technique))", steps: ["Create purple-xattr directory", "Write xattr/quarantine detection-pair JSON for \(technique)"], cleanup: ["Delete \(markerURL.path)"]), status: FileMarkerStatusCopy(presentMessage: "Xattr detect-pair stub present", absentMessage: "Xattr detect-pair stub absent", presentCleanup: ["Delete \(markerURL.path)"], absentCleanup: ["No artifact"]), remove: FileMarkerRemoveCopy(dryRunMessage: { exists in "Dry-run: would delete xattr detect-pair stub (exists=\(exists))" }, successMessage: { exists in "Removed xattr detect-pair stub (wasPresent=\(exists))" }, steps: ["Delete \(markerURL.path)"], cleanup: ["No host ESF consumer modified"]))
-    }
-
-    public static func resolveLabRoot(params: [String: String]) -> URL {
-        LabPaths.resolveLabRoot(params: params)
     }
 }

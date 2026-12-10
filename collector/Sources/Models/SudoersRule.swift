@@ -2,8 +2,6 @@ import Foundation
 
 /// A sudoers configuration rule parsed from /etc/sudoers or /etc/sudoers.d/.
 public struct SudoersRule: GraphNode {
-    public var nodeType: String { "SudoersRule" }
-
     /// Username or group (prefixed with %) this rule applies to.
     public let user: String
 

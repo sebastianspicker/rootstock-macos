@@ -13,7 +13,6 @@ import RootstockMacFacts
 /// any newer columns Apple adds to the `access` table.
 public struct TCCDataSource: DataSource {
     public let name = "TCC Database"
-    public let requiresElevation = false
 
     private static let requiredColumns: Set<String> = [
         "service", "client", "client_type",
@@ -34,13 +33,6 @@ public struct TCCDataSource: DataSource {
         userDBPath = home + "/" + MacSecurityPaths.userTCCDatabaseRelative
         systemDBPath = MacSecurityPaths.systemTCCDatabase
         macOSVersion = MacOSVersion.detect()
-    }
-
-    /// Testable initializer with injectable paths and optional version override.
-    init(userDBPath: String, systemDBPath: String?, macOSVersion: MacOSVersion = MacOSVersion.detect()) {
-        self.userDBPath = userDBPath
-        self.systemDBPath = systemDBPath
-        self.macOSVersion = macOSVersion
     }
 
     public func collect() async -> DataSourceResult {

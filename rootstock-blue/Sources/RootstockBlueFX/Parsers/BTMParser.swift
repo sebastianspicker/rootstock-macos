@@ -19,11 +19,7 @@ import RootstockBlueCore
 /// - 0x4 Hidden
 /// - 0x8 Notified
 public struct BTMParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "BTM",
-        tier: .tier1,
-        description: "Background Task Management (BTM) login/background items"
-    )
+    public let manifest = PluginManifest(id: "BTM")
 
     public init() {}
 

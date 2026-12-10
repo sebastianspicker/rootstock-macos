@@ -1,6 +1,6 @@
 public struct FacetimeCameraSurfaceParser: SurfaceMarkerParser {
     static let spec = SurfaceMarkerSpec(
-        manifest: PluginManifest(id: "FTCAM", tier: .tier2, description: "FaceTime camera dual-use markers"),
+        manifest: PluginManifest(id: "FTCAM"),
         fileStem: "facetime_camera_surface",
         fieldPrefix: "ftcam",
         eventType: "facetime.camera",

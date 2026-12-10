@@ -9,7 +9,6 @@ import RootstockCore
 public struct XPCHelperPlanLabAction: LabAction {
     public static let id = "lab.surface.xpc_helper_plan"
     public static let consent = ConsentPolicy.labDefault
-    public static let riskClass = RiskClass.labOnly
 
     public static let techniqueNote = """
     Technique documentation (alpha - no real helper install): abusing a weak Privileged Helper \
@@ -51,10 +50,6 @@ public struct XPCHelperPlanLabAction: LabAction {
 
     private static func copy(markerURL: URL, helper: String) -> FileMarkerCopy {
         FileMarkerCopy(plan: FileMarkerPlanCopy(message: "Dry-run XPC helper surface plan for helper=\(helper): would plant marker at \(markerURL.path). No system PrivilegedHelperTools writes.", steps: ["Document XPC/helper surface for slug: \(helper)", "Real abuse path would target /Library/PrivilegedHelperTools - OUT OF SCOPE for writes", "Lab marker only: \(markerURL.path)", Self.techniqueNote, "SIP and root ownership normally block user helper installs"], cleanup: ["Delete \(markerURL.path)", "Confirm /Library/PrivilegedHelperTools was never modified by this action"]), apply: FileMarkerApplyCopy(dryRunMessage: "Dry-run: would write XPC helper marker for \(helper) at \(markerURL.path)", successMessage: "Wrote XPC helper surface marker for helper=\(helper) at \(markerURL.path) (lab marker only; no system helper installed).", steps: ["Write empty technique marker under lab root: \(markerURL.path)", "Do not copy binaries into /Library/PrivilegedHelperTools", "Do not bootstrap launchd jobs for fake helpers"], cleanup: ["Delete \(markerURL.path)", "No system helper reverse-install required"]), status: FileMarkerStatusCopy(presentMessage: "XPC helper marker present for \(helper) at \(markerURL.path)", absentMessage: "XPC helper marker absent for \(helper) at \(markerURL.path)", presentCleanup: ["Delete \(markerURL.path)"], absentCleanup: ["No marker artifact"]), remove: FileMarkerRemoveCopy(dryRunMessage: { exists in "Dry-run: would delete XPC marker for \(helper) (exists=\(exists))" }, successMessage: { exists in "Removed XPC helper marker for \(helper) (wasPresent=\(exists))" }, cleanup: ["Confirm /Library/PrivilegedHelperTools untouched"]))
-    }
-
-    public static func resolveLabRoot(params: [String: String]) -> URL {
-        LabPaths.resolveLabRoot(params: params)
     }
 
     public static func markerURL(labRoot: URL, helper: String) -> URL {

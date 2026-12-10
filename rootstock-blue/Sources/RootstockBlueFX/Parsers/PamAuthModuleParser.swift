@@ -2,7 +2,7 @@
 /// Honesty: never installs PAM modules or modifies /etc/pam.d.
 public struct PamAuthModuleParser: SurfaceMarkerParser {
     static let spec = SurfaceMarkerSpec(
-        manifest: PluginManifest(id: "PAMAUTHMODULE", tier: .tier2, description: "PAM auth module surface markers"),
+        manifest: PluginManifest(id: "PAMAUTHMODULE"),
         fileStem: "pam_auth_module",
         fieldPrefix: "pammod",
         eventType: "pam.module",

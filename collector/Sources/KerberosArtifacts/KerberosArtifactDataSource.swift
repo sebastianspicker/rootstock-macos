@@ -12,7 +12,6 @@ import RootstockMacFacts
 /// No elevation required: `FileManager.attributesOfItem` works on any readable path.
 public struct KerberosArtifactDataSource: DataSource {
     public let name = "Kerberos Artifacts"
-    public let requiresElevation = false
 
     /// Well-known paths to scan for Kerberos artifacts.
     static let ccachePaths = ["/tmp", "/var/db/krb5cc"]

@@ -14,11 +14,7 @@ public struct NotesParser: ArtifactParser {
         let risk: [String]
     }
 
-    public let manifest = PluginManifest(
-        id: "NOTES",
-        tier: .tier2,
-        description: "Apple Notes metadata markers (no full body dumps)"
-    )
+    public let manifest = PluginManifest(id: "NOTES")
 
     public init() {}
 

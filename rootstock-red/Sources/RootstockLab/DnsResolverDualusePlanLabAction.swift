@@ -5,8 +5,6 @@ import RootstockCore
 public struct DnsResolverDualusePlanLabAction: DocumentationPlanLabAction {
     public static let id = "lab.surface.dns_resolver_dualuse_plan"
     public static let consent = ConsentPolicy.labDefault
-    public static let riskClass = RiskClass.labOnly
 static let documentationPlan = DocumentationPlanSpec(focusDefault: "DNS resolver dual-use", directory: "dns_resolver_dualuse-plan", filename: "dns_resolver_dualuse-plan.md", title: "DNS resolver dual-use plan", purpose: "DNS resolver / mDNSResponder dual-use surface posture documentation", rules: ["document path/meta inventory only under consent", "never rewrites resolver config or poisons DNS caches", "purple: validate expected telemetry under ROE only"], markerFlag: "ROOTSTOCK_RED_LAB_WAVE14_DNS_RESOLVER_DUALUSE=1", reviewNoun: "DNS resolver dual-use", prohibition: "never rewrites resolver config or poisons DNS caches.")
     public init() {}
-    public static func resolveLabRoot(params: [String: String]) -> URL { LabPaths.resolveLabRoot(params: params) }
 }

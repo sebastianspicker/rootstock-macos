@@ -2,7 +2,7 @@
 /// Honesty: never installs oh-my-zsh plugins or rewrites shell init for persistence.
 public struct ShellPluginManagerParser: SurfaceMarkerParser {
     static let spec = SurfaceMarkerSpec(
-        manifest: PluginManifest(id: "SHELLPLUGINMGR", tier: .tier2, description: "Shell plugin manager dual-use markers"),
+        manifest: PluginManifest(id: "SHELLPLUGINMGR"),
         fileStem: "shell_plugin_manager",
         fieldPrefix: "shplug",
         eventType: "shell.plugin_manager",

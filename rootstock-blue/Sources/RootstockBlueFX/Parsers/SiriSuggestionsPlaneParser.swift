@@ -1,6 +1,6 @@
 public struct SiriSuggestionsPlaneParser: SurfaceMarkerParser {
     static let spec = SurfaceMarkerSpec(
-        manifest: PluginManifest(id: "SIRISUG", tier: .tier2, description: "Siri Suggestions residual markers"),
+        manifest: PluginManifest(id: "SIRISUG"),
         fileStem: "siri_suggestions_plane",
         fieldPrefix: "sirisug",
         eventType: "siri.suggestions",

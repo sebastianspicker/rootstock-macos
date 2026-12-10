@@ -8,8 +8,6 @@ public struct FirewallStatus: Codable, Sendable, GraphNode {
     public let allowBuiltIn: Bool?
     public let appRules: [FirewallAppRule]
 
-    public var nodeType: String { "FirewallPolicy" }
-
     public init(
         enabled: Bool?,
         stealthMode: Bool?,

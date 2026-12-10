@@ -27,18 +27,6 @@ public struct SessionRecorder: Sendable {
         return (events.count, client.counters)
     }
 
-    /// Inject synthetic/raw fixture events and flush.
-    @discardableResult
-    public func recordInjected(
-        raw: [[String: String]],
-        client: SyntheticEventClient = SyntheticEventClient(),
-        into sink: EventSink
-    ) throws -> (written: Int, counters: LossCounters) {
-        client.start(profile: profile)
-        client.injectSyntheticRaw(raw)
-        return try flush(client: client, into: sink)
-    }
-
     @discardableResult
     public func recordEnvelopes(
         _ events: [EventEnvelope],

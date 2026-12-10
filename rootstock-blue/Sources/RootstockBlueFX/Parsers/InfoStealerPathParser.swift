@@ -6,11 +6,7 @@ import RootstockBlueCore
 /// Inventories browser / messaging / vault / wallet / sync path families for IR.
 /// **NEVER exports secrets** - no password, cookie, keychain, or wallet material.
 public struct InfoStealerPathParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "INFOSTEALERPATH",
-        tier: .tier2,
-        description: "Info-stealer multi-app collection path plane (no secrets)"
-    )
+    public let manifest = PluginManifest(id: "INFOSTEALERPATH")
 
     public init() {}
 

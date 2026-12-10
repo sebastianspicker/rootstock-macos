@@ -10,7 +10,6 @@ import RootstockMacFacts
 /// Only metadata is read: no browsing data, cookies or extension storage.
 public struct BrowserExtensionsDataSource: DataSource {
     public let name = "Browser Extensions"
-    public let requiresElevation = false
 
     static let maxExtensions = 500
     static let pluginkitPath = "/usr/bin/pluginkit"
@@ -26,12 +25,6 @@ public struct BrowserExtensionsDataSource: DataSource {
         self.runCommand = { path, arguments, timeout in
             ShellCommandRunner.run(path, arguments, timeout)
         }
-    }
-
-    init(applicationSupport: String, access: BrowserFileAccess, runCommand: @escaping ShellCommand) {
-        self.applicationSupport = applicationSupport
-        self.access = access
-        self.runCommand = runCommand
     }
 
     public func collect() async -> DataSourceResult {

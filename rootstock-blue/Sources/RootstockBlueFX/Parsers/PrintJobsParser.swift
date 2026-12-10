@@ -6,11 +6,7 @@ import RootstockBlueCore
 /// Emits job_id, document name, user, printer, and risk tags - not full
 /// spool binary dumps.
 public struct PrintJobsParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "PRINTJOBS",
-        tier: .tier2,
-        description: "CUPS print job history with sensitive-document risk tags"
-    )
+    public let manifest = PluginManifest(id: "PRINTJOBS")
 
     private struct PrintJobDetails {
         let jobID: String

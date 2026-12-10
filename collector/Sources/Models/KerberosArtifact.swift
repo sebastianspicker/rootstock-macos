@@ -15,8 +15,6 @@ public enum KerberosArtifactType: String, Codable, Sendable {
 /// ships it world-readable.  The `principalHint` is inferred from the filename
 /// pattern (`krb5cc_<uid>` → getpwuid), not from the credential cache itself.
 public struct KerberosArtifact: Codable, Sendable, GraphNode {
-    public var nodeType: String { "KerberosArtifact" }
-
     public let path: String
     public let artifactType: KerberosArtifactType
     public let owner: String?

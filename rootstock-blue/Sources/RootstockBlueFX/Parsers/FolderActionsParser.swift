@@ -10,11 +10,7 @@ import RootstockBlueCore
 /// folder + script), risk tags (do shell script, Downloads watch, curl/tmp),
 /// entity IDs, case custody, fixture CI.
 public struct FolderActionsParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "FOLDERACTIONS",
-        tier: .tier1,
-        description: "Folder Actions scripts/workflows and dispatcher associations"
-    )
+    public let manifest = PluginManifest(id: "FOLDERACTIONS")
 
     public init() {}
 

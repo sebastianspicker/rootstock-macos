@@ -38,7 +38,6 @@ export type CanvasColorToken =
   | "--text"
   | "--ink"
   | "--ink-deep"
-  | "--pane"
   | "--path"
   | "--annotation"
   | "--edge"

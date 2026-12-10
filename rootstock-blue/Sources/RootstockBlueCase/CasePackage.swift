@@ -13,8 +13,6 @@ public struct CasePackage: Sendable {
     public var eventsESURL: URL { rootURL.appendingPathComponent("events/es", isDirectory: true) }
     public var eventsNetURL: URL { rootURL.appendingPathComponent("events/net", isDirectory: true) }
     public var artifactsURL: URL { rootURL.appendingPathComponent("artifacts", isDirectory: true) }
-    public var logarchivesURL: URL { rootURL.appendingPathComponent("logarchives", isDirectory: true) }
-    public var pluginsURL: URL { rootURL.appendingPathComponent("plugins", isDirectory: true) }
     public var sha256sumsURL: URL { rootURL.appendingPathComponent("sha256sums.txt") }
     var writeLockURL: URL { rootURL.appendingPathComponent(".rsbcase-write-lock", isDirectory: true) }
     var writeJournalURL: URL { writeLockURL.appendingPathComponent("journal.json") }
@@ -215,17 +213,6 @@ public struct CasePackage: Sendable {
             try CaseFilesystem.openRegularFileNoFollow(at: source, label: "artifact source")
         }
         return try copiedSingle(copyArtifacts([item], afterStagedCopy: afterStagedCopy), item)
-    }
-
-    /// Copies from a descriptor already opened by a caller using non-following
-    /// traversal. The source pathname is deliberately never reopened here.
-    public func copyArtifact(fromFileDescriptor descriptor: Int32, relativeName: String) throws -> URL {
-        let item = ArtifactCopy(relativeName: relativeName, sourceDescription: "descriptor:\(descriptor)") {
-            let copy = dup(descriptor)
-            guard copy >= 0 else { throw RootstockBlueError.invalidCasePackage("cannot duplicate artifact descriptor") }
-            return copy
-        }
-        return try copiedSingle(copyArtifacts([item]), item)
     }
 
     private func copiedSingle(_ results: [URL?], _ item: ArtifactCopy) throws -> URL {

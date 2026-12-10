@@ -34,5 +34,4 @@ public struct LossCounters: Codable, Sendable, Equatable {
     public mutating func recordDroppedBackpressure() { droppedBackpressure += 1 }
     public mutating func recordDroppedMute() { droppedMute += 1 }
     public mutating func recordMapped() { mapped += 1 }
-    public mutating func recordMapFailure() { mapFailures += 1 }
 }

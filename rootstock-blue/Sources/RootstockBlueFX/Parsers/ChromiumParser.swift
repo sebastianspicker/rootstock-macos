@@ -3,11 +3,7 @@ import RootstockBlueCore
 
 /// Chromium History (urls/visits/downloads) → entity-linked timeline events.
 public struct ChromiumParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "CHROMIUM",
-        tier: .tier2,
-        description: "Chrome/Edge/Chromium history visits and downloads"
-    )
+    public let manifest = PluginManifest(id: "CHROMIUM")
 
     public init() {}
 

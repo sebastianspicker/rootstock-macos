@@ -6,11 +6,7 @@ import RootstockBlueCore
 /// Surfaces backup presence, last backup time, encrypted flag, and device name
 /// markers for dual-device evidence IR. Does not dump backup payload contents.
 public struct IDeviceBackupParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "IDEVICEBACKUP",
-        tier: .tier2,
-        description: "iDevice backup markers (device/encrypt posture, not payload dump)"
-    )
+    public let manifest = PluginManifest(id: "IDEVICEBACKUP")
 
     public init() {}
 

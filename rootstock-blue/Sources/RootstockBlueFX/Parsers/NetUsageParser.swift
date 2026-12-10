@@ -8,11 +8,7 @@ import RootstockBlueCore
 /// (anomalous egress, high-volume C2-like transfers, suspicious process names).
 /// Offline-only - does not open live SQLite or perform live traffic capture.
 public struct NetUsageParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "NETUSAGE",
-        tier: .tier2,
-        description: "Process network usage (bytes in/out, domains) from netusage exports"
-    )
+    public let manifest = PluginManifest(id: "NETUSAGE")
 
     /// Bytes-out above this threshold is treated as high_volume (fixture-scale).
     private static let highVolumeThreshold: Int64 = 50_000_000
@@ -142,13 +138,5 @@ public struct NetUsageParser: ArtifactParser {
         private static func append(_ tag: String, when condition: Bool, to tags: inout [String]) {
             if condition && !tags.contains(tag) { tags.append(tag) }
         }
-    }
-
-    private func int64ish(_ value: Any?) -> Int64? {
-        if let n = value as? NSNumber { return n.int64Value }
-        if let i = value as? Int64 { return i }
-        if let i = value as? Int { return Int64(i) }
-        if let s = value as? String, let i = Int64(s) { return i }
-        return nil
     }
 }

@@ -7,11 +7,7 @@ import RootstockBlueCore
 /// JSON inventories, and VNC allow flags for remote-access IR posture.
 /// Complements IRPosture offline remote-access signals with richer ARD fields.
 public struct ARDParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "ARD",
-        tier: .tier1,
-        description: "Apple Remote Desktop / Remote Management posture and allow lists"
-    )
+    public let manifest = PluginManifest(id: "ARD")
 
     public init() {}
 

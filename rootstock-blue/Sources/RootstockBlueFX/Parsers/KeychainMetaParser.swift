@@ -9,11 +9,7 @@ import RootstockBlueCore
 /// or any `kSecValueData`-equivalent fields. Metadata hunting only (labels,
 /// access groups, generic-password presence in system keychains).
 public struct KeychainMetaParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "KEYCHAINMETA",
-        tier: .tier2,
-        description: "Keychain item metadata only (no secrets/passwords/keys)"
-    )
+    public let manifest = PluginManifest(id: "KEYCHAINMETA")
 
     /// Field names that must never be copied into envelopes (defense in depth).
     private static let forbiddenKeys: Set<String> = [

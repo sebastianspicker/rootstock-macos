@@ -7,11 +7,7 @@ import RootstockBlueCore
 /// account markers, sync enablement, and folder paths for exfil IR.
 /// Does not dump full cloud file listings or account secrets.
 public struct CloudSyncParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "CLOUDSYNC",
-        tier: .tier2,
-        description: "Multi-provider cloud sync markers (Dropbox/OneDrive/GDrive/Box)"
-    )
+    public let manifest = PluginManifest(id: "CLOUDSYNC")
 
     public init() {}
 
@@ -143,21 +139,5 @@ public struct CloudSyncParser: ArtifactParser {
     private func inferredProvider(from path: String) -> String {
         let markers = [("dropbox", "dropbox"), ("onedrive", "onedrive"), ("gdrive", "google_drive"), ("google", "google_drive"), ("box", "box")]
         return markers.first { path.lowercased().contains($0.0) }?.1 ?? ""
-    }
-
-    private func cloudRiskTags(provider: String, folderPath: String, syncEnabled: Bool) -> [String] {
-        let providerName = provider.lowercased()
-        let folder = folderPath.lowercased()
-        let knownExfil = ["dropbox", "onedrive", "google_drive", "gdrive", "box", "mega", "pcloud"]
-        return [
-            syncEnabled ? "sync_enabled" : nil,
-            syncEnabled && knownExfil.contains(providerName) ? "exfil_capable_provider" : nil,
-            ["desktop", "documents"].contains(where: folder.contains) ? "desktop_documents_scope" : nil,
-            folder.contains("evil") || providerName.contains("evil") ? "suspicious_provider" : nil,
-        ].compactMap { $0 }
-    }
-
-    private func appendRiskTags(_ additions: [String], to tags: inout [String]) {
-        for tag in additions where !tags.contains(tag) { tags.append(tag) }
     }
 }

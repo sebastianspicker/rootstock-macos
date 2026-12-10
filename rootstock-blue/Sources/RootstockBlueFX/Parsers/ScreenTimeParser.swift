@@ -6,11 +6,7 @@ import RootstockBlueCore
 /// Metadata only: app_id, category, usage_seconds, focus mode. Does not dump
 /// private activity content or full knowledgeC-style message bodies.
 public struct ScreenTimeParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "SCREENTIME",
-        tier: .tier2,
-        description: "Screen Time / Focus markers (app usage inventory, not private content)"
-    )
+    public let manifest = PluginManifest(id: "SCREENTIME")
 
     private struct ScreenTimeApp {
         let id: String

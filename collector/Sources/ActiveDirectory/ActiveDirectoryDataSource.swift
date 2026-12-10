@@ -12,7 +12,6 @@ import HostCommand
 /// work without root.
 public struct ActiveDirectoryDataSource: DataSource {
     public let name = "Active Directory"
-    public let requiresElevation = false
     private let runCommand: ShellCommand
 
     public init() {

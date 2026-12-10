@@ -5,7 +5,6 @@ import RootstockCore
 public struct FileVaultEscrowPlanLabAction: LabAction {
     public static let id = "lab.surface.filevault_escrow_plan"
     public static let consent = ConsentPolicy.labDefault
-    public static let riskClass = RiskClass.labOnly
 
     public init() {}
 
@@ -51,9 +50,5 @@ public struct FileVaultEscrowPlanLabAction: LabAction {
             status: FileMarkerStatusCopy(presentMessage: "FileVault escrow plan present", absentMessage: "FileVault escrow plan absent", presentCleanup: ["Delete \(markerURL.path)"], absentCleanup: ["No artifact"]),
             remove: FileMarkerRemoveCopy(dryRunMessage: { exists in "Dry-run: would delete FileVault escrow plan (exists=\(exists))" }, successMessage: { exists in "Removed FileVault escrow plan (wasPresent=\(exists))" }, steps: ["Delete \(markerURL.path)"], cleanup: ["No recovery keys were accessed"])
         )
-    }
-
-    public static func resolveLabRoot(params: [String: String]) -> URL {
-        LabPaths.resolveLabRoot(params: params)
     }
 }

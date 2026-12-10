@@ -90,20 +90,6 @@ public enum FamilyOpenExporter: Sendable {
         }
     }
 
-    public static func writeJSON(
-        events: [EventEnvelope],
-        to url: URL,
-        caseName: String = "case",
-        scopeName: String = "rootstock-blue-case"
-    ) throws {
-        let dict = build(events: events, caseName: caseName, scopeName: scopeName)
-        let data = try JSONSerialization.data(
-            withJSONObject: dict,
-            options: [.prettyPrinted, .sortedKeys]
-        )
-        try CaseOutputWriter.write(data, to: url)
-    }
-
     /// Case-aware export path: verify before reading and publish outside the
     /// package with staged, no-clobber semantics.
     @discardableResult

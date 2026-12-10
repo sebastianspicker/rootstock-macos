@@ -3,11 +3,7 @@ import Foundation
 import RootstockBlueCore
 
 public struct XProtectParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "XPROTECT",
-        tier: .tier1,
-        description: "XProtect diagnostic text/logs"
-    )
+    public let manifest = PluginManifest(id: "XPROTECT")
 
     public init() {}
 

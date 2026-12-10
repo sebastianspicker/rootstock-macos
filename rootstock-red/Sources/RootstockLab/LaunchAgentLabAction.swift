@@ -21,7 +21,6 @@ private struct LaunchAgentInstallRequest {
 public struct LaunchAgentLabAction: LabAction {
     public static let id = "lab.persist.launchagent"
     public static let consent = ConsentPolicy.labDefault
-    public static let riskClass = RiskClass.labOnly
 
     public static let defaultLabelPrefix = "com.rootstock.red.lab"
     static let markerArgument = "rootstock-red-lab-marker"

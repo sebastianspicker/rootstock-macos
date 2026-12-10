@@ -10,11 +10,7 @@ import RootstockBlueCore
 /// Emits normalized `defense.launchd_override` events with team and product
 /// heuristics suitable for case custody.
 public struct LaunchdOverridesParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "LAUNCHDOVERRIDES",
-        tier: .tier1,
-        description: "launchd disabled overrides (defense-evasion inventory)"
-    )
+    public let manifest = PluginManifest(id: "LAUNCHDOVERRIDES")
 
     public init() {}
 

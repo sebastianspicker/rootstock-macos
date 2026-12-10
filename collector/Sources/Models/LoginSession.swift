@@ -2,8 +2,6 @@ import Foundation
 
 /// An active login session discovered via the `who` command.
 public struct LoginSession: GraphNode {
-    public var nodeType: String { "LoginSession" }
-
     /// Username of the logged-in user.
     public let username: String
 

@@ -1,5 +1,4 @@
 import { showConnectionGate, hideConnectionGate } from "./connection";
-export { showConnectionGate, hideConnectionGate } from "./connection";
 /** Coordinates viewer lifecycle, state transitions, and UI-facing graph actions. */
 import { mountFolio, refreshFolio } from "./folio";
 import { invalidateCanvasColors } from "./canvas-cache";
@@ -10,7 +9,6 @@ import {
   deterministicClusterOffset,
   nodeRadius,
   replaceGraphModel,
-  safeNodeColor,
 } from "./model";
 import { drawFrame, resizeCanvas, wireCanvas } from "./canvas";
 import { wireControls } from "./controls";
@@ -29,14 +27,12 @@ import { readHistory, renderHistory, startLiveSession } from "./live";
 import { getApiToken, readLocal } from "./storage";
 import { element, returnFocus, setPressed } from "./runtime";
 import { handlePathSelection, resetPath, startPathTo, togglePathMode } from "./path-actions";
-export { handlePathSelection, resetPath, startPathTo, togglePathMode } from "./path-actions";
 import type { Controller, ViewerActions } from "./runtime";
 import { inspectNode } from "./inspector";
 import { renderTriageQueue } from "./triage";
 import { renderPathWorkspace } from "./paths";
 import { exportPng } from "./png-export";
 import { syncWorkspaceDom } from "./workspace";
-export { inspectNode } from "./inspector";
 import { SpatialGrid } from "./spatial";
 import type {
   GraphPayload,
@@ -48,11 +44,6 @@ import type {
 } from "./types";
 
 import { applyTheme, THEME_STORAGE_NAME } from "./theme";
-export { applyTheme } from "./theme";
-
-export function nodeColor(node: ViewerNode): string {
-  return safeNodeColor(node.properties._color);
-}
 
 export function rebuildSpatial(controller: Controller): void {
   controller.spatial = new SpatialGrid(controller.state.graph.nodes, {
@@ -426,10 +417,6 @@ function controllerForPayload(
     unclusteredPositions: null,
     actions: viewerActions(),
   };
-}
-
-export function createController(input: unknown, options: ViewerOptions): Controller {
-  return controllerForPayload(parseGraphPayload(input), options, collectDom());
 }
 
 export function initializeController(controller: Controller): void {

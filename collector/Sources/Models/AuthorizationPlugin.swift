@@ -2,8 +2,6 @@ import Foundation
 
 /// A SecurityAgent authorization plugin bundle discovered in /Library/Security/SecurityAgentPlugins/.
 public struct AuthorizationPlugin: GraphNode {
-    public var nodeType: String { "AuthorizationPlugin" }
-
     /// Plugin bundle name (e.g., "MyAuthPlugin").
     public let name: String
 

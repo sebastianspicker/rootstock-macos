@@ -9,7 +9,6 @@ import Security
 /// certificate metadata is read: DER bytes are hashed and never stored.
 public struct TrustSettingsDataSource: DataSource {
     public let name = "Trust Settings"
-    public let requiresElevation = false
 
     public init() {}
 

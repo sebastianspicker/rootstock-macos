@@ -96,18 +96,6 @@ struct AppDiscovery {
         limits = .default
     }
 
-    /// Testable initializer with injectable directory list.
-    init(additionalDirectories: [URL]) {
-        directories = Self.defaultDirectories + additionalDirectories
-        limits = .default
-    }
-
-    /// Test-only initializer that isolates discovery and its finite budgets.
-    init(directories: [URL], limits: AppDiscoveryLimits) {
-        self.directories = directories
-        self.limits = limits
-    }
-
     /// Discover all .app bundles across configured directories.
     /// Scans the directory directly, plus one level into any subdirectories.
     func discover() -> AppDiscoveryResult {

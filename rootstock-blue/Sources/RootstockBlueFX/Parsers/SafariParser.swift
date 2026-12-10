@@ -3,11 +3,7 @@ import RootstockBlueCore
 
 /// Safari History.db + Downloads.plist → normalized timeline events (entity-linked).
 public struct SafariParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "SAFARI",
-        tier: .tier2,
-        description: "Safari history visits and downloads"
-    )
+    public let manifest = PluginManifest(id: "SAFARI")
 
     public init() {}
 

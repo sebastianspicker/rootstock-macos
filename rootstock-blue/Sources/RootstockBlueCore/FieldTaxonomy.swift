@@ -92,30 +92,6 @@ public enum FieldTaxonomy {
     public static let remoteEnabled = "remote.enabled"
     public static let accountGuestEnabled = "account.guest_enabled"
     public static let accountAutoLogin = "account.auto_login_user"
-
-    public static let allKnown: [String] = [
-        processPath, processPid, processPpid,
-        processSigningID, processTeamID, processCDHash, processSigned,
-        filePath, fileDestinationPath, eventType, userName,
-        tccService, tccIdentity, tccRight,
-        btmItemType, btmItemPath, xprotectMalware,
-        polStream, polValue, polSource,
-        persistenceKind, persistenceSchedule, persistenceCommand, persistenceLabel, persistencePath, persistenceProgram,
-        extensionBundleID, extensionState, extensionTeamID,
-        extensionID, extensionName, extensionVersion, extensionPermissions,
-        authTTY, authHost, authType,
-        gatekeeperResult, gatekeeperPolicy,
-        netService, netInterface, netIPv4,
-        browserName,
-        hardenControl, hardenStatus, hardenSeverity, hardenRemediation,
-        privilegeKind, privilegeLine, privilegeRiskTags,
-        defenseKind, defenseLabel, defenseDisabled,
-        shellRisk, shellProfileScope,
-        privhelperLabel, privhelperBundleID,
-        folderActionName, folderActionWatched, loginHookType,
-        remoteService, remoteEnabled,
-        accountGuestEnabled, accountAutoLogin,
-    ]
 }
 
 /// Event type values shared by Blue producers and the family exporter.

@@ -5,7 +5,6 @@ import RootstockCore
 public struct InfoStealerPathPlanLabAction: LabAction {
     public static let id = "lab.surface.infostealer_path_plan"
     public static let consent = ConsentPolicy.labDefault
-    public static let riskClass = RiskClass.labOnly
 
     public init() {}
 
@@ -33,9 +32,5 @@ public struct InfoStealerPathPlanLabAction: LabAction {
             status: .init(presentMessage: "Info-stealer path plane plan present", absentMessage: "Info-stealer path plane plan absent", presentCleanup: ["Delete \(markerURL.path)"], absentCleanup: ["No artifact"]),
             remove: .init(dryRunMessage: { exists in "Dry-run: would delete Info-stealer path plane plan (exists=\(exists))" }, successMessage: { exists in "Removed Info-stealer path plane plan (wasPresent=\(exists))" }, steps: ["Delete \(markerURL.path)"], cleanup: ["No secret harvest expected"])
         )
-    }
-
-    public static func resolveLabRoot(params: [String: String]) -> URL {
-        LabPaths.resolveLabRoot(params: params)
     }
 }

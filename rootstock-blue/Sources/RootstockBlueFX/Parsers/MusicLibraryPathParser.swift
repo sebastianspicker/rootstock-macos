@@ -1,6 +1,6 @@
 public struct MusicLibraryPathParser: SurfaceMarkerParser {
     static let spec = SurfaceMarkerSpec(
-        manifest: PluginManifest(id: "MUSLIB", tier: .tier2, description: "Music library path markers"),
+        manifest: PluginManifest(id: "MUSLIB"),
         fileStem: "music_library_path",
         fieldPrefix: "muslib",
         eventType: "music.library",

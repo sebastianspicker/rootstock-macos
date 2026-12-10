@@ -8,7 +8,6 @@ import RootstockCore
 public struct MobileconfigSideloadPlanLabAction: LabAction {
     public static let id = "lab.surface.mobileconfig_sideload_plan"
     public static let consent = ConsentPolicy.labDefault
-    public static let riskClass = RiskClass.labOnly
 
     public init() {}
 
@@ -47,9 +46,5 @@ public struct MobileconfigSideloadPlanLabAction: LabAction {
             status: .init(presentMessage: "Mobileconfig sideload plan present", absentMessage: "Mobileconfig sideload plan absent", presentCleanup: ["Delete \(markerURL.path)"], absentCleanup: ["No artifact"]),
             remove: .init(dryRunMessage: { exists in "Dry-run: would delete mobileconfig sideload plan (exists=\(exists))" }, successMessage: { exists in "Removed mobileconfig sideload plan (wasPresent=\(exists))" }, steps: ["Delete \(markerURL.path)"], cleanup: ["No real configuration profile was installed to the system"])
         )
-    }
-
-    public static func resolveLabRoot(params: [String: String]) -> URL {
-        LabPaths.resolveLabRoot(params: params)
     }
 }

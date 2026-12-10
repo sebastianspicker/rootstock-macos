@@ -4,11 +4,7 @@ import RootstockBlueCore
 import RootstockMacFacts
 
 public struct TCCParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "TCC",
-        tier: .tier1,
-        description: "Parse TCC.db privacy permissions"
-    )
+    public let manifest = PluginManifest(id: "TCC")
 
     public init() {}
 

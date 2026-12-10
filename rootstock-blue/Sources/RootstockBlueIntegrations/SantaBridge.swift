@@ -4,8 +4,6 @@ import RootstockBlueCore
 /// Integrate with Santa - do not reimplement the allowlist decision engine.
 /// Pure EventEnvelope production (no Case dependency); CLI/case layer writes results.
 public enum SantaBridge {
-    public static let status = "integrate_only"
-
     /// Ingest Santa decision logs (JSONL preferred; also accepts single JSON objects per line).
     /// Fixture shape:
     /// `{"decision":"DENY","path":"/tmp/evil_payload","sha256":"abc","reason":"BLOCKLIST","timestamp":"2026-01-15T12:00:00Z"}`
@@ -57,21 +55,6 @@ public enum SantaBridge {
         if columns.count > 3 { object["reason"] = columns[3] }
         if columns.count > 4 { object["timestamp"] = columns[4] }
         return eventFromDecisionObject(object, iso: dates.fractional, isoBasic: dates.basic, rawRef: rawRef)
-    }
-
-    /// Suggest a manual Santa rule snippet from an event (review required).
-    public static func suggestRule(from event: EventEnvelope) -> String {
-        let path = event.fields[FieldTaxonomy.processPath]
-            ?? event.fields[FieldTaxonomy.filePath]
-            ?? "unknown"
-        let team = event.fields[FieldTaxonomy.processTeamID] ?? ""
-        let sha = event.fields["santa.sha256"] ?? event.fields["file.sha256"] ?? ""
-        return """
-        # Suggested Santa rule (manual review)
-        # path: \(path)
-        # teamid: \(team)
-        # sha256: \(sha)
-        """
     }
 
     // MARK: - Private

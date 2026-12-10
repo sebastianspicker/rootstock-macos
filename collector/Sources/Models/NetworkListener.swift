@@ -2,8 +2,6 @@ import Foundation
 
 /// A listening TCP socket or bound UDP socket reported by `netstat`.
 public struct NetworkListener: GraphNode {
-    public var nodeType: String { "NetworkListener" }
-
     /// Transport protocol of the socket.
     public let networkProtocol: TransportProtocol
 

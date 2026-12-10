@@ -7,11 +7,7 @@ import RootstockBlueCore
 /// for removable-media and HID-injection IR hunting.
 /// Offline-only - does not query live IOKit.
 public struct USBHistoryParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "USBHISTORY",
-        tier: .tier2,
-        description: "USB device connection history (VID/PID/serial/product)"
-    )
+    public let manifest = PluginManifest(id: "USBHISTORY")
 
     public init() {}
 

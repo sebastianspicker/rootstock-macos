@@ -15,11 +15,7 @@ public struct BookmarksParser: ArtifactParser {
         let risk: [String]
     }
 
-    public let manifest = PluginManifest(
-        id: "BOOKMARKS",
-        tier: .tier2,
-        description: "Browser bookmarks inventory (URL/title/folder with risk tags)"
-    )
+    public let manifest = PluginManifest(id: "BOOKMARKS")
 
     public init() {}
 

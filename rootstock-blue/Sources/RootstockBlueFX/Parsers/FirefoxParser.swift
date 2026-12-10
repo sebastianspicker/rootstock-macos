@@ -6,11 +6,7 @@ import RootstockBlueCore
 /// Prefers fixture-friendly `firefox_history.json` exports; also reads places.sqlite
 /// when present (moz_places / moz_historyvisits / moz_annos download markers).
 public struct FirefoxParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "FIREFOX",
-        tier: .tier2,
-        description: "Firefox places history visits and downloads"
-    )
+    public let manifest = PluginManifest(id: "FIREFOX")
 
     public init() {}
 

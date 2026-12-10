@@ -1,6 +1,6 @@
 public struct RemindersCloudPathParser: SurfaceMarkerParser {
     static let spec = SurfaceMarkerSpec(
-        manifest: PluginManifest(id: "REMCLOUD", tier: .tier2, description: "Reminders cloud path markers"),
+        manifest: PluginManifest(id: "REMCLOUD"),
         fileStem: "reminders_cloud_path",
         fieldPrefix: "remcloud",
         eventType: "reminders.cloud",

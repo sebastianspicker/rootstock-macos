@@ -14,7 +14,6 @@ import RootstockCore
 public struct DylibSurfaceLabAction: LabAction {
     public static let id = "lab.surface.dylib_plan"
     public static let consent = ConsentPolicy.labDefault
-    public static let riskClass = RiskClass.labOnly
 
     public static let techniqueNote = """
     Technique documentation (alpha - no binary mutation): real dylib hijack would involve \

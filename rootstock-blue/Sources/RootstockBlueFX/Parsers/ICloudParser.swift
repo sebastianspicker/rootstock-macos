@@ -6,11 +6,7 @@ import RootstockBlueCore
 /// Surfaces account presence, Drive enablement, Desktop & Documents sync,
 /// and service toggles for IR data-exfil / cloud-sync narrative.
 public struct ICloudParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "ICLOUD",
-        tier: .tier2,
-        description: "iCloud account/sync posture markers (Drive, Desktop&Documents)"
-    )
+    public let manifest = PluginManifest(id: "ICLOUD")
 
     public init() {}
 

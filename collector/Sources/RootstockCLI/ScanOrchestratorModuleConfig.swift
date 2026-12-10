@@ -57,10 +57,6 @@ extension ScanOrchestrator {
         static let supportedModuleNames = Set(["all"] + moduleNames)
         static let supportedModuleHelp = moduleNames.joined(separator: ", ")
 
-        var selectedModuleNames: Set<String> {
-            Set(selectedModules.map(\.rawValue))
-        }
-
         func includes(_ module: RootstockModuleID) -> Bool {
             selectedModules.contains(module)
         }

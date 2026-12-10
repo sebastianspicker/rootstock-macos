@@ -6,11 +6,7 @@ import RootstockBlueCore
 /// Surfaces indexed paths, content types, and display names for IR hunting
 /// (sensitive filenames, suspicious downloads) - not a full mds store rewrite.
 public struct SpotlightParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "SPOTLIGHT",
-        tier: .tier2,
-        description: "Spotlight metadata inventory (indexed paths / content types)"
-    )
+    public let manifest = PluginManifest(id: "SPOTLIGHT")
 
     public init() {}
 

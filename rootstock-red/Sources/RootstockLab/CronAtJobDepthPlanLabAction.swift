@@ -5,8 +5,6 @@ import RootstockCore
 public struct CronAtJobDepthPlanLabAction: DocumentationPlanLabAction {
     public static let id = "lab.surface.cron_at_job_depth_plan"
     public static let consent = ConsentPolicy.labDefault
-    public static let riskClass = RiskClass.labOnly
 static let documentationPlan = DocumentationPlanSpec(focusDefault: "Cron/at job depth", directory: "cron_at_job_depth-plan", filename: "cron_at_job_depth-plan.md", title: "Cron/at job depth plan", purpose: "Cron / at job dual-use residual depth posture documentation", rules: ["document path/meta inventory only under consent", "never installs cron or at jobs outside the lab root", "purple: validate expected telemetry under ROE only"], markerFlag: "ROOTSTOCK_RED_LAB_WAVE14_CRON_AT_JOB_DEPTH=1", reviewNoun: "Cron/at job depth", prohibition: "never installs cron or at jobs outside the lab root.")
     public init() {}
-    public static func resolveLabRoot(params: [String: String]) -> URL { LabPaths.resolveLabRoot(params: params) }
 }

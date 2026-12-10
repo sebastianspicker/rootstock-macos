@@ -1,6 +1,6 @@
 public struct AirplayReceiverSurfaceParser: SurfaceMarkerParser {
     static let spec = SurfaceMarkerSpec(
-        manifest: PluginManifest(id: "AIRPLAYRX", tier: .tier2, description: "AirPlay receiver dual-use markers"),
+        manifest: PluginManifest(id: "AIRPLAYRX"),
         fileStem: "airplay_receiver_surface",
         fieldPrefix: "airplayrx",
         eventType: "airplay.receiver",

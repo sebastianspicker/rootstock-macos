@@ -5,7 +5,6 @@ import RootstockCore
 public struct ArchiveQuarantinePlanLabAction: LabAction {
     public static let id = "lab.surface.archive_quarantine_plan"
     public static let consent = ConsentPolicy.labDefault
-    public static let riskClass = RiskClass.labOnly
 
     public init() {}
 
@@ -71,9 +70,5 @@ public struct ArchiveQuarantinePlanLabAction: LabAction {
                 cleanup: ["No xattr mutation expected"]
             )
         )
-    }
-
-    public static func resolveLabRoot(params: [String: String]) -> URL {
-        LabPaths.resolveLabRoot(params: params)
     }
 }

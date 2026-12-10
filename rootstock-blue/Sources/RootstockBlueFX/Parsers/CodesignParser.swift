@@ -7,11 +7,7 @@ import RootstockBlueCore
 /// Links to persistence.kind when the path is a known persistence binary.
 /// Does not invoke `codesign` live or unpack Mach-O signatures.
 public struct CodesignParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "CODESIGN",
-        tier: .tier1,
-        description: "Code-sign / notarization assessment inventory for persistence paths"
-    )
+    public let manifest = PluginManifest(id: "CODESIGN")
 
     public init() {}
 

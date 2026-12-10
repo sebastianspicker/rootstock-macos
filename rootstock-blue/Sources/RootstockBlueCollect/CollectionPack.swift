@@ -80,17 +80,6 @@ public enum CollectionPackLoader {
         }
     }
 
-    public static func loadDirectory(_ dir: URL) throws -> [CollectionPack] {
-        let fm = FileManager.default
-        guard let items = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else {
-            return []
-        }
-        return try items
-            .filter { $0.pathExtension == "yaml" || $0.pathExtension == "yml" }
-            .sorted { $0.lastPathComponent < $1.lastPathComponent }
-            .map { try load(from: $0) }
-    }
-
     private static func validate(_ pack: CollectionPack) throws {
         let permittedName = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "._-"))
         guard !pack.name.isEmpty, pack.name.unicodeScalars.allSatisfy(permittedName.contains) else {

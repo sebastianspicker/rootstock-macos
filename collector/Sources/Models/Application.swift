@@ -42,8 +42,6 @@ public struct Application: Codable, Sendable, GraphNode {
     public let sandboxProfile: SandboxProfile?
     public let quarantineInfo: QuarantineInfo?
 
-    public var nodeType: String { "Application" }
-
     public struct Identity: Codable, Sendable {
         public let name: String
         public let bundleId: String

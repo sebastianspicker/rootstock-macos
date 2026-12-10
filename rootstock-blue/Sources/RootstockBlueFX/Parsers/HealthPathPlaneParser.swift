@@ -1,6 +1,6 @@
 public struct HealthPathPlaneParser: SurfaceMarkerParser {
     static let spec = SurfaceMarkerSpec(
-        manifest: PluginManifest(id: "HLTHPATH", tier: .tier2, description: "Health path plane markers"),
+        manifest: PluginManifest(id: "HLTHPATH"),
         fileStem: "health_path_plane",
         fieldPrefix: "hlthpath",
         eventType: "health.path",

@@ -5,7 +5,6 @@ import RootstockCore
 public struct DockPersistencePlanLabAction: LabAction {
     public static let id = "lab.surface.dock_persistence_plan"
     public static let consent = ConsentPolicy.labDefault
-    public static let riskClass = RiskClass.labOnly
 
     public init() {}
 
@@ -49,9 +48,5 @@ public struct DockPersistencePlanLabAction: LabAction {
             status: FileMarkerStatusCopy(presentMessage: "Dock persistence dual-use plan present", absentMessage: "Dock persistence dual-use plan absent", presentCleanup: ["Delete \(markerURL.path)"], absentCleanup: ["No artifact"]),
             remove: FileMarkerRemoveCopy(dryRunMessage: { exists in "Dry-run: would delete Dock persistence dual-use plan (exists=\(exists))" }, successMessage: { exists in "Removed Dock persistence dual-use plan (wasPresent=\(exists))" }, steps: ["Delete \(markerURL.path)"], cleanup: ["No system mutations expected"])
         )
-    }
-
-    public static func resolveLabRoot(params: [String: String]) -> URL {
-        LabPaths.resolveLabRoot(params: params)
     }
 }

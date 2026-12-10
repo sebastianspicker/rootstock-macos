@@ -2,7 +2,7 @@
 /// Honesty: never submits print jobs or reconfigures CUPS remotely.
 public struct CupsPrintDualUseParser: SurfaceMarkerParser {
     static let spec = SurfaceMarkerSpec(
-        manifest: PluginManifest(id: "CUPSPRINTDUAL", tier: .tier2, description: "CUPS printer dual-use surface markers"),
+        manifest: PluginManifest(id: "CUPSPRINTDUAL"),
         fileStem: "cups_print_dualuse",
         fieldPrefix: "cups",
         eventType: "cups.print",

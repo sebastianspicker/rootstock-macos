@@ -5,7 +5,6 @@ import HostCommand
 /// Takes a snapshot of running processes via `ps` and resolves bundle IDs.
 public struct ProcessSnapshotDataSource: DataSource {
     public let name = "Process Snapshot"
-    public let requiresElevation = false
 
     /// Known application paths from the scan (set before collect).
     private let knownApps: [Application]

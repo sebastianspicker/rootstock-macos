@@ -9,7 +9,6 @@ import RootstockCore
 public struct CronMarkerLabAction: LabAction {
     public static let id = "lab.persist.cron_marker"
     public static let consent = ConsentPolicy.labDefault
-    public static let riskClass = RiskClass.labOnly
 
     public static let markerFileName = "rootstock-red-lab-cron.marker"
     public static let techniqueNote = """

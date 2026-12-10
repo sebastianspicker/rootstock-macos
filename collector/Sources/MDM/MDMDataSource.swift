@@ -5,9 +5,6 @@ import Models
 public struct MDMDataSource: DataSource {
     public var name: String { "MDM" }
 
-    /// Profile listing via `profiles -C` does not require elevation.
-    public var requiresElevation: Bool { false }
-
     public init() { }
 
     public func collect() async -> DataSourceResult {

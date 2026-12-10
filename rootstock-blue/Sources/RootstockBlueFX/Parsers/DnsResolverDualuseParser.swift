@@ -2,7 +2,7 @@
 /// Honesty: never rewrites resolver config or poisons DNS caches.
 public struct DnsResolverDualuseParser: SurfaceMarkerParser {
     static let spec = SurfaceMarkerSpec(
-        manifest: PluginManifest(id: "DNSRESOLVER", tier: .tier2, description: "DNS resolver dual-use markers"),
+        manifest: PluginManifest(id: "DNSRESOLVER"),
         fileStem: "dns_resolver_dualuse",
         fieldPrefix: "dnsres",
         eventType: "dns.resolver",

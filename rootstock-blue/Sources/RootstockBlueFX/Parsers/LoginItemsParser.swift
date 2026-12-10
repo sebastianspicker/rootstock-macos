@@ -6,11 +6,7 @@ import RootstockBlueCore
 /// Fixture-friendly: `com.apple.LSSharedFileList.LoginItems.json` as an array of
 /// `{name, path, hidden}`.
 public struct LoginItemsParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "LOGINITEMS",
-        tier: .tier1,
-        description: "User Login Items (sharedfilelist / backgroundtaskmanagementagent)"
-    )
+    public let manifest = PluginManifest(id: "LOGINITEMS")
 
     public init() {}
 

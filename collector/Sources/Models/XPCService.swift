@@ -2,8 +2,6 @@ import Foundation
 
 /// A launchd-managed XPC service discovered via LaunchDaemon/LaunchAgent plist.
 public struct XPCService: GraphNode {
-    public var nodeType: String { "XPCService" }
-
     /// The launchd label (e.g., "com.apple.logd").
     public let label: String
 

@@ -1,6 +1,6 @@
 public struct NotificationCenterDepthParser: SurfaceMarkerParser {
     static let spec = SurfaceMarkerSpec(
-        manifest: PluginManifest(id: "NOTICTR", tier: .tier2, description: "Notification Center depth markers"),
+        manifest: PluginManifest(id: "NOTICTR"),
         fileStem: "notification_center_depth",
         fieldPrefix: "notictr",
         eventType: "notification.center",

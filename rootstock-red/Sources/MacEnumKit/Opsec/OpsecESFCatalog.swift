@@ -37,11 +37,6 @@ public enum OpsecESFCatalog: Sendable {
         return notifyNames[upper] ?? "NOTIFY_" + upper
     }
 
-    /// Default NOTIFY_* set for a category (via short-class defaults).
-    public static func defaultNotifyEventNames(for category: FindingCategory) -> [String] {
-        notifyEventNames(from: defaultShortClasses(for: category))
-    }
-
     /// Heuristic: path looks sensitive for OPSEC path-read accounting.
     public static func isSensitivePath(_ path: String) -> Bool {
         let p = path.lowercased()

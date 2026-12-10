@@ -1,6 +1,6 @@
 public struct SoftwareupdateCatalogParser: SurfaceMarkerParser {
     static let spec = SurfaceMarkerSpec(
-        manifest: PluginManifest(id: "SUCAT", tier: .tier2, description: "Software Update catalog markers"),
+        manifest: PluginManifest(id: "SUCAT"),
         fileStem: "softwareupdate_catalog",
         fieldPrefix: "sucat",
         eventType: "softwareupdate.catalog",

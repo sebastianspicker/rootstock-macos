@@ -10,7 +10,6 @@ import RootstockMacFacts
 /// ownership, permissions, ACL entries, and writability by non-root users.
 public struct FileACLDataSource: DataSource {
     public let name = "File ACLs"
-    public let requiresElevation = false
     private let inspector: FileACLInspector
 
     /// Critical paths to check, grouped by semantic category.
@@ -36,10 +35,6 @@ public struct FileACLDataSource: DataSource {
 
     public init() {
         inspector = FileACLInspector()
-    }
-
-    init(readACLEntries: @escaping (String) -> (entries: [String], error: String?)) {
-        inspector = FileACLInspector(readACLEntries: readACLEntries)
     }
 
     public func collect() async -> DataSourceResult {

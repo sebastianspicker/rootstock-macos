@@ -8,7 +8,6 @@ import RootstockCore
 public struct ESFExpectLabAction: LabAction {
     public static let id = "lab.purple.esf_expect"
     public static let consent = ConsentPolicy.labDefault
-    public static let riskClass = RiskClass.labOnly
 
     public static let markerName = "esf-expect.json"
 
@@ -55,9 +54,5 @@ public struct ESFExpectLabAction: LabAction {
             status: FileMarkerStatusCopy(presentMessage: "ESF expect stub present", absentMessage: "ESF expect stub absent", presentCleanup: ["Delete \(markerURL.path)"], absentCleanup: ["No artifact"]),
             remove: FileMarkerRemoveCopy(dryRunMessage: { exists in "Dry-run: would delete ESF expect stub (exists=\(exists))" }, successMessage: { exists in "Removed ESF expect stub (wasPresent=\(exists))" }, steps: ["Delete \(markerURL.path)"], cleanup: ["No host ESF consumer modified"])
         )
-    }
-
-    public static func resolveLabRoot(params: [String: String]) -> URL {
-        LabPaths.resolveLabRoot(params: params)
     }
 }

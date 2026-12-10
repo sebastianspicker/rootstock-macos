@@ -3,7 +3,7 @@
 /// Honesty: never modifies Dock.plist or plants malicious Dock entries.
 public struct DockPersistenceSurfaceParser: SurfaceMarkerParser {
     static let spec = SurfaceMarkerSpec(
-        manifest: PluginManifest(id: "DOCKPERSIST", tier: .tier2, description: "Dock persistence dual-use surface markers"),
+        manifest: PluginManifest(id: "DOCKPERSIST"),
         fileStem: "dock_persistence_surface",
         fieldPrefix: "dock",
         eventType: "dock.persistence",

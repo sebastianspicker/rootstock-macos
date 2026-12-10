@@ -1,6 +1,6 @@
 public struct ContactsPathPlaneParser: SurfaceMarkerParser {
     static let spec = SurfaceMarkerSpec(
-        manifest: PluginManifest(id: "CTPATH", tier: .tier2, description: "Contacts path plane markers"),
+        manifest: PluginManifest(id: "CTPATH"),
         fileStem: "contacts_path_plane",
         fieldPrefix: "ctpath",
         eventType: "contacts.path",

@@ -8,7 +8,6 @@ import RootstockCore
 public struct AuthRightsPlanLabAction: LabAction {
     public static let id = "lab.surface.auth_rights_plan"
     public static let consent = ConsentPolicy.labDefault
-    public static let riskClass = RiskClass.labOnly
 
     public init() {}
 
@@ -53,9 +52,5 @@ public struct AuthRightsPlanLabAction: LabAction {
             status: FileMarkerStatusCopy(presentMessage: "Auth rights plan present", absentMessage: "Auth rights plan absent", presentCleanup: ["Delete \(markerURL.path)"], absentCleanup: ["No artifact"]),
             remove: FileMarkerRemoveCopy(dryRunMessage: { exists in "Dry-run: would delete auth rights plan (exists=\(exists))" }, successMessage: { exists in "Removed auth rights plan (wasPresent=\(exists))" }, steps: ["Delete \(markerURL.path)"], cleanup: ["/var/db/auth.db was never edited by this action"])
         )
-    }
-
-    public static func resolveLabRoot(params: [String: String]) -> URL {
-        LabPaths.resolveLabRoot(params: params)
     }
 }

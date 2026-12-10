@@ -29,7 +29,6 @@ struct BluetoothCollectionResult {
 /// Lockdown Mode, screen lock settings, Thunderbolt security, and secure boot status.
 public struct PhysicalSecurityDataSource {
     public let name = "Physical Security"
-    public let requiresElevation = false
 
     public init() {}
 

@@ -10,7 +10,6 @@ import Models
 /// as a fallback for older systems.
 public struct FirewallDataSource: DataSource {
     public let name = "Firewall"
-    public let requiresElevation = false
 
     static let socketFilterFWPath = "/usr/libexec/ApplicationFirewall/socketfilterfw"
 

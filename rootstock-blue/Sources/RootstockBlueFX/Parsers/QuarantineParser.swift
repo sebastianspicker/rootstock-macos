@@ -3,11 +3,7 @@ import Foundation
 import RootstockBlueCore
 
 public struct QuarantineParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "QUARANTINE",
-        tier: .tier1,
-        description: "Parse LaunchServices QuarantineEvents database"
-    )
+    public let manifest = PluginManifest(id: "QUARANTINE")
 
     public init() {}
 

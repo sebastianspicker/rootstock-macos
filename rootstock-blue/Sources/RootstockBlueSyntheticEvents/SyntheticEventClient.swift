@@ -73,28 +73,6 @@ public final class SyntheticEventClient: SyntheticEventClienting, Sendable {
         }
     }
 
-    /// Maps synthetic raw fixture records into normalized event envelopes.
-    public func injectSyntheticRaw(_ raw: [[String: String]]) {
-        state.withLock { state in
-            for item in raw {
-                var mapCounters = LossCounters()
-                if let env = SyntheticEventMapper.map(raw: item, counters: &mapCounters) {
-                    if buffer.enqueue(env) {
-                        state.counters.recordReceived()
-                        state.counters.recordEnqueued()
-                        state.counters.recordMapped()
-                    } else {
-                        state.counters.recordReceived()
-                        state.counters.recordDroppedBackpressure()
-                    }
-                } else {
-                    state.counters.recordReceived()
-                    state.counters.recordMapFailure()
-                }
-            }
-        }
-    }
-
     private static func isMuted(_ event: EventEnvelope, by policy: MutePolicy) -> Bool {
         guard let path = event.fields[FieldTaxonomy.processPath] ?? event.fields[FieldTaxonomy.filePath] else {
             return false

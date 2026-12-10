@@ -6,11 +6,7 @@ import RootstockBlueCore
 /// Complements BROWSEREXTENSIONS inventory with dual-use risk tags for residual pairs.
 /// Honesty: never dumps extension storage secrets or cookies.
 public struct BrowserExtensionDualUseParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "BROWSEREXTDUALUSE",
-        tier: .tier2,
-        description: "Browser extension dual-use persistence/collection markers (no secrets)"
-    )
+    public let manifest = PluginManifest(id: "BROWSEREXTDUALUSE")
 
     public init() {}
 

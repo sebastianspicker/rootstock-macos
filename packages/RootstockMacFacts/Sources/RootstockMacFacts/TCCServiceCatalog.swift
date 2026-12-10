@@ -43,30 +43,7 @@ public enum TCCServiceCatalog: Sendable {
         "kTCCServiceWebBrowserPublicKeyCredential": "Web Browser Credentials",
     ]
 
-    /// Minimum macOS major version when known; absent entries predate baseline.
-    public static let minimumMajorVersions: [String: Int] = [
-        "kTCCServiceSpeechRecognition": 10,
-        "kTCCServiceMediaLibrary": 10,
-        "kTCCServiceBluetoothAlways": 11,
-        "kTCCServiceUserTracking": 11,
-        "kTCCServiceFocusStatus": 11,
-        "kTCCServiceLocation": 12,
-        "kTCCServiceSystemPolicySysAdminFiles": 14,
-        "kTCCServiceGameCenterFriends": 15,
-        "kTCCServiceWebBrowserPublicKeyCredential": 15,
-    ]
-
-    public static let fullDiskAccessService = "kTCCServiceSystemPolicyAllFiles"
-
     public static func displayName(for service: String) -> String {
         displayNames[service] ?? service
-    }
-
-    public static func minimumMajorVersion(for service: String) -> Int? {
-        minimumMajorVersions[service]
-    }
-
-    public static func isKnown(_ service: String) -> Bool {
-        displayNames[service] != nil
     }
 }

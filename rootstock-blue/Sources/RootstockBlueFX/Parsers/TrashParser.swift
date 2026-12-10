@@ -6,11 +6,7 @@ import RootstockBlueCore
 /// Recovers deleted filenames, original paths, and deletion times for IR narrative
 /// (anti-forensics delete, credential discards, dropped payloads).
 public struct TrashParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "TRASH",
-        tier: .tier2,
-        description: "Trash recovery inventory (original path / deleted_at / risk tags)"
-    )
+    public let manifest = PluginManifest(id: "TRASH")
 
     public init() {}
 

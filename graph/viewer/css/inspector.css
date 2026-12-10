@@ -152,11 +152,6 @@
   color: var(--muted);
   font-size: var(--size-3);
 }
-.empty-glyph {
-  color: var(--subtle);
-  font: var(--size-6) var(--font-mono);
-}
-
 /* Summary: kind, title, identifier, severity and score */
 .inspector-summary {
   display: flex;

@@ -6,7 +6,6 @@ import HostCommand
 /// Scans /Library/Security/SecurityAgentPlugins/ for authorization plugin bundles.
 public struct AuthorizationPluginDataSource: DataSource {
     public let name = "Authorization Plugins"
-    public let requiresElevation = false
 
     private static let pluginDir = MacSecurityPaths.authorizationPlugins
 

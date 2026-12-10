@@ -5,11 +5,7 @@ import RootstockBlueCore
 ///
 /// Fixture-friendly: `Library/SystemExtensions/extensions.json`.
 public struct SystemExtensionsParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "SYSTEMEXTENSIONS",
-        tier: .tier1,
-        description: "Installed system extensions (bundle id, state, team id)"
-    )
+    public let manifest = PluginManifest(id: "SYSTEMEXTENSIONS")
 
     private struct SystemExtensionInfo {
         let bundleID: String

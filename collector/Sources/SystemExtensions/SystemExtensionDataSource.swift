@@ -6,7 +6,6 @@ import HostCommand
 /// kernel extensions via `kmutil showloaded`.
 public struct SystemExtensionDataSource: DataSource {
     public let name = "System Extensions"
-    public let requiresElevation = false
 
     public init() {}
 

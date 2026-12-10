@@ -4,11 +4,7 @@ import RootstockBlueCore
 /// Dock persistent/recent apps and folders from com.apple.dock.plist.
 /// Emits dock.item / mru.app events with file entity refs for case timeline merge.
 public struct DockParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "DOCK",
-        tier: .tier2,
-        description: "Dock persistent-apps, recent-apps, and folders"
-    )
+    public let manifest = PluginManifest(id: "DOCK")
 
     public init() {}
 

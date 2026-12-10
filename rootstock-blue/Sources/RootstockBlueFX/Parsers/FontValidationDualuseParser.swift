@@ -2,7 +2,7 @@
 /// Honesty: never installs malicious fonts or disables font validation.
 public struct FontValidationDualuseParser: SurfaceMarkerParser {
     static let spec = SurfaceMarkerSpec(
-        manifest: PluginManifest(id: "FONTVALIDATION", tier: .tier2, description: "Font validation dual-use markers"),
+        manifest: PluginManifest(id: "FONTVALIDATION"),
         fileStem: "font_validation_dualuse",
         fieldPrefix: "fontval",
         eventType: "font.validation",

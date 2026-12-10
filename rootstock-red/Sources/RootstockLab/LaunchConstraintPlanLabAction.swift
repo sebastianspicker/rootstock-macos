@@ -5,7 +5,6 @@ import RootstockCore
 public struct LaunchConstraintPlanLabAction: LabAction {
     public static let id = "lab.surface.launch_constraint_plan"
     public static let consent = ConsentPolicy.labDefault
-    public static let riskClass = RiskClass.labOnly
 
     public init() {}
 
@@ -85,10 +84,6 @@ public struct LaunchConstraintPlanLabAction: LabAction {
                 cleanup: ["No runtime inject was performed"]
             )
         )
-    }
-
-    public static func resolveLabRoot(params: [String: String]) -> URL {
-        LabPaths.resolveLabRoot(params: params)
     }
 
     public static func sanitize(_ raw: String) -> String {

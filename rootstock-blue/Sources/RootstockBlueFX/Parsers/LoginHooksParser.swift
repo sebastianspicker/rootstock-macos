@@ -11,11 +11,7 @@ import RootstockBlueCore
 /// script existence metadata, risk tags, harden findings, entity IDs, fixture CI.
 /// Does not execute hooks or dump secrets.
 public struct LoginHooksParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "LOGINHOOKS",
-        tier: .tier1,
-        description: "loginwindow LoginHook/LogoutHook persistence scripts"
-    )
+    public let manifest = PluginManifest(id: "LOGINHOOKS")
 
     public init() {}
 

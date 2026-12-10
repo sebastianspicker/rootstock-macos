@@ -1,6 +1,6 @@
 public struct HandoffClipboardDepthParser: SurfaceMarkerParser {
     static let spec = SurfaceMarkerSpec(
-        manifest: PluginManifest(id: "HANDOFFCB", tier: .tier2, description: "Handoff clipboard depth markers"),
+        manifest: PluginManifest(id: "HANDOFFCB"),
         fileStem: "handoff_clipboard_depth",
         fieldPrefix: "hdoffcb",
         eventType: "handoff.clipboard",

@@ -6,8 +6,6 @@
 public protocol Collector: Sendable {
   static var id: String { get }
   static var cost: CollectorCost { get }
-  static var requires: [PrivilegeRequirement] { get }
-  static var riskClass: RiskClass { get }
   func collect(context: EvaluationContext) async throws -> CollectedState
 }
 ```
@@ -15,15 +13,13 @@ public protocol Collector: Sendable {
 Collectors gather host evidence and return a partial `CollectedState`. Use
 Foundation or a specific system API instead of launching an arbitrary shell.
 The runner records privilege failures and other collector errors in the merged
-state, then continues the assessment. A collector defaults to the `.readOnly`
-risk class.
+state, then continues the assessment.
 
 ## Check
 
 ```swift
 public protocol Check: Sendable {
   static var id: String { get }
-  static var riskClass: RiskClass { get }
   static var cost: CollectorCost { get }
   func evaluate(state: CollectedState, context: EvaluationContext) async throws -> [Finding]
 }
@@ -40,7 +36,6 @@ risk path rather than delivering an exploit.
 public protocol Action: Sendable {
   static var id: String { get }
   static var consent: ConsentPolicy { get }
-  static var riskClass: RiskClass { get }
   func run(context: EvaluationContext) async throws -> ActionResult
 }
 ```

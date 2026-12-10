@@ -11,8 +11,6 @@ public struct EntitlementInfo: Codable, Sendable, GraphNode {
     public let category: String
     public let isSecurityCritical: Bool
 
-    public var nodeType: String { "Entitlement" }
-
     public init(name: String, isPrivate: Bool, category: String, isSecurityCritical: Bool) {
         self.name = name
         self.isPrivate = isPrivate

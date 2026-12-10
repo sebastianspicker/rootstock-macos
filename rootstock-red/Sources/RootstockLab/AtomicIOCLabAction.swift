@@ -9,7 +9,6 @@ import RootstockCore
 public struct AtomicIOCLabAction: LabAction {
     public static let id = "lab.purple.atomic_ioc"
     public static let consent = ConsentPolicy.labDefault
-    public static let riskClass = RiskClass.labOnly
 
     public static let markerName = "rootstock-red-atomic.ioc"
     public static let esfExpectNote = """
@@ -60,9 +59,5 @@ public struct AtomicIOCLabAction: LabAction {
             status: FileMarkerStatusCopy(presentMessage: "Atomic IOC present at \(markerURL.path)", absentMessage: "Atomic IOC absent at \(markerURL.path)", presentCleanup: ["Delete \(markerURL.path) after detection validation"], absentCleanup: ["No IOC artifact"]),
             remove: FileMarkerRemoveCopy(dryRunMessage: { exists in "Dry-run: would delete atomic IOC (exists=\(exists))" }, successMessage: { exists in "Removed atomic IOC (wasPresent=\(exists))" }, cleanup: ["Confirm detection rules not left in noisy state"])
         )
-    }
-
-    public static func resolveLabRoot(params: [String: String]) -> URL {
-        LabPaths.resolveLabRoot(params: params)
     }
 }

@@ -9,7 +9,6 @@ import RootstockMacFacts
 /// No elevation required for read access to sshd_config or ALF prefs.
 public struct RemoteAccessDataSource: DataSource {
     public let name = "Remote Access"
-    public let requiresElevation = false
 
     private let sshdConfigPath: String
     private let userSSHDirectory = AssessedUser.homePath + "/.ssh"

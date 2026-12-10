@@ -6,11 +6,7 @@ import RootstockBlueCore
 /// Binary utmpx is platform-specific; collectors typically dump JSONL under
 /// `private/var/run/utmpx.jsonl`, `var/log/wtmp.jsonl`, or `Library/Logs/utmpx_export.jsonl`.
 public struct UtmpxParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "UTMPX",
-        tier: .tier1,
-        description: "utmpx/wtmp login session records (JSONL export)"
-    )
+    public let manifest = PluginManifest(id: "UTMPX")
 
     public init() {}
 

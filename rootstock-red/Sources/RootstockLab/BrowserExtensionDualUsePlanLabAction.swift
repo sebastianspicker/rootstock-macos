@@ -5,7 +5,6 @@ import RootstockCore
 public struct BrowserExtensionDualUsePlanLabAction: LabAction {
     public static let id = "lab.surface.browser_extension_dualuse_plan"
     public static let consent = ConsentPolicy.labDefault
-    public static let riskClass = RiskClass.labOnly
 
     public init() {}
 
@@ -49,9 +48,5 @@ public struct BrowserExtensionDualUsePlanLabAction: LabAction {
             status: FileMarkerStatusCopy(presentMessage: "Browser extension dual-use plan present", absentMessage: "Browser extension dual-use plan absent", presentCleanup: ["Delete \(markerURL.path)"], absentCleanup: ["No artifact"]),
             remove: FileMarkerRemoveCopy(dryRunMessage: { exists in "Dry-run: would delete Browser extension dual-use plan (exists=\(exists))" }, successMessage: { exists in "Removed Browser extension dual-use plan (wasPresent=\(exists))" }, steps: ["Delete \(markerURL.path)"], cleanup: ["No system mutations expected"])
         )
-    }
-
-    public static func resolveLabRoot(params: [String: String]) -> URL {
-        LabPaths.resolveLabRoot(params: params)
     }
 }

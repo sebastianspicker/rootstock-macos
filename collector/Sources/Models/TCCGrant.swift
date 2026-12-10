@@ -11,8 +11,6 @@ public struct TCCGrant: Codable, Sendable, GraphNode {
     public let scope: String
     public let lastModified: Int
 
-    public var nodeType: String { "TCCGrant" }
-
     public init(
         service: String,
         displayName: String,

@@ -1,6 +1,6 @@
 public struct DevicemanagementProfileParser: SurfaceMarkerParser {
     static let spec = SurfaceMarkerSpec(
-        manifest: PluginManifest(id: "MDMPROF", tier: .tier2, description: "Device management profile markers"),
+        manifest: PluginManifest(id: "MDMPROF"),
         fileStem: "devicemanagement_profile",
         fieldPrefix: "mdmprof",
         eventType: "mdm.profile_depth",

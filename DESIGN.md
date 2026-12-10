@@ -45,7 +45,6 @@ so keep those names.
 | Selected row | `--pane-selected` | `#e1ebfb` | `#1c2b45` |
 | Hover wash | `--hover` | `rgba(15, 23, 42, 0.05)` | `rgba(148, 163, 184, 0.08)` |
 | Selection wash | `--signal-dim` | `rgba(11, 92, 213, 0.10)` | `rgba(77, 148, 255, 0.14)` |
-| Overlay | `--overlay` | `rgba(244, 246, 249, 0.96)` | `rgba(13, 17, 23, 0.96)` |
 | Text | `--text` | `#0f172a` | `#e6edf3` |
 | Secondary text | `--muted` | `#475569` | `#a6b1bd` |
 | Tertiary text, labels | `--subtle` | `#5b6678` | `#8a96a3` |
@@ -57,7 +56,7 @@ so keep those names.
 | Link text | `--link` | `#0b5cd5` | `#4d94ff` |
 | Focus ring | `--focus-ring` | `#0b5cd5` | `#4d94ff` |
 | Inferred / modeled | `--annotation`, `--path` | `#6d28d9` | `#b392f0` |
-| Inferred wash | `--annotation-dim`, `--path-dim` | `rgba(109, 40, 217, 0.08)` | `rgba(179, 146, 240, 0.12)` |
+| Inferred wash | `--annotation-dim` | `rgba(109, 40, 217, 0.08)` | `rgba(179, 146, 240, 0.12)` |
 | Collection gap text | `--gap` | `#8a5a00` | `#e3b341` |
 | Collection gap rule | `--gap-rule` | `#b07d00` | `#9e7a1e` |
 | Collection gap wash | `--gap-dim` | `rgba(217, 154, 0, 0.12)` | `rgba(227, 179, 65, 0.10)` |
@@ -85,7 +84,7 @@ Theme follows the system by default. The viewer's theme control sets
   text.
 - No serif faces, small caps, old-style numerals or decorative italics.
 - Scale: `--size-1` 11px, `--size-2` 12px, `--size-3` 13px, `--size-4` 14px,
-  `--size-5` 16px, `--size-6` 20px, `--size-7` 24px, `--size-8` 28px.
+  `--size-5` 16px, `--size-6` 20px.
 - Body text is 13px in Graph tools and 14px in the assessment flow. Page
   titles are 20–24px at weight 600. Nothing on screen exceeds 28px.
 - Field and column labels are 11px, weight 600, uppercase, letter-spacing
@@ -95,7 +94,7 @@ Theme follows the system by default. The viewer's theme control sets
 
 ### Space, shape, elevation
 
-- 4px spacing base (`--space-1` 4px through `--space-9` 96px, unchanged).
+- 4px spacing base (`--space-1` 4px through `--space-7` 48px, unchanged).
 - `--radius` is 4px. Badges use 3px.
 - Panels are flat: `--pane` background, 1px `--rule` border, no shadow.
 - Only floating layers (menus, tooltips, popovers, the graph Key) use

@@ -5,11 +5,7 @@ import RootstockBlueCore
 ///
 /// Does not own LaunchAgents/LaunchDaemons (see AutostartParser).
 public struct CronParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "CRON",
-        tier: .tier1,
-        description: "crontab, at tabs, and periodic jobs"
-    )
+    public let manifest = PluginManifest(id: "CRON")
 
     public init() {}
 

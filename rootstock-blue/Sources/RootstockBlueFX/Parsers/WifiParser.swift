@@ -3,11 +3,7 @@ import RootstockBlueCore
 
 /// Preferred / known Wi-Fi networks from SystemConfiguration and known-networks plists.
 public struct WifiParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "WIFI",
-        tier: .tier2,
-        description: "Preferred Wi-Fi networks (airport.preferences / known-networks)"
-    )
+    public let manifest = PluginManifest(id: "WIFI")
 
     public init() {}
 

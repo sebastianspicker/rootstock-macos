@@ -6,11 +6,7 @@ import RootstockBlueCore
 /// Inventories installer services, receipts, and plugin paths from offline markers.
 /// Honesty: path/presence posture only - never builds pkgs or invokes installd.
 public struct PackageKitDesignParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "PACKAGEKITDESIGN",
-        tier: .tier2,
-        description: "PackageKit installer design surface (services/receipts/plugins)"
-    )
+    public let manifest = PluginManifest(id: "PACKAGEKITDESIGN")
 
     public init() {}
 

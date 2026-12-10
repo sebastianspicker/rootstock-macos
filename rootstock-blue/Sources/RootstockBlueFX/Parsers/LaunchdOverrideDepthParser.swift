@@ -6,11 +6,7 @@ import RootstockBlueCore
 /// Distinct from LAUNCHDOVERRIDES stock parser: focuses on **security-product disable depth**.
 /// Honesty: never disables jobs or writes overrides.
 public struct LaunchdOverrideDepthParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "LAUNCHDOVERRIDEDEPTH",
-        tier: .tier2,
-        description: "Launchd override depth / security-disable surface markers"
-    )
+    public let manifest = PluginManifest(id: "LAUNCHDOVERRIDEDEPTH")
 
     public init() {}
 

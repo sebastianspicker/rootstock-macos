@@ -8,7 +8,6 @@ import RootstockCore
 public struct TCCGraphPlanLabAction: LabAction {
     public static let id = "lab.surface.tcc_graph_plan"
     public static let consent = ConsentPolicy.labDefault
-    public static let riskClass = RiskClass.labOnly
 
     public init() {}
 
@@ -46,9 +45,5 @@ public struct TCCGraphPlanLabAction: LabAction {
 
     private static func copy(markerURL: URL, domains: String) -> FileMarkerCopy {
         FileMarkerCopy(plan: FileMarkerPlanCopy(message: "Dry-run TCC graph plan for domains [\(domains)]: would write plan at \(markerURL.path). No TCC prompts; no TCC.db dump.", steps: ["Document non-prompting probes for: \(domains)", "Pair with detect notes: OPEN of privacy-protected roots", "Write markdown plan under lab root only", "Never call APIs that force user TCC dialogs"], cleanup: ["Delete \(markerURL.path)"]), apply: FileMarkerApplyCopy(dryRunMessage: "Dry-run: would write TCC graph plan at \(markerURL.path)", successMessage: "Wrote TCC graph plan at \(markerURL.path)", steps: ["Write TCC graph plan"], cleanup: ["Delete \(markerURL.path)"]), status: FileMarkerStatusCopy(presentMessage: "TCC graph plan present", absentMessage: "TCC graph plan absent", presentCleanup: ["Delete \(markerURL.path)"], absentCleanup: ["No artifact"]), remove: FileMarkerRemoveCopy(dryRunMessage: { exists in "Dry-run: would delete TCC graph plan (exists=\(exists))" }, successMessage: { exists in "Removed TCC graph plan (wasPresent=\(exists))" }, steps: ["Delete \(markerURL.path)"], cleanup: ["TCC.db never written by this action"]))
-    }
-
-    public static func resolveLabRoot(params: [String: String]) -> URL {
-        LabPaths.resolveLabRoot(params: params)
     }
 }

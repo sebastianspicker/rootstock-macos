@@ -6,11 +6,7 @@ import RootstockBlueCore
 /// Useful for pattern-of-life and for spotting non-Apple bundles with tmp-backed
 /// app paths (suspicious implant UI restore).
 public struct SavedStateParser: ArtifactParser {
-    public let manifest = PluginManifest(
-        id: "SAVEDSTATE",
-        tier: .tier2,
-        description: "Saved Application State inventory (bundle_id / restore paths)"
-    )
+    public let manifest = PluginManifest(id: "SAVEDSTATE")
 
     public init() {}
 
