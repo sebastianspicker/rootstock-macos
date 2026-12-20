@@ -158,7 +158,7 @@ function missing(value: unknown): boolean {
   return value === null || value === undefined || value === "";
 }
 
-export function factText(value: unknown): string {
+function factText(value: unknown): string {
   if (value === true) return "Yes";
   if (value === false) return "No";
   if (Array.isArray(value) && value.length === 0) return "None";

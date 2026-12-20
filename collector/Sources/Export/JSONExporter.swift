@@ -111,7 +111,7 @@ public struct JSONExporter {
                 path: path
             )
             try writeAll(data, to: temporaryFD, path: path)
-            try finishTemporaryFile(temporaryFD, path: path)
+            try synchronizeFile(temporaryFD, path: path)
         } catch {
             _ = close(temporaryFD)
             throw error
@@ -220,10 +220,6 @@ public struct JSONExporter {
                 pointer = pointer.advanced(by: written)
             }
         }
-    }
-
-    private func finishTemporaryFile(_ fd: Int32, path: String) throws {
-        try synchronizeFile(fd, path: path)
     }
 
     private func publishTemporaryFile(

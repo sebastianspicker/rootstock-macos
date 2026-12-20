@@ -14,7 +14,7 @@ import type { CanvasHandlers } from "./canvas";
 
 type Point = { x: number; y: number };
 
-export interface EdgeStyle {
+interface EdgeStyle {
   color: string;
   dash: number[];
   width: number;
@@ -22,7 +22,7 @@ export interface EdgeStyle {
 }
 
 /** A drawn relationship: endpoints trimmed to the node outlines and a quadratic control point. */
-export interface EdgeCurve {
+interface EdgeCurve {
   source: Point;
   control: Point;
   target: Point;
@@ -130,7 +130,7 @@ function edgeDimAlpha(controller: Controller, edge: GraphEdge, onPath: boolean):
   return alpha;
 }
 
-export function edgeCurve(
+function edgeCurve(
   source: Point,
   target: Point,
   radii: { source: number; target: number },
@@ -229,7 +229,7 @@ function drawEdgeEnd(
   context.stroke();
 }
 
-export function drawArrowhead(
+function drawArrowhead(
   context: CanvasRenderingContext2D,
   source: Point,
   target: Point,
@@ -268,7 +268,7 @@ function labelAnchor(curve: EdgeCurve): { point: Point; angle: number } {
 }
 
 /** Labels sit on a ground-colored pill, rotated along the relationship, at a constant screen size. */
-export function drawEdgeLabel(controller: Controller, job: EdgeLabelJob): void {
+function drawEdgeLabel(controller: Controller, job: EdgeLabelJob): void {
   const { context } = controller.dom;
   const k = controller.state.viewport.transform.k;
   const width = textWidth(context, canvasFont("400", 11), job.text) / k;

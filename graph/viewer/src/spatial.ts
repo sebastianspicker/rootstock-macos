@@ -2,13 +2,13 @@
 
 import type { NodeId } from "./types";
 
-export interface PositionedNode {
+interface PositionedNode {
   id: NodeId;
   x: number;
   y: number;
 }
 
-export interface SpatialGridOptions<T extends PositionedNode> {
+interface SpatialGridOptions<T extends PositionedNode> {
   isVisible?: (node: T) => boolean;
   radiusFor?: (node: T) => number;
   positionFor?: (node: T) => { x: number; y: number };

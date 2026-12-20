@@ -15,7 +15,7 @@ export interface CanvasHandlers {
   worldPosition(controller: Controller, node: ViewerNode): Point;
 }
 
-export function canvasPoint(controller: Controller, event: MouseEvent): Point {
+function canvasPoint(controller: Controller, event: MouseEvent): Point {
   const rect = controller.dom.canvas.getBoundingClientRect();
   const transform = controller.state.viewport.transform;
   return {
@@ -24,7 +24,7 @@ export function canvasPoint(controller: Controller, event: MouseEvent): Point {
   };
 }
 
-export function nearestNode(controller: Controller, event: MouseEvent): ViewerNode | null {
+function nearestNode(controller: Controller, event: MouseEvent): ViewerNode | null {
   const point = canvasPoint(controller, event);
   return controller.spatial.findNearest(
     point.x,
@@ -88,7 +88,7 @@ export function wireCanvas(controller: Controller, handlers: CanvasHandlers): vo
   bindPointerLeave(controller);
 }
 
-export function bindClick(controller: Controller, handlers: CanvasHandlers): void {
+function bindClick(controller: Controller, handlers: CanvasHandlers): void {
   controller.dom.canvas.addEventListener("click", (event) => {
     if (controller.state.pointer.suppressClick) {
       controller.state.pointer.suppressClick = false;
@@ -101,7 +101,7 @@ export function bindClick(controller: Controller, handlers: CanvasHandlers): voi
   });
 }
 
-export function bindWheel(controller: Controller, handlers: CanvasHandlers): void {
+function bindWheel(controller: Controller, handlers: CanvasHandlers): void {
   controller.dom.canvas.addEventListener(
     "wheel",
     (event) => {
@@ -124,13 +124,13 @@ export function bindWheel(controller: Controller, handlers: CanvasHandlers): voi
 }
 
 /** Normalizes line- and page-mode wheel deltas to pixels before computing zoom. */
-export function wheelPixels(event: WheelEvent): number {
+function wheelPixels(event: WheelEvent): number {
   if (event.deltaMode === WheelEvent.DOM_DELTA_LINE) return event.deltaY * 16;
   if (event.deltaMode === WheelEvent.DOM_DELTA_PAGE) return event.deltaY * 400;
   return event.deltaY;
 }
 
-export function bindPointerDown(controller: Controller, handlers: CanvasHandlers): void {
+function bindPointerDown(controller: Controller, handlers: CanvasHandlers): void {
   controller.dom.canvas.addEventListener("pointerdown", (event) => {
     if (event.button !== 0) return;
     const point = canvasPoint(controller, event);
@@ -145,7 +145,7 @@ export function bindPointerDown(controller: Controller, handlers: CanvasHandlers
   });
 }
 
-export function beginDrag(
+function beginDrag(
   controller: Controller,
   handlers: CanvasHandlers,
   node: ViewerNode,
@@ -156,12 +156,12 @@ export function beginDrag(
   controller.state.pointer.dragOffset = { x: point.x - position.x, y: point.y - position.y };
 }
 
-export function beginPan(controller: Controller, event: PointerEvent): void {
+function beginPan(controller: Controller, event: PointerEvent): void {
   controller.state.pointer.panning = true;
   controller.state.pointer.panStart = { x: event.clientX, y: event.clientY };
 }
 
-export function bindPointerMove(controller: Controller, handlers: CanvasHandlers): void {
+function bindPointerMove(controller: Controller, handlers: CanvasHandlers): void {
   controller.dom.canvas.addEventListener("pointermove", (event) => {
     if (controller.state.pointer.draggedId || controller.state.pointer.panning) {
       moveActivePointer(controller, event, handlers);
@@ -171,7 +171,7 @@ export function bindPointerMove(controller: Controller, handlers: CanvasHandlers
   });
 }
 
-export function moveActivePointer(
+function moveActivePointer(
   controller: Controller,
   event: PointerEvent,
   handlers: CanvasHandlers,
@@ -185,11 +185,7 @@ export function moveActivePointer(
   controller.dom.canvas.classList.add("grabbing");
 }
 
-export function moveNode(
-  controller: Controller,
-  event: PointerEvent,
-  handlers: CanvasHandlers,
-): void {
+function moveNode(controller: Controller, event: PointerEvent, handlers: CanvasHandlers): void {
   const node = controller.state.graph.nodeById.get(controller.state.pointer.draggedId ?? "");
   if (!node) return;
   const point = canvasPoint(controller, event);
@@ -199,11 +195,7 @@ export function moveNode(
   handlers.markDirty(controller);
 }
 
-export function moveViewport(
-  controller: Controller,
-  event: PointerEvent,
-  handlers: CanvasHandlers,
-): void {
+function moveViewport(controller: Controller, event: PointerEvent, handlers: CanvasHandlers): void {
   const pointer = controller.state.pointer;
   controller.state.viewport.transform.x += event.clientX - pointer.panStart.x;
   controller.state.viewport.transform.y += event.clientY - pointer.panStart.y;
@@ -211,7 +203,7 @@ export function moveViewport(
   handlers.markDirty(controller);
 }
 
-export function updateHover(controller: Controller, event: PointerEvent): void {
+function updateHover(controller: Controller, event: PointerEvent): void {
   const hit = nearestNode(controller, event);
   const hoveredId = hit?.id ?? null;
   if (controller.state.selection.hoveredId !== hoveredId) {
@@ -233,14 +225,14 @@ export function updateHover(controller: Controller, event: PointerEvent): void {
   controller.dom.canvas.style.cursor = "pointer";
 }
 
-export function tooltipLine(className: string, text: string): HTMLDivElement {
+function tooltipLine(className: string, text: string): HTMLDivElement {
   const result = document.createElement("div");
   result.className = className;
   result.textContent = text;
   return result;
 }
 
-export function bindPointerEnd(controller: Controller): void {
+function bindPointerEnd(controller: Controller): void {
   const endPointer = (event: PointerEvent): void => {
     const pointer = controller.state.pointer;
     pointer.suppressClick = pointer.didDrag;
@@ -256,7 +248,7 @@ export function bindPointerEnd(controller: Controller): void {
   controller.dom.canvas.addEventListener("pointercancel", endPointer);
 }
 
-export function bindContextMenu(controller: Controller, handlers: CanvasHandlers): void {
+function bindContextMenu(controller: Controller, handlers: CanvasHandlers): void {
   controller.dom.canvas.addEventListener("contextmenu", (event) => {
     const hit = nearestNode(controller, event);
     if (hit) handlers.showContextMenu(controller, event, hit);
@@ -264,7 +256,7 @@ export function bindContextMenu(controller: Controller, handlers: CanvasHandlers
   });
 }
 
-export function bindPointerLeave(controller: Controller): void {
+function bindPointerLeave(controller: Controller): void {
   controller.dom.canvas.addEventListener("pointerleave", () => {
     if (controller.state.pointer.draggedId || controller.state.pointer.panning) return;
     controller.state.selection.hoveredId = null;

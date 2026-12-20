@@ -234,22 +234,22 @@ function inspectorFooter(
   return element("div", { class: "inspector-footer" }, [raw]);
 }
 
-export function scrollBehavior(): ScrollBehavior {
+function scrollBehavior(): ScrollBehavior {
   return matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
 }
 
-export function displayNodeKind(kind: string): string {
+function displayNodeKind(kind: string): string {
   return displayKind(kind);
 }
 
-export function displayPropertyKey(key: string): string {
+function displayPropertyKey(key: string): string {
   return key
     .replace(/^_/, "")
     .replaceAll("_", " ")
     .replace(/^./, (character) => character.toUpperCase());
 }
 
-export function nodeRisk(node: ViewerNode): string {
+function nodeRisk(node: ViewerNode): string {
   const risk = node.properties.risk_level ?? node.properties.severity;
   return typeof risk === "string" &&
     ["critical", "high", "medium", "low"].includes(risk.toLowerCase())
@@ -257,7 +257,7 @@ export function nodeRisk(node: ViewerNode): string {
     : "informational";
 }
 
-export function inspectorTabs(...panels: HTMLElement[]): HTMLDivElement {
+function inspectorTabs(...panels: HTMLElement[]): HTMLDivElement {
   const defs = [
     { id: "evidence", label: "Evidence" },
     { id: "relationships", label: "Relations" },
@@ -310,11 +310,7 @@ function moveInspectorTab(event: KeyboardEvent, tabs: HTMLElement, panels: HTMLE
   tab.focus();
 }
 
-export function selectInspectorPanel(
-  tabs: HTMLElement,
-  panels: HTMLElement[],
-  active: string,
-): void {
+function selectInspectorPanel(tabs: HTMLElement, panels: HTMLElement[], active: string): void {
   for (const tab of tabs.querySelectorAll<HTMLElement>("[data-inspector-tab]")) {
     const selected = tab.dataset.inspectorTab === active;
     tab.setAttribute("aria-selected", String(selected));
@@ -336,7 +332,7 @@ function connectedRecommendations(controller: Controller, nodeId: NodeId): Viewe
     );
 }
 
-export function remediationPanel(controller: Controller, nodeId: NodeId): HTMLElement {
+function remediationPanel(controller: Controller, nodeId: NodeId): HTMLElement {
   const panel = inspectorPanel("remediation");
   const connected = connectedRecommendations(controller, nodeId);
   appendEmptyRecommendationState(panel, connected.length);
@@ -344,13 +340,13 @@ export function remediationPanel(controller: Controller, nodeId: NodeId): HTMLEl
   return panel;
 }
 
-export function provenancePanel(controller: Controller): HTMLElement {
+function provenancePanel(controller: Controller): HTMLElement {
   const panel = inspectorPanel("provenance");
   panel.appendChild(provenanceChain(controller));
   return panel;
 }
 
-export function inspectorPanel(name: string): HTMLElement {
+function inspectorPanel(name: string): HTMLElement {
   const panel = element("section", {
     class: "prop-section inspector-panel",
     role: "tabpanel",
@@ -406,7 +402,7 @@ function appendRecommendations(panel: HTMLElement, connected: ViewerNode[]): voi
   for (const recommendation of connected) panel.appendChild(recommendationCard(recommendation));
 }
 
-export function provenanceChain(controller: Controller): HTMLElement {
+function provenanceChain(controller: Controller): HTMLElement {
   const metadata = controller.state.graph.payload.metadata ?? {};
   const section = element("section", { class: "prop-section provenance-chain" });
   section.appendChild(element("h4", { text: "Provenance chain" }));

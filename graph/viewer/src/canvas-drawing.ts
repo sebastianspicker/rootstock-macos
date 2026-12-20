@@ -36,7 +36,7 @@ export const NODE_SHAPE_RULES: ReadonlyArray<{
   { pattern: /Host|Service|Daemon|LaunchAgent|Process|NetworkListener/, shape: "square" },
 ];
 
-export function drawNodeShape(
+function drawNodeShape(
   context: CanvasRenderingContext2D,
   x: number,
   y: number,
@@ -50,11 +50,11 @@ export function drawNodeShape(
   else drawPolygon(context, x, y, radius, shape);
 }
 
-export function nodeShape(kind: string): NodeShape {
+function nodeShape(kind: string): NodeShape {
   return NODE_SHAPE_RULES.find((rule) => rule.pattern.test(kind))?.shape ?? "circle";
 }
 
-export function drawPolygon(
+function drawPolygon(
   context: CanvasRenderingContext2D,
   x: number,
   y: number,
@@ -159,17 +159,17 @@ function drawHoverRing(
   context.stroke();
 }
 
-export function displayCanvasKind(kind: string): string {
+function displayCanvasKind(kind: string): string {
   return kind.replace(/^rs_/, "").replace(/([a-z])([A-Z])/g, "$1 $2");
 }
 
-export function nodeSeverity(node: ViewerNode): string {
+function nodeSeverity(node: ViewerNode): string {
   const value = node.properties.risk_level ?? node.properties.severity;
   const risk = typeof value === "string" ? value.toLowerCase() : "";
   return SEVERITY_TOKENS[risk] ? risk : "";
 }
 
-export function truncateLabel(label: string, limit = LABEL_MAX_CHARACTERS): string {
+function truncateLabel(label: string, limit = LABEL_MAX_CHARACTERS): string {
   return label.length > limit ? `${label.slice(0, limit - 1)}…` : label;
 }
 
@@ -190,7 +190,7 @@ function nodeLabelIntersects(
   });
 }
 
-export function drawSelectionRings(
+function drawSelectionRings(
   context: CanvasRenderingContext2D,
   position: Point,
   radius: number,
@@ -226,7 +226,7 @@ function haloText(
 }
 
 /** Two lines: the label, then `Kind · severity` with the severity word in its pigment. */
-export function drawNodeLabel(controller: Controller, { node, position, radius }: NodeFrame): void {
+function drawNodeLabel(controller: Controller, { node, position, radius }: NodeFrame): void {
   const { context } = controller.dom;
   const k = controller.state.viewport.transform.k;
   context.globalAlpha = nodeAlpha(controller, node.id);

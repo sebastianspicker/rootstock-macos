@@ -70,7 +70,7 @@ function appendRelationships(
     );
 }
 
-export function relationshipSummaryRow(label: string, count: number): HTMLElement {
+function relationshipSummaryRow(label: string, count: number): HTMLElement {
   return element("div", { class: "relationship-summary-row" }, [
     element("span", { text: label }),
     element("strong", { text: String(count) }),
@@ -78,7 +78,7 @@ export function relationshipSummaryRow(label: string, count: number): HTMLElemen
 }
 
 /** One relationship: direction, kind, the other node as a link, its basis, and traversal. */
-export function relationshipDetail(
+function relationshipDetail(
   controller: Controller,
   direction: string,
   edge: GraphEdge,

@@ -89,7 +89,7 @@ export function pathBannerText(controller: Controller): string {
 }
 
 /** The relationship the path search used between two consecutive nodes. */
-export function pathEdge(
+function pathEdge(
   graph: GraphModel,
   result: PathResult,
   from: NodeId,

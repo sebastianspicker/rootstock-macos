@@ -1,7 +1,7 @@
 /** Defines the validated payload, derived graph indexes, and mutable state shared by the viewer modules. */
 
 export type NodeId = string;
-export type ViewerMode = "static" | "live";
+type ViewerMode = "static" | "live";
 export type Theme = "system" | "light" | "dark";
 export type ViewerWorkspace = "triage" | "graph" | "paths" | "queries";
 

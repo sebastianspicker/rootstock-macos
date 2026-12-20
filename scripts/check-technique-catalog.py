@@ -250,7 +250,7 @@ def main() -> int:
 
     try:
         data = load_yaml(CATALOG)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         print(f"ERROR: failed to parse catalog: {exc}", file=sys.stderr)
         return 1
 

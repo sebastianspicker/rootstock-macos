@@ -75,7 +75,7 @@ function unfilteredVisibility(graph: GraphModel): VisibilityResult {
   return visibility;
 }
 
-export function pathVisibility(graph: GraphModel, path: PathResult): VisibilityResult {
+function pathVisibility(graph: GraphModel, path: PathResult): VisibilityResult {
   return {
     nodeIds: new Set(path.nodeIds),
     linkIndexes: new Set(
@@ -84,7 +84,7 @@ export function pathVisibility(graph: GraphModel, path: PathResult): VisibilityR
   };
 }
 
-export function focusedVisibility(graph: GraphModel, focusedId: NodeId): VisibilityResult {
+function focusedVisibility(graph: GraphModel, focusedId: NodeId): VisibilityResult {
   const nodeIds = new Set<NodeId>([focusedId]);
   const linkIndexes = new Set<number>();
   graph.links.forEach((edge, index) => {
@@ -96,7 +96,7 @@ export function focusedVisibility(graph: GraphModel, focusedId: NodeId): Visibil
   return { nodeIds, linkIndexes };
 }
 
-export function filteredNodeIds(state: ViewerState): Set<NodeId> {
+function filteredNodeIds(state: ViewerState): Set<NodeId> {
   const { graph, filters } = state;
   return new Set(
     graph.nodes.filter((node) => nodeMatchesFilters(graph, filters, node)).map((node) => node.id),
@@ -114,7 +114,7 @@ function nodeMatchesFilters(
   return !filters.vulnerabilitiesOnly || nodeIsVulnerable(node);
 }
 
-export function filteredLinkIndexes(
+function filteredLinkIndexes(
   graph: GraphModel,
   filters: ViewerState["filters"],
   nodeIds: Set<NodeId>,
@@ -159,7 +159,7 @@ function edgeMatchesFilters(edge: GraphEdge, filters: ViewerState["filters"]): b
   );
 }
 
-export function nodeIsVulnerable(node: ViewerNode): boolean {
+function nodeIsVulnerable(node: ViewerNode): boolean {
   return vulnerableRisk(node) || node.properties.vulnerable === true || cveCount(node) > 0;
 }
 

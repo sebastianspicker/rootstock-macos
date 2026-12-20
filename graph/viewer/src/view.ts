@@ -61,7 +61,7 @@ export function metadataTimestamp(value: unknown): Date | null {
 }
 
 /** Date, time, and zone: a bare clock time is ambiguous across collection days and hosts. */
-export function displayTime(timestamp: Date): string {
+function displayTime(timestamp: Date): string {
   const date = timestamp.toLocaleDateString([], { dateStyle: "medium" });
   const time = timestamp.toLocaleTimeString([], {
     hour: "2-digit",
@@ -72,13 +72,13 @@ export function displayTime(timestamp: Date): string {
 }
 
 /** Shows the localized timestamp and keeps the exact ISO value in the title. */
-export function setTimestamp(target: HTMLElement, timestamp: Date | null): void {
+function setTimestamp(target: HTMLElement, timestamp: Date | null): void {
   target.textContent = displayTimestamp(timestamp);
   if (timestamp) target.title = timestamp.toISOString();
   else target.removeAttribute("title");
 }
 
-export function displayTimestamp(timestamp: Date | null): string {
+function displayTimestamp(timestamp: Date | null): string {
   return timestamp ? displayTime(timestamp) : "Not recorded";
 }
 
@@ -106,14 +106,14 @@ export function evidenceCoverage(controller: Controller): number | null {
   return Math.round((evidenced / nodes.length) * 100);
 }
 
-export function riskCounts(controller: Controller): Map<string, number> {
+function riskCounts(controller: Controller): Map<string, number> {
   const counts = new Map<string, number>();
   for (const node of controller.state.graph.nodes)
     addRiskCount(counts, riskLabel(node.properties.risk_level ?? node.properties.severity));
   return counts;
 }
 
-export function addRiskCount(counts: Map<string, number>, risk: string): void {
+function addRiskCount(counts: Map<string, number>, risk: string): void {
   if (risk) counts.set(risk, (counts.get(risk) ?? 0) + 1);
 }
 
@@ -121,7 +121,7 @@ export function riskLabel(value: unknown): string {
   return typeof value === "string" ? value.toLowerCase() : "";
 }
 
-export function riskMetric(risk: string, count: number): HTMLDivElement {
+function riskMetric(risk: string, count: number): HTMLDivElement {
   return element("div", { class: `risk-metric ${risk}` }, [
     element("strong", { text: String(count) }),
     element("span", { text: `${risk[0]?.toUpperCase()}${risk.slice(1)}` }),
@@ -186,7 +186,7 @@ export function buildFilters(controller: Controller): void {
   renderGraphKey(controller, () => buildFilters(controller));
 }
 
-export function nodeFilterItems(controller: Controller): HTMLLabelElement[] {
+function nodeFilterItems(controller: Controller): HTMLLabelElement[] {
   return [...controller.state.graph.kindMeta.entries()]
     .sort((left, right) => right[1].count - left[1].count)
     .map(([kind, info]) =>
@@ -201,7 +201,7 @@ export function nodeFilterItems(controller: Controller): HTMLLabelElement[] {
     );
 }
 
-export function edgeFilterItems(controller: Controller): HTMLLabelElement[] {
+function edgeFilterItems(controller: Controller): HTMLLabelElement[] {
   return [...controller.state.graph.edgeMeta.entries()]
     .sort()
     .map(([kind, info]) =>
@@ -216,7 +216,7 @@ export function edgeFilterItems(controller: Controller): HTMLLabelElement[] {
     );
 }
 
-export function filterItem(
+function filterItem(
   controller: Controller,
   kind: string,
   label: string,

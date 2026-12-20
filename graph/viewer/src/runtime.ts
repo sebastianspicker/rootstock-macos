@@ -95,7 +95,7 @@ function truncationSuffix(length: number): string {
   return length > MAX_PROPERTY_ENTRIES ? ", …" : "";
 }
 
-export function limitPropertyText(value: string): string {
+function limitPropertyText(value: string): string {
   return value.length > MAX_PROPERTY_LENGTH ? `${value.slice(0, MAX_PROPERTY_LENGTH - 1)}…` : value;
 }
 

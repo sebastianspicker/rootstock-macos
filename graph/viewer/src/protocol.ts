@@ -14,7 +14,7 @@ import type {
 const MAX_GRAPH_NODES = 10_000;
 const MAX_GRAPH_EDGES = 50_000;
 
-export function isRecord(value: unknown): value is Record<string, unknown> {
+function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -113,7 +113,7 @@ export function queryResultMeta(result: QueryResult): string {
     : pluralRows(result.rows.length);
 }
 
-export function pluralRows(count: number): string {
+function pluralRows(count: number): string {
   return `${count} ${count === 1 ? "row" : "rows"}`;
 }
 
@@ -130,20 +130,20 @@ export function resolveSameOriginApiTarget(
   return target.toString();
 }
 
-export function queryRows(value: unknown): Record<string, unknown>[] {
+function queryRows(value: unknown): Record<string, unknown>[] {
   if (!Array.isArray(value) || !value.every(isRecord))
     throw new TypeError("Malformed query response");
   return value;
 }
 
-export function queryCount(value: unknown, fallback: number): number {
+function queryCount(value: unknown, fallback: number): number {
   const count = typeof value === "number" ? value : fallback;
   if (!Number.isInteger(count) || count < 0 || count !== fallback)
     throw new TypeError("Malformed query response");
   return count;
 }
 
-export function queryColumns(value: unknown, rows: Record<string, unknown>[]): string[] {
+function queryColumns(value: unknown, rows: Record<string, unknown>[]): string[] {
   return Array.isArray(value) && value.every((column) => typeof column === "string")
     ? value
     : Object.keys(rows[0] ?? {});

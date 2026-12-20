@@ -5,7 +5,7 @@ import type { Controller } from "./runtime";
 import { apiFetch } from "./live";
 import { snapshotSummary, sourceName } from "./folio-data";
 import { el, intro, appIdentity, para, warning, heading } from "./folio-ui";
-export interface ReportView {
+interface ReportView {
   live: boolean;
   graph: GraphModel;
   selected: ViewerNode | undefined;

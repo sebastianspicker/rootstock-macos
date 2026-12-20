@@ -18,11 +18,11 @@ const isEdge = (edge: GraphEdge, kind: string): boolean => normalize(edge.kind) 
 export const text = (input: unknown): string => (typeof input === "string" ? input : "");
 export const num = (input: unknown): number =>
   typeof input === "number" && Number.isFinite(input) ? input : 0;
-export const strings = (input: unknown): string[] =>
+const strings = (input: unknown): string[] =>
   Array.isArray(input) ? input.filter((item): item is string => typeof item === "string") : [];
 
 /** Nodes of `kind` on the other end of `edgeKind`, in either direction. */
-export function linked(
+function linked(
   graph: GraphModel,
   node: ViewerNode,
   edgeKind: string,

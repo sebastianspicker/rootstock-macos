@@ -174,7 +174,7 @@ function folioIsVisible(): boolean {
     !document.body.classList.contains("graph-tools-open")
   );
 }
-export function wireKeyboardShortcuts(controller: Controller, dom: ViewerDom): void {
+function wireKeyboardShortcuts(controller: Controller, dom: ViewerDom): void {
   document.addEventListener("keydown", (event) => {
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
       event.preventDefault();
@@ -227,15 +227,11 @@ function inTextField(target: EventTarget | null): boolean {
   return target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement;
 }
 
-export function editableTarget(target: EventTarget | null): boolean {
+function editableTarget(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest(INTERACTIVE_TARGET) !== null;
 }
 
-export function shortcutAction(
-  controller: Controller,
-  dom: ViewerDom,
-  key: string,
-): (() => void) | null {
+function shortcutAction(controller: Controller, dom: ViewerDom, key: string): (() => void) | null {
   const actions: Record<string, () => void> = {
     escape: () => dismissTransientUi(controller),
     p: () => controller.actions.transitionWorkspace(controller, "paths", true),
@@ -246,7 +242,7 @@ export function shortcutAction(
   return actions[key.toLowerCase()] ?? null;
 }
 
-export function dismissTransientUi(controller: Controller): void {
+function dismissTransientUi(controller: Controller): void {
   controller.actions.resetPath(controller);
   controller.actions.exitFocusMode(controller);
   controller.actions.closeInspector(controller);

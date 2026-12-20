@@ -73,7 +73,7 @@ function subjectName(node: ViewerNode | undefined): unknown {
 }
 
 /** Q119: candidates are review evidence and never version-match counts. */
-export function cveCandidates(graph: GraphModel): Row[] {
+function cveCandidates(graph: GraphModel): Row[] {
   return graph.edges
     .filter(
       (edge) =>
@@ -107,7 +107,7 @@ export function cveCandidates(graph: GraphModel): Row[] {
 }
 
 /** Q120: absent metadata means not assessed, never zero vulnerabilities. */
-export function cveCoverage(graph: GraphModel): Row[] {
+function cveCoverage(graph: GraphModel): Row[] {
   return [...ofKind(graph, "Application"), ...ofKind(graph, "Computer")]
     .map((node) => ({
       subject: subjectName(node),

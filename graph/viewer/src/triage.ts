@@ -29,7 +29,7 @@ function rank(node: ViewerNode): number {
   return severityRank[severity(node)] ?? severityRank.unknown ?? 5;
 }
 
-export function triageNodes(controller: Controller): ViewerNode[] {
+function triageNodes(controller: Controller): ViewerNode[] {
   return [...controller.state.graph.nodes].sort(
     (left, right) =>
       numericRisk(right) - numericRisk(left) ||
@@ -60,7 +60,7 @@ function firstReason(node: ViewerNode): string {
 }
 
 /** `risk 7 · 2 inferred relationships in · role`, omitting parts that are absent. */
-export function triageMeta(controller: Controller, node: ViewerNode): string {
+function triageMeta(controller: Controller, node: ViewerNode): string {
   const score = numericRisk(node);
   const parts = [score === Number.NEGATIVE_INFINITY ? "risk unavailable" : `risk ${score}`];
   const inferred = inferredIncoming(controller, node);

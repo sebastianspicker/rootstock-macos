@@ -14,7 +14,7 @@ import {
 } from "./folio-ui";
 import type { GraphModel, ViewerNode } from "./types";
 
-export interface EvidenceAsideOptions {
+interface EvidenceAsideOptions {
   graph: GraphModel;
   live: boolean;
   selected: ViewerNode | undefined;

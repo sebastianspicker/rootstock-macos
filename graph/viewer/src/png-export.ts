@@ -27,7 +27,7 @@ export function exportPng(controller: Controller): void {
   link.click();
 }
 
-export function footerText(controller: Controller): string {
+function footerText(controller: Controller): string {
   const metadata = controller.state.graph.payload.metadata ?? {};
   const hostname =
     typeof metadata.hostname === "string" && metadata.hostname ? metadata.hostname : "unknown host";
@@ -103,7 +103,7 @@ function fitText(context: CanvasRenderingContext2D, text: string, width: number)
   return `${text.slice(0, end)}…`;
 }
 
-export function exportName(controller: Controller): string {
+function exportName(controller: Controller): string {
   const hostname = controller.state.graph.payload.metadata?.hostname;
   const name =
     typeof hostname === "string"

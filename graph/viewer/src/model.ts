@@ -20,16 +20,16 @@ export { computeVisibility, linkKey } from "./filtering";
 const DEFAULT_COLOR = "#8c99a8";
 const HEX_COLOR = /^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i;
 
-export function digits(value: string): boolean {
+function digits(value: string): boolean {
   return value.length > 0 && [...value].every((character) => character >= "0" && character <= "9");
 }
 
-export function decimal(value: string): boolean {
+function decimal(value: string): boolean {
   const parts = value.split(".");
   return parts.length <= 2 && parts.every(digits);
 }
 
-export function percentage(value: string): boolean {
+function percentage(value: string): boolean {
   return value.endsWith("%") && decimal(value.slice(0, -1)) && Number(value.slice(0, -1)) <= 100;
 }
 
@@ -37,13 +37,13 @@ function rgbChannel(value: string): boolean {
   return percentage(value) || (digits(value) && Number(value) <= 255);
 }
 
-export function alphaChannel(value: string): boolean {
+function alphaChannel(value: string): boolean {
   if (percentage(value)) return true;
   const normalized = value.startsWith(".") ? `0${value}` : value;
   return decimal(normalized) && Number(normalized) >= 0 && Number(normalized) <= 1;
 }
 
-export function functionalColor(value: string): boolean {
+function functionalColor(value: string): boolean {
   const parsed = colorComponents(value);
   if (!parsed) return false;
   return parsed.name.startsWith("rgb") ? rgbComponents(parsed.parts) : hslComponents(parsed.parts);
@@ -51,7 +51,7 @@ export function functionalColor(value: string): boolean {
 
 type FunctionalColor = { name: "rgb" | "rgba" | "hsl" | "hsla"; parts: string[] };
 
-export function colorComponents(value: string): FunctionalColor | null {
+function colorComponents(value: string): FunctionalColor | null {
   const parsed = parenthesizedValue(value);
   if (!parsed) return null;
   const name = parsed.name.toLowerCase();
@@ -60,40 +60,40 @@ export function colorComponents(value: string): FunctionalColor | null {
   return expectedComponentCount(name, parts.length) ? { name, parts } : null;
 }
 
-export function parenthesizedValue(value: string): { name: string; body: string } | null {
+function parenthesizedValue(value: string): { name: string; body: string } | null {
   const open = value.indexOf("(");
   if (open < 1) return null;
   if (!value.endsWith(")")) return null;
   return { name: value.slice(0, open), body: value.slice(open + 1, -1) };
 }
 
-export function functionalName(value: string): value is FunctionalColor["name"] {
+function functionalName(value: string): value is FunctionalColor["name"] {
   return ["rgb", "rgba", "hsl", "hsla"].includes(value);
 }
 
-export function expectedComponentCount(name: FunctionalColor["name"], count: number): boolean {
+function expectedComponentCount(name: FunctionalColor["name"], count: number): boolean {
   return count === (name.endsWith("a") ? 4 : 3);
 }
 
-export function rgbComponents(parts: string[]): boolean {
+function rgbComponents(parts: string[]): boolean {
   return parts.slice(0, 3).every(rgbChannel) && optionalAlpha(parts);
 }
 
-export function hslComponents(parts: string[]): boolean {
+function hslComponents(parts: string[]): boolean {
   return hslTriplet(parts) && optionalAlpha(parts);
 }
 
-export function hslTriplet(parts: string[]): boolean {
+function hslTriplet(parts: string[]): boolean {
   return [hueChannel(parts[0] ?? ""), percentage(parts[1] ?? ""), percentage(parts[2] ?? "")].every(
     Boolean,
   );
 }
 
-export function optionalAlpha(parts: string[]): boolean {
+function optionalAlpha(parts: string[]): boolean {
   return parts.length < 4 || alphaChannel(parts[3] ?? "");
 }
 
-export function hueChannel(value: string): boolean {
+function hueChannel(value: string): boolean {
   const unsigned = value.startsWith("-") ? value.slice(1) : value;
   const unit = ["grad", "turn", "deg", "rad"].find((candidate) => unsigned.endsWith(candidate));
   const magnitude = unit ? unsigned.slice(0, -unit.length) : unsigned;
@@ -115,11 +115,11 @@ export function displayKind(kind: string): string {
     .trim();
 }
 
-export function numericProperty(value: unknown): number | null {
+function numericProperty(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
-export function searchableNodeText(node: ViewerNode): string {
+function searchableNodeText(node: ViewerNode): string {
   const values = [
     node.id,
     node.kind,
@@ -214,7 +214,7 @@ function buildEdgeIndexes(
 }
 
 /** Groups links by unordered endpoint pair so reverse and repeated relationships get distinct slots. */
-export function parallelSlots(links: GraphEdge[]): ParallelSlot[] {
+function parallelSlots(links: GraphEdge[]): ParallelSlot[] {
   const groups = new Map<string, number[]>();
   links.forEach((edge, linkIndex) => {
     const key = [edge.source, edge.target].sort().join("\u0000");
@@ -253,7 +253,7 @@ function appendDirectedEdge<T>(index: Map<NodeId, T[]>, nodeId: NodeId, entry: T
 }
 
 /** Normalizes payload data and builds the indexes shared by rendering, filters, and traversal. */
-export function buildGraphModel(payload: GraphPayload): GraphModel {
+function buildGraphModel(payload: GraphPayload): GraphModel {
   const nodes = payload.graph.nodes.map(normalizeNode);
   const edges = normalizeEdges(payload);
   const nodeIndexes = buildNodeIndexes(nodes);
@@ -342,7 +342,7 @@ export function resetFilters(state: ViewerState): void {
   state.filters.vulnerabilitiesOnly = false;
 }
 
-export function resetSelection(state: ViewerState): void {
+function resetSelection(state: ViewerState): void {
   state.selection.selectedId = null;
   state.selection.hoveredId = null;
   state.selection.pinnedId = null;
@@ -372,7 +372,7 @@ export function shortestPath(
 type PreviousStep = { nodeId: NodeId; edge: GraphEdge };
 
 /** Performs FIFO directed traversal and records the first predecessor for deterministic path reconstruction. */
-export function breadthFirstPrevious(
+function breadthFirstPrevious(
   model: GraphModel,
   sourceId: NodeId,
   targetId: NodeId,
@@ -388,7 +388,7 @@ export function breadthFirstPrevious(
   return null;
 }
 
-export function visitCandidates(
+function visitCandidates(
   model: GraphModel,
   current: NodeId,
   targetId: NodeId,
@@ -406,11 +406,11 @@ export function visitCandidates(
   return false;
 }
 
-export function canVisit(targetId: NodeId, edge: GraphEdge, visited: Set<NodeId>): boolean {
+function canVisit(targetId: NodeId, edge: GraphEdge, visited: Set<NodeId>): boolean {
   return edge.properties?._traversable !== false && !visited.has(targetId);
 }
 
-export function reconstructPath(
+function reconstructPath(
   previous: Map<NodeId, PreviousStep>,
   sourceId: NodeId,
   targetId: NodeId,

@@ -172,7 +172,7 @@ export function closeResults(controller: Controller): void {
   if (hadFocus) returnFocus(controller);
 }
 
-export function viewerNode(controller: Controller, nodeId: NodeId): ViewerNode | null {
+function viewerNode(controller: Controller, nodeId: NodeId): ViewerNode | null {
   return controller.state.graph.nodeById.get(nodeId) ?? null;
 }
 
@@ -222,7 +222,7 @@ export function centerNode(controller: Controller, nodeId: NodeId): void {
   centerOnNode(controller, node);
 }
 
-export function centerOnNode(controller: Controller, node: ViewerNode): void {
+function centerOnNode(controller: Controller, node: ViewerNode): void {
   const position = worldPosition(controller, node);
   const k = 1.5;
   controller.state.viewport.transform = {
@@ -290,7 +290,7 @@ export function selectNode(controller: Controller, nodeId: NodeId): void {
   inspectNode(controller, nodeId);
 }
 
-export function resetInteractionUi(controller: Controller): void {
+function resetInteractionUi(controller: Controller): void {
   controller.dom.focusBanner.classList.remove("visible");
   controller.dom.pathBanner.classList.remove("visible");
   controller.dom.inspector.classList.remove("open");
@@ -360,7 +360,7 @@ export function zoomViewport(controller: Controller, factor: number): void {
   markDirty(controller);
 }
 
-export function configureMode(controller: Controller): void {
+function configureMode(controller: Controller): void {
   if (!controller.state.live.enabled) {
     controller.dom.connectionStatus.textContent = "Local session · offline";
     controller.dom.connectionGate.hidden = true;
@@ -375,7 +375,7 @@ export function configureMode(controller: Controller): void {
   else showConnectionGate(controller);
 }
 
-export function viewerActions(): ViewerActions {
+function viewerActions(): ViewerActions {
   return {
     applyTheme,
     centerNode,
@@ -419,7 +419,7 @@ function controllerForPayload(
   };
 }
 
-export function initializeController(controller: Controller): void {
+function initializeController(controller: Controller): void {
   rebuildSpatial(controller);
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
     invalidateCanvasColors();
@@ -448,7 +448,7 @@ export function initializeController(controller: Controller): void {
   transitionWorkspace(controller, "triage");
 }
 
-export function observeViewport(controller: Controller): void {
+function observeViewport(controller: Controller): void {
   const resize = (): void => resizeCanvas(controller, () => fitViewport(controller));
   const resizeObserver = new ResizeObserver(resize);
   resizeObserver.observe(controller.dom.graphContainer);
