@@ -220,6 +220,7 @@ an earlier version. Remove earlier BloodHound uploads before you upload again.
   - The new collection `shell-history` runs only when you name it, because history can
     hold passwords. Triage collections say that they did not collect it.
   - `query` prints a note when it reads one of the six tables this version never fills.
+  - A live posture check no longer loses its answer when the Mac is very busy.
   - The family export no longer holds the path of the evidence folder on your Mac. IDs of
     launch items without a label change.
   - `collect` exits with 2 when evidence is partial, and with 1 on errors and when

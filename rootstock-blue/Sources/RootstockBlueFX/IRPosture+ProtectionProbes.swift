@@ -292,10 +292,11 @@ extension HostIRPosture {
             return nil
         }
         // Drain while waiting: a child writing more than the pipe buffer would otherwise block forever.
+        // On its own thread, because a busy shared queue can start the reader too late.
         let output = ProbeOutput()
         let drained = DispatchGroup()
         drained.enter()
-        DispatchQueue.global().async {
+        Thread.detachNewThread {
             output.data = pipe.fileHandleForReading.readDataToEndOfFile()
             drained.leave()
         }
