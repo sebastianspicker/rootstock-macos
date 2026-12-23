@@ -22,9 +22,9 @@ public struct NetworkLocationParser: ArtifactParser {
         var urls: [URL] = []
         var seen = PathDeduper()
 
-        appendURLs(root.enumerate(matching: { Self.isNetworkLocationFile($0) }), to: &urls, seen: &seen)
+        appendURLs(root.enumerate(matching: { Self.isNetworkLocationFile($0, root: root) }), to: &urls, seen: &seen)
         appendURLs(standardURLs(in: root), to: &urls, seen: &seen)
-        return urls.flatMap(parseFile)
+        return root.inEvidence(urls.flatMap(parseFile))
     }
 
     private func standardURLs(in root: ArtifactRoot) -> [URL] {
@@ -35,9 +35,9 @@ public struct NetworkLocationParser: ArtifactParser {
         ].compactMap { root.firstExisting([$0]) }
     }
 
-    private static func isNetworkLocationFile(_ url: URL) -> Bool {
+    private static func isNetworkLocationFile(_ url: URL, root: ArtifactRoot) -> Bool {
         url.lastPathComponent == "network_locations.json"
-            || (url.lastPathComponent == "preferences.plist" && url.path.contains("SystemConfiguration"))
+            || (url.lastPathComponent == "preferences.plist" && root.relativePath(url).contains("SystemConfiguration"))
     }
 
     private func appendURLs(_ candidates: [URL], to urls: inout [URL], seen: inout PathDeduper) {
@@ -55,22 +55,7 @@ public struct NetworkLocationParser: ArtifactParser {
     private func parseJSON(at url: URL) -> [EventEnvelope] {
         guard let obj = ArtifactIO.jsonObject(contentsOf: url) else { return [] }
 
-        let entries: [[String: Any]]
-        if let arr = obj as? [[String: Any]] {
-            entries = arr
-        } else if let dict = obj as? [String: Any] {
-            if let arr = dict["locations"] as? [[String: Any]] {
-                entries = arr
-            } else if let arr = dict["services"] as? [[String: Any]] {
-                entries = arr
-            } else if let arr = dict["items"] as? [[String: Any]] {
-                entries = arr
-            } else {
-                return []
-            }
-        } else {
-            return []
-        }
+        let entries = ArtifactIO.requiredRecordList(in: obj, keys: ["locations", "services", "items"], of: url)
 
         return entries.compactMap { item in
             makeEvent(LocationDetails(
@@ -166,7 +151,7 @@ public struct NetworkLocationParser: ArtifactParser {
             entities.append(EntityID(kind: .network, value: "ipv4=\(details.ipv4)"))
         }
 
-        return EventEnvelope(
+        return parsedEvent(
             identity: EventEnvelope.Identity(
                 kind: "net.location",
                 label: "NETLOCATION"
@@ -181,7 +166,8 @@ public struct NetworkLocationParser: ArtifactParser {
                 properties: fields,
                 provenance: ArtifactRoot.pathKey(details.sourceURL),
                 confidence: 0.9
-            )
+            ),
+            fromFileTime: true
         )
     }
 

@@ -24,19 +24,14 @@ These cause missed findings (false negatives), not false alarms:
 - Agents in the macOS system launch-agent folder are not scanned.
 - Keychain items are listed, but the apps trusted to read them are not recorded,
   so the keychain-access queries return no rows for collector scans.
-- Cron files with Windows line endings, SSH server settings written as
-  `Keyword=value`, extra `Port` lines, and unreadable SSH `Include` files are
-  not fully handled.
-- Some managed privacy (PPPC) entries and some file-permission rules (add file,
-  add subfolder, delete child) are not reported.
-- If the collector cannot read a group's members, the group appears with no
-  members instead of an error.
+- Commands in cron files with Windows line endings keep a trailing carriage
+  return.
+- Of several `Port` lines in the SSH server settings only the first is reported.
+- Managed privacy (PPPC) entries that only let a user decide are not reported.
 - If code-signature checks fail for an XPC service or an authorization plug-in,
-  it looks the same as an unsigned item.
-- System extension types are guessed from their identifiers, so an
-  endpoint-security extension can be listed as a driver.
-- Entitlement lists for XPC services and sandbox exceptions can include
-  entitlements whose value is `false`.
+  the item itself looks unsigned. The `errors` array names it.
+- As root, settings that belong to a user's own session are unknown. Run the
+  collector as that user too.
 
 A change in this alpha: "notarized" is now reported as false for apps signed
 with a Developer ID but never notarized, and as unknown when Gatekeeper
@@ -45,29 +40,33 @@ assessments are switched off. Earlier builds reported both as notarized.
 ## Offline investigation report
 
 The offline report (`rootstock-graph-investigate`) needs no database and is the
-recommended way to review a scan in this alpha. Known rough edges:
-
-- Passing a folder as `--output` gives a raw "Is a directory" error. Pass a
-  file name instead.
+recommended way to review a scan in this alpha.
 
 ## Optional Neo4j graph and API
 
-- **Use one database per Mac.** Some host settings and items are shared between
-  Macs in one database, so a second Mac's import overwrites them and can link
-  one Mac's accounts to another Mac's items.
-- **Rescanning the same Mac can leave stale items.** Launch items, services and
-  similar entries that were removed since the previous scan can still appear.
-  For a clean picture, import the new scan into a fresh database.
-- **An import that fails half-way leaves a partial graph.** The previous scan of
-  that Mac is already removed. Run the import again.
+- **Databases from earlier builds must be imported again.** Accounts, launch
+  items, keychain items and files are now kept per Mac. An import into an older
+  database stops and prints the statement that removes the old entries.
+- **Some things are still shared between Macs.** Keychain items that differ only
+  by account are one entry. A management (MDM) profile is one entry too: if two
+  Macs have different versions of it, the last import decides its settings.
+- **Rescanning the same Mac can leave entries behind.** Their links and the
+  rights derived from them go with the earlier scan, but an account, launch item
+  or other entry that the Mac no longer has stays and can show up in queries that
+  list every entry.
+- **An import that fails half-way is marked as interrupted.** The previous scan of
+  that Mac stays until the new one is complete, so both can appear for a while.
+  Run the import again.
+- **cve-scan scopes must not overlap.** If two scopes contain the same item, only
+  the scope imported last counts for it. Importing an export that was rebuilt from
+  the same run keeps items the rebuilt export no longer has.
+- **The OpenGraph export and the API contain older cve-scan data.** Only the saved
+  cve-scan queries leave out what the last import of a scope no longer contains;
+  everything else shows its age in `cve_scan_generated_at`.
 - **The API needs a separate read account.** The graph README shows how to
   create it once before starting the API.
-- `rootstock-graph-query --param` turns every value that looks like a number
-  into a number, so a text value such as a numeric user name does not match.
 - The executive summary adds up CVE matches per app, so a CVE shared by two apps
   is counted twice.
-- If some NVD lookups fail, the cache is still marked fresh. Those lookups are
-  retried only after the cache expires, or when you refresh with `--force`.
 - Broad CPE-based CVE candidates raise risk tiers as much as precise matches.
 - Reports and OpenGraph exports are written with your default file permissions,
   not owner-only like the viewer and the investigation report. Keep them in a
@@ -80,8 +79,7 @@ recommended way to review a scan in this alpha. Known rough edges:
   offline evidence, or `--live` to check this Mac on purpose.
 - **`parse` now exits with an error when artifacts could not be read.** It still
   keeps the events from every readable artifact and lists the failed files.
-  `ir triage` does not report such failures yet; run `parse` first if you need to
-  know.
+  `ir posture`, `ir harden` and `ir triage` do the same after writing the case.
 - **Unified log archives are not artifact folders.** For a `.logarchive`, use
   `rootstock-blue uls parse <logarchive> --out <events.jsonl>`.
 - **Records without a timestamp appear at 1970-01-01** and carry
@@ -89,13 +87,48 @@ recommended way to review a scan in this alpha. Known rough edges:
 - **An interrupted write locks the case.** If `case verify` or the next import
   reports an "unfinished case write journal", and no other `rootstock-blue`
   process is using the case, create a new case and repeat the imports from your
-  original evidence. Blue never changes the evidence you import from.
+  original evidence. Blue never changes the evidence you import from. Only when
+  the write was stopped while it was still checking the case does the message
+  name `rootstock-blue case unlock`, which verifies the case and clears the lock.
+  A later step of a command that writes in several steps (`collect`,
+  `report markdown`, `ir triage`, `case create`) cannot be unlocked.
+  A stop exactly between two steps leaves no lock: check that the custody log
+  ends with the record of the command, as `docs/case-package-v0.md` describes.
+  Locks left by earlier builds cannot be cleared this way.
+- **No collection copies shell history unless you name it.** Run
+  `rootstock-blue collect shell-history` for the zsh, bash and fish histories of
+  every user and of root. They can hold passwords. The files in the session
+  folders are copied, but `parse` reads only `.zsh_history`, `.bash_history` and
+  `fish_history`.
 - **`collect` does not copy configuration profiles or managed preferences.**
   They can hold passwords and enrollment tokens. To review profiles, put an
   export you made yourself in an artifact tree and run `rootstock-blue parse` on it.
+- **Some stores are only noted, not read.** `parse` lists binary stores it cannot
+  decode as notes. They do not change its exit code, so read the notes before you
+  take a quiet result for a clean one.
+- **Some formats were built from published descriptions.** Background item
+  archives, shared file lists and known Wi-Fi networks were not yet compared with
+  files of every macOS version. Compare important results with the source file.
+- **The download rules do not follow every route.** They miss a download that
+  is copied, renamed or unpacked before it runs, or held in a variable or a
+  here-document. They miss a saved file that is later named by another path, a
+  command started by `su -c` or `find -exec`, and code inside an interpreter's
+  own program text. The rules for launch items read the program and each argument
+  as a path, not a path further inside a command text.
+
+## cve-scan
+
+- **Run `update-feeds` once after upgrading.** The index of an earlier version is
+  not used.
+- **SSH and WinRM inventory do not run in this build.** Such entries are accepted
+  but end in a `command_rejected` warning. Homebrew, pip, npm and local Docker
+  inventory need `cve-scan scan --allow-local-inventory`.
 
 ## Rootstock Red
 
+- **A third-party system extension hides a missing endpoint sensor.** Red cannot
+  tell a virtual camera or a VPN from a sensor by its path, so it reports the sensor
+  state as unknown and rates nothing about it.
 - The shell-profile lab action only changes files it created or already marked:
   the target must be missing, empty, or already contain the lab marker line.
   Use a dedicated lab file rather than your real shell profile.

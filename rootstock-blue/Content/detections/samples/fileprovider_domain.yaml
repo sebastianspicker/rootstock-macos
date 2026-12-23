@@ -1,7 +1,7 @@
 id: sample.fileprovider_domain
 title: File Provider domain residual surface surface present
-severity: high
-description: File Provider domain markers indicate IR surface.
+severity: low
+description: File Provider domain markers indicate IR surface. Presence marker: every fileprovider.domain record matches.
 attack_techniques:
   - T1080
   - T1530

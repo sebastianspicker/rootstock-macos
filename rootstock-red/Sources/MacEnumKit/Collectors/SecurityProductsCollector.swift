@@ -6,6 +6,27 @@ public struct SecurityProductsCollector: Collector {
     public static let id = "collect.security_products"
     public static let cost: CollectorCost = .low
 
+    /// Starts the note of a run that probed; a failed collector leaves its error under the same key.
+    public static let readNotePrefix = "path presence only"
+
+    /// Catalog products that watch no endpoint events: management agents, VPN and DNS clients,
+    /// firewalls, camera monitors and tools a person starts by hand. Every other product is a sensor.
+    private static let nonSensors: Set<String> = [
+        "Jamf", "Kandji", "Mosyle", "Company Portal", "Microsoft Intune", "Elastic Agent", "Fleet Desktop",
+        "GlobalProtect", "Cisco AnyConnect", "Cisco Secure Client", "Cisco Umbrella", "LuLu", "Little Snitch",
+        "Micro Snitch", "KnockKnock", "Objective-See Oversight", "Objective-See Netiquette",
+        "Objective-See ProcessMonitor", "Objective-See FileMonitor",
+    ]
+
+    public static func isSensor(product name: String) -> Bool {
+        !nonSensors.contains(name)
+    }
+
+    /// Whether the catalog knows `path` as part of something that is no sensor.
+    public static func isNonSensorPath(_ path: String) -> Bool {
+        catalog.contains { $0.1 == path && !isSensor(product: $0.0) }
+    }
+
     /// (vendor/product name, absolute path). Multiple paths per product are intentional.
     private static let catalog: [(String, String)] = [
         // CrowdStrike
@@ -104,7 +125,7 @@ public struct SecurityProductsCollector: Collector {
         ("GlobalProtect", "/Library/LaunchDaemons/com.paloaltonetworks.gp.pangpsd.plist"),
 
         // Cisco
-        ("Cisco Secure Endpoint", "/Applications/Cisco Secure Client.app"),
+        ("Cisco Secure Client", "/Applications/Cisco Secure Client.app"),
         ("Cisco Secure Endpoint", "/Applications/Cisco/Cisco Secure Endpoint"),
         ("Cisco Secure Endpoint", "/opt/cisco/amp"),
         ("Cisco Secure Endpoint", "/Library/LaunchDaemons/com.cisco.amp.daemon.plist"),
@@ -185,7 +206,7 @@ public struct SecurityProductsCollector: Collector {
         var state = CollectedState()
         state.securityProducts = hits
         state.collectorNotes[Self.id] =
-            "path presence only (\(hits.count) hits; catalog=\(Self.catalog.count))"
+            "\(Self.readNotePrefix) (\(hits.count) hits; catalog=\(Self.catalog.count))"
         return state
     }
 }

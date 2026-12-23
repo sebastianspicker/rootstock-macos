@@ -10,7 +10,8 @@ MATCH (a:Application)-[:HAS_TCC_GRANT {allowed: true}]->(t:TCC_Permission {servi
 WHERE size(a.injection_methods) > 0
   AND NOT coalesce(a.is_sip_protected, false)
 MATCH (a)-[r:CAN_READ_KERBEROS]->(ka)
-RETURN u.name               AS ad_user,
+RETURN ka.hostname          AS hostname,
+       u.name               AS ad_user,
        a.name               AS fda_app,
        a.bundle_id          AS bundle_id,
        a.injection_methods  AS injection_methods,

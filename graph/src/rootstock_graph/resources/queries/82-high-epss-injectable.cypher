@@ -20,7 +20,7 @@ RETURN app.name AS app_name,
        v.cvss_score AS cvss,
        v.epss_score AS epss,
        v.epss_percentile AS epss_percentile,
-       CASE WHEN v.in_kev THEN 'KEV' ELSE '' END AS kev_status,
+       CASE WHEN v.in_kev THEN 'KEV' WHEN v.in_kev IS NULL THEN 'unknown' ELSE '' END AS kev_status,
        v.title AS cve_title,
        app.tier AS tier
 ORDER BY v.epss_score DESC, v.cvss_score DESC

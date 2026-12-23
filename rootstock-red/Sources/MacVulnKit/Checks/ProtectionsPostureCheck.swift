@@ -1,7 +1,7 @@
 import Foundation
 import RootstockCore
 
-/// SIP / Gatekeeper / FileVault posture from collected protections state.
+/// SIP / Gatekeeper / FileVault snapshot; ProtectionsWeakVector rates what is disabled.
 public struct ProtectionsPostureCheck: Check {
     public static let id = "rootstock.check.protections.posture"
     public static let cost: CollectorCost = .low
@@ -32,25 +32,21 @@ public struct ProtectionsPostureCheck: Check {
         let allUnknown =
             p.sipEnabled == nil && p.gatekeeperEnabled == nil && p.fileVaultOn == nil
 
-        let severity: Severity
         let title: String
         let confidence: Confidence
         if !knownDisabled.isEmpty {
-            severity = .low
             confidence = .medium
             title = "Protections disabled or weak: \(knownDisabled.joined(separator: ", "))"
         } else if allUnknown {
-            severity = .info
             confidence = .low
             title = "Protections posture unknown (evidence-only probe)"
         } else {
-            severity = .info
             confidence = .medium
             title = "Protections posture snapshot"
         }
 
         return [
-            Finding(id: Self.id, title: title, severity: severity, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1562.001", "T1082"], remediation: [
+            Finding(id: Self.id, title: title, severity: .info, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1562.001", "T1082"], remediation: [
                     "Confirm SIP, Gatekeeper, and FileVault via MDM compliance / admin tooling",
                     "Assess mode avoids csrutil/spctl shell storms by default",
                 ], falsePositiveNotes: knownDisabled.isEmpty

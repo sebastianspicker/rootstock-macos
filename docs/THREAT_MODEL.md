@@ -57,10 +57,13 @@ values, session tokens, or recovery keys. Metadata and presence indicators can
 still be sensitive.
 
 Scope YAML, detection content, imported artifacts, feed mirrors, environment
-files, and external sidecar executables are trusted inputs. In particular,
-cve-scan credential commands and the configured Blue unified-log sidecar can
-execute another program with the current process privileges. Review these inputs
-as code before use. See [Configuration](CONFIGURATION.md).
+files, and external sidecar executables are trusted inputs. In particular, the
+configured Blue unified-log sidecar can execute another program with the current
+process privileges. cve-scan credential entries can name commands, but this
+build refuses to run them. With `scan --allow-local-inventory`, cve-scan runs
+fixed Homebrew, pip, npm and Docker listing commands as the current user, so
+those programs and their user configuration are trusted too. Review these inputs as code before use. See
+[Configuration](CONFIGURATION.md).
 
 ## API and database access
 

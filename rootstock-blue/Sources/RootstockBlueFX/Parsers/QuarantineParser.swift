@@ -70,7 +70,7 @@ public struct QuarantineParser: ArtifactParser {
             FieldTaxonomy.filePath: dataURL, FieldTaxonomy.eventType: "quarantine.event",
         ]
         let entities: [EntityID] = dataURL.isEmpty ? [] : [.file(path: dataURL)]
-        return EventEnvelope(
+        return parsedEvent(
             identity: EventEnvelope.Identity(
                 kind: "quarantine.event",
                 label: "QUARANTINE"

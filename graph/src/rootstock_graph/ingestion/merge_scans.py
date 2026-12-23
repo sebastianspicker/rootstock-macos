@@ -27,36 +27,31 @@ from . import import_nodes_permissions
 from . import import_nodes_sandbox
 from . import import_nodes_security
 from . import import_nodes_security_enterprise
+from . import import_sudoers
+from . import import_nodes_keychain
 from . import import_nodes_services
 from . import import_scan_stages
+from ..constants import terminal_safe
+from ..host_identity import host_of, refuse_legacy_graph
 from ..neo4j import add_neo4j_args, connect_from_args
-from ..models import ScanResult, ComputerData
+from ..models import ScanResult
 
+from .bloodhound_import import import_same_identity_edges
 from .import_scan import classify_import_status
 from .replace_host import add_replace_host_arg, replace_host_requested, replace_host_scans
 from .scan_loader import load_scan
 
 
 def _report_scan_errors(scan: ScanResult) -> None:
-    for err in scan.errors:
-        print(f"  [{scan.hostname}] WARNING: {err.source}: {err.message}", file=sys.stderr)
-
-
-def _scan_computer(scan: ScanResult) -> ComputerData:
-    return ComputerData(
-        hostname=scan.hostname,
-        hardware_uuid=scan.hardware_uuid,
-        macos_version=scan.macos_version,
-        scan_id=scan.scan_id,
-        scanned_at=scan.timestamp,
-        collector_version=scan.collector_version,
-        elevation_is_root=scan.elevation.is_root,
-        elevation_has_fda=scan.elevation.has_fda,
-    )
+    for err in scan.problems:
+        print(
+            terminal_safe(f"  [{scan.hostname}] WARNING: {err.source}: {err.message}"),
+            file=sys.stderr,
+        )
 
 
 def _import_scan_entities(session, scan: ScanResult) -> tuple[int, int, int]:
-    """Import core, security and enrichment records (everything before the Computer node)."""
+    """Import core, security and enrichment records (the Computer node exists already)."""
     n_apps = import_nodes_core.import_applications(session, scan.applications, scan.scan_id)
     grants_linked, grants_skipped = import_nodes_permissions.import_tcc_grants(
         session, scan.tcc_grants, scan.scan_id
@@ -66,34 +61,46 @@ def _import_scan_entities(session, scan: ScanResult) -> tuple[int, int, int]:
     import_nodes_certificates.import_certificate_authorities(
         session, scan.applications, scan.scan_id
     )
-    import_nodes_services.import_xpc_services(session, scan.xpc_services)
-    import_nodes_services.import_keychain_items(session, scan.keychain_acls, scan.scan_id)
-    import_nodes_services.import_mdm_profiles(session, scan.mdm_profiles)
-    # Local groups first: launch-item hijack edges depend on admin membership.
-    import_nodes_security.import_local_groups(session, scan.local_groups, scan.scan_id)
-    import_nodes_services.import_launch_items(session, scan.launch_items, scan.scan_id)
-    import_nodes_security.import_remote_access_services(
-        session, scan.remote_access_services, scan.scan_id
-    )
-    import_nodes_security.import_firewall_status(session, scan.firewall_status, scan.scan_id)
-    import_nodes_security.import_login_sessions(session, scan.login_sessions, scan.hostname)
-    import_nodes_security.import_authorization_rights(session, scan.authorization_rights)
-    import_nodes_security.import_authorization_plugins(session, scan.authorization_plugins)
-    import_nodes_security.import_system_extensions(session, scan.system_extensions)
-    import_nodes_security.import_sudoers_rules(session, scan.sudoers_rules, scan.scan_id)
-    import_nodes_enrichment.import_running_processes(session, scan.running_processes, scan.scan_id)
-    import_nodes_enrichment.import_user_details(session, scan.user_details)
-    import_nodes_enrichment.import_file_acls(session, scan.file_acls)
+    _import_host_local(session, scan)
     return n_apps, grants_linked, grants_skipped
+
+
+def _import_host_local(session, scan: ScanResult) -> None:
+    """Import what exists once per Mac, keyed by this scan's Mac."""
+    host, scan_id = host_of(scan), scan.scan_id
+    import_nodes_services.import_xpc_services(session, scan.xpc_services, scan_id, host=host)
+    import_nodes_keychain.import_keychain_items(session, scan.keychain_acls, scan_id, host=host)
+    import_nodes_services.import_mdm_profiles(session, scan.mdm_profiles, scan_id)
+    # Local groups first: launch-item hijack edges depend on admin membership.
+    import_nodes_security.import_local_groups(session, scan.local_groups, scan_id, host=host)
+    import_nodes_services.import_launch_items(session, scan.launch_items, scan_id, host=host)
+    import_nodes_security.import_remote_access_services(
+        session, scan.remote_access_services, scan_id, host=host
+    )
+    import_nodes_security.import_firewall_status(session, scan.firewall_status, scan_id, host=host)
+    import_nodes_security.import_login_sessions(session, scan.login_sessions, host, scan_id)
+    import_nodes_security.import_authorization_rights(session, scan.authorization_rights, host=host)
+    import_nodes_security.import_authorization_plugins(
+        session, scan.authorization_plugins, host=host
+    )
+    import_nodes_security.import_system_extensions(
+        session, scan.system_extensions, host=host, scan_id=scan_id
+    )
+    import_sudoers.import_sudoers_rules(
+        session, scan.sudoers_rules, scan_id, import_sudoers.scan_accounts(scan), host=host
+    )
+    import_nodes_enrichment.import_running_processes(session, scan.running_processes, scan_id)
+    import_nodes_enrichment.import_user_details(session, scan.user_details, host=host)
+    import_nodes_enrichment.import_file_acls(session, scan.file_acls, host, scan_id)
 
 
 def _import_device_identity(session, scan: ScanResult) -> None:
     """Import records attached to the Computer node (must run after import_computer)."""
     import_nodes_security_enterprise.import_ad_binding(
-        session, scan.ad_binding, scan.hostname, scan.scan_id
+        session, scan.ad_binding, host_of(scan), scan.scan_id
     )
     import_nodes_security_enterprise.import_kerberos_artifacts(
-        session, scan.kerberos_artifacts, scan.hostname, scan.scan_id
+        session, scan.kerberos_artifacts, host_of(scan), scan.scan_id
     )
     import_nodes_sandbox.import_sandbox_profiles(session, scan.sandbox_profiles, scan.scan_id)
     import_nodes_enrichment.import_bluetooth_devices(
@@ -105,29 +112,25 @@ def import_scan(session, scan: ScanResult, replace_host: bool = True) -> None:
     """Import a single scan with all its data."""
     hostname = scan.hostname
 
-    if replace_host:
-        n_removed = replace_host_scans(session, hostname, scan.scan_id, scan.hardware_uuid)
-        print(f"  [{hostname}] replaced earlier scans: {n_removed} nodes removed")
+    _report_scan_errors(scan)
 
-    if scan.errors:
-        _report_scan_errors(scan)
-
+    import_scan_stages.write_computer(session, scan)
     n_apps, grants_linked, grants_skipped = _import_scan_entities(session, scan)
-    import_status = classify_import_status(len(scan.errors), grants_skipped)
-    import_nodes_core.import_computer(
-        session,
-        _scan_computer(scan),
-        import_nodes_core.computer_import_context(
-            scan,
-            grants_linked=grants_linked,
-            grants_skipped=grants_skipped,
-            import_status=import_status,
-        ),
-    )
+    import_status = classify_import_status(len(scan.problems), grants_skipped)
+    import_scan_stages.write_computer(session, scan, grants_linked, grants_skipped)
     _import_device_identity(session, scan)
     import_scan_stages.import_host_evidence(session, scan)
     n_installed = import_nodes_core.import_installed_on(session, hostname, scan.scan_id)
-    n_local_to = import_nodes_core.import_local_to(session, hostname, scan.scan_id)
+    n_local_to = import_nodes_core.import_local_to(
+        session, host_of(scan), scan.scan_id, tuple(u.name for u in scan.user_details)
+    )
+    # AD users imported earlier get their links to the accounts of this scan.
+    import_same_identity_edges(session)
+    # Earlier scans go only now that this one is in the graph.
+    if replace_host:
+        n_removed = replace_host_scans(session, hostname, scan.scan_id, scan.hardware_uuid)
+        print(terminal_safe(f"  [{hostname}] replaced earlier scans: {n_removed} nodes removed"))
+    import_scan_stages.mark_import_finished(session, scan, import_status)
 
     print(
         f"  [{hostname}] {n_apps} apps, {grants_linked} grants, "
@@ -149,9 +152,12 @@ def main() -> int:
         return 1
 
     driver = connect_from_args(args)
+    if refuse_legacy_graph(driver):
+        driver.close()
+        return 1
     if not _import_scans(driver, input_paths, replace_host=replace_host_requested(args)):
         return 1
-    print(f"\nMerged {len(input_paths)} scans from hosts: {', '.join(hostnames)}")
+    print(f"\nMerged {len(input_paths)} scans from hosts: {terminal_safe(', '.join(hostnames))}")
     return 0
 
 

@@ -20,8 +20,7 @@ public struct SandboxEntitlementThickClientVector: Check {
         let sb = state.appSandboxEntitlements
         let apps = sb?.appSamples.count ?? 0
         let riskPaths = sb?.unsandboxedRiskPaths.count ?? 0
-        let note = state.collectorNotes["collect.app_sandbox_entitlements"] != nil
-        return apps > 0 || riskPaths > 0 || note
+        return apps > 0 || riskPaths > 0
     }
 
     private func hasImpact(_ state: CollectedState) -> Bool {
@@ -47,6 +46,7 @@ public struct SandboxEntitlementThickClientVector: Check {
                     + "dangerousHints=\(dangerous) injectOrWeakCodesign=\(injectRisk)"
             ),
         ]
+        evidence += AppSampleEvidence.coverage(state)
         if let sb {
             for path in (sb.appSamples + sb.unsandboxedRiskPaths).prefix(12) {
                 evidence.append(Evidence(type: "app_sample", path: path, detail: "thick-client sample"))
@@ -85,7 +85,8 @@ public struct SandboxEntitlementThickClientVector: Check {
                     || $0.disableLibraryValidation == true
                     || $0.hardenedRuntime == false
             }
-        let severity: Severity = (riskPaths >= 2 && injectRisk) ? .medium : .low
+        let observed = riskPaths > 0 || injectRisk || (sb?.dangerousEntitlementHints.count ?? 0) > 0
+        let severity: Severity = (riskPaths >= 2 && injectRisk) ? .medium : (observed ? .low : .info)
 
         return Finding(id: Self.id, title: injectRisk
                     ? "Thick-client sandbox/entitlement surface with inject/codesign risk compound"

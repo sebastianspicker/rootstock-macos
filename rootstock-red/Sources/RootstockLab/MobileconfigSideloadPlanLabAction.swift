@@ -8,6 +8,7 @@ import RootstockCore
 public struct MobileconfigSideloadPlanLabAction: LabAction {
     public static let id = "lab.surface.mobileconfig_sideload_plan"
     public static let consent = ConsentPolicy.labDefault
+    public static let parameterNames: Set<String> = ["labRoot", "payloads"]
 
     public init() {}
 

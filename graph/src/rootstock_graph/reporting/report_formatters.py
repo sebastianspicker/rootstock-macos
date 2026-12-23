@@ -3,12 +3,10 @@
 from __future__ import annotations
 
 import logging
-import html as html_mod
-
-from tabulate import tabulate
 
 from ..vulnerability.cve_reference_models import AttackContext
-from .value_format import list_or_str
+from .markdown_text import code_span, escape_report_value, markdown_table
+from .report_coverage import headline
 
 logger = logging.getLogger(__name__)
 
@@ -20,27 +18,20 @@ def format_no_findings() -> str:
 ColumnSpec = list[tuple[str, str, str | None]]
 """List of (header_label, dict_key, default_value) tuples for _format_table."""
 
-
-def escape_report_value(value: object) -> str:
-    """Escape untrusted graph values before they enter Markdown/HTML reports."""
-    return html_mod.escape(list_or_str(value), quote=True)
+HostPosture = tuple[str, str, list[str], list[str], str]
+"""(hostname, posture level, findings, settings not collected, level possible with them)."""
 
 
 def escape_table_cell(value: object) -> str:
     """Escape an untrusted value so it stays inside one Markdown table cell."""
-    text = escape_report_value(value)
-    # Escape the escape character first so a literal backslash cannot neutralise
-    # the pipe escape, then keep the cell on one line.
-    text = text.replace("\\", "\\\\").replace("|", "\\|")
-    return text.replace("\r", " ").replace("\n", " ")
+    return escape_report_value(value)
 
 
 def _format_table(rows: list[dict], columns: ColumnSpec) -> str:
     """Generic table builder: maps row dicts to a Markdown table via a column spec.
 
     Each entry in columns is ``(header, key, default)`` - the dict key to extract
-    and the fallback value.  Uses :func:`list_or_str` for list→string coercion.
-    Returns a GitHub-flavoured Markdown table via :func:`tabulate`.
+    and the fallback value. Returns a GitHub-flavoured Markdown table.
     """
     if not rows:
         return format_no_findings()
@@ -48,7 +39,7 @@ def _format_table(rows: list[dict], columns: ColumnSpec) -> str:
         [escape_table_cell(row.get(key, default)) for _, key, default in columns] for row in rows
     ]
     headers = [h for h, _, _ in columns]
-    return tabulate(table_rows, headers=headers, tablefmt="github")
+    return markdown_table(headers, table_rows)
 
 
 def format_generic_table(rows: list[dict]) -> str:
@@ -64,7 +55,7 @@ def format_generic_table(rows: list[dict]) -> str:
                 all_keys.append(k)
                 seen_keys.add(k)
     table_rows = [[escape_table_cell(row.get(h)) for h in all_keys] for row in rows]
-    return tabulate(table_rows, headers=all_keys, tablefmt="github")
+    return markdown_table(all_keys, table_rows)
 
 
 def format_injectable_fda_table(rows: list[dict]) -> str:
@@ -85,14 +76,14 @@ def format_injectable_fda_table(rows: list[dict]) -> str:
         )
 
     headers = ["App Name", "Team ID", "Injection Method(s)", "Bundle ID"]
-    table = tabulate(table_rows, headers=headers, tablefmt="github")
+    table = markdown_table(headers, table_rows)
 
     risk_lines = []
     for r in rows:
         app = escape_report_value(r.get("app_name", "?"))
-        methods = escape_report_value(r.get("injection_methods", []))
+        methods = code_span(r.get("injection_methods", []))
         risk_lines.append(
-            f"- {app}: Attacker can inject via `{methods}` to inherit Full Disk Access."
+            f"- {app}: Attacker can inject via {methods} to inherit Full Disk Access."
         )
 
     return table + "\n\n" + "\n".join(risk_lines)
@@ -175,6 +166,8 @@ def format_executive_summary(
     host_findings: list[str] | None = None,
     host_unknown: list[str] | None = None,
     top_recommendations: list[str] | None = None,
+    host_postures: list[HostPosture] | None = None,
+    not_assessed: str = "",
 ) -> str:
     """Format the Executive Summary section with severity indicators.
 
@@ -184,9 +177,11 @@ def format_executive_summary(
     query-count view remains as the fallback for graphs without scoring.
     """
     levels = risk_levels or {}
-    if levels or host_level not in ("unknown", ""):
+    postures = host_postures or [("", host_level, host_findings or [], host_unknown or [])]
+    host_levels = [posture[1] for posture in postures]
+    if levels or any(level not in ("unknown", "") for level in host_levels):
         lines = [
-            f"**Overall Risk: {_overall_risk_from_levels(levels, host_level)}**",
+            headline(_overall_risk_from_levels(levels, host_levels), levels, not_assessed),
             "",
             "| Severity | Applications | Indicator |",
             "|----------|-------------:|-----------|",
@@ -194,10 +189,11 @@ def format_executive_summary(
         for level in ("critical", "high", "medium", "low"):
             count = levels.get(level, 0)
             lines.append(f"| {level.capitalize():<8} | {count} |{_risk_bar(count)} |")
-        _append_host_posture(lines, host_level, host_findings or [], host_unknown or [])
+        for posture in postures:
+            _append_host_posture(lines, posture, named=len(postures) > 1)
     else:
         lines = [
-            f"**Overall Risk: {_overall_risk(critical_count, high_count)}**",
+            headline(_overall_risk(critical_count, high_count), levels, not_assessed),
             "",
             "| Severity | Count | Indicator |",
             "|----------|------:|-----------|",
@@ -207,31 +203,31 @@ def format_executive_summary(
 
     _append_tier_classification(lines, tier_counts)
     _append_exposure_summary(lines, icloud_exposure_count, certificate_risk_count)
-    _append_top_attack_paths(lines, top_paths)
+    _append_top_attack_paths(lines, top_paths, not_assessed)
     _append_top_recommendations(lines, top_recommendations or [])
     return "\n".join(lines)
 
 
-def _overall_risk_from_levels(levels: dict[str, int], host_level: str) -> str:
+def _overall_risk_from_levels(levels: dict[str, int], host_levels: list[str]) -> str:
     present = [level for level, count in levels.items() if count > 0 and level in _LEVEL_RANK]
-    if host_level in _LEVEL_RANK:
-        present.append(host_level)
+    present.extend(level for level in host_levels if level in _LEVEL_RANK)
     if not present:
         return "LOW"
     worst = min(present, key=lambda level: _LEVEL_RANK[level])
     return "LOW" if worst == "informational" else worst.upper()
 
 
-def _append_host_posture(
-    lines: list[str], host_level: str, findings: list[str], unknown: list[str]
-) -> None:
+def _append_host_posture(lines: list[str], posture: HostPosture, *, named: bool) -> None:
+    hostname, host_level, findings, unknown, *_possible = posture
     lines.append("")
     label = host_level.capitalize() if host_level in _LEVEL_RANK else "Unknown"
-    lines.append(f"**Host posture:** {label}")
+    host = f" ({escape_report_value(hostname)})" if named else ""
+    lines.append(f"**Host posture{host}:** {label}")
     for finding in findings:
         lines.append(f"- {escape_report_value(finding)}")
     if not findings and host_level in _LEVEL_RANK:
-        lines.append("- No definite weaknesses in the collected host settings.")
+        caveat = " Some were not read, so this is not a clean result." if unknown else ""
+        lines.append("- No definite weaknesses in the collected host settings." + caveat)
     if unknown:
         lines.append("- Not collected: " + ", ".join(escape_report_value(item) for item in unknown))
 
@@ -291,7 +287,7 @@ def _append_exposure_summary(
         )
 
 
-def _append_top_attack_paths(lines: list[str], top_paths: list[str]) -> None:
+def _append_top_attack_paths(lines: list[str], top_paths: list[str], not_assessed: str) -> None:
     lines.append("")
     lines.append("**Top Attack Paths:**")
 
@@ -299,7 +295,11 @@ def _append_top_attack_paths(lines: list[str], top_paths: list[str]) -> None:
         for i, path in enumerate(top_paths[:3], 1):
             lines.append(f"{i}. {path}")
     else:
-        lines.append("_No attack paths discovered._")
+        lines.append(
+            "_No attack paths in the loaded data; not assessed._"
+            if not_assessed
+            else "_No attack paths discovered._"
+        )
 
 
 # ── Vulnerability & ATT&CK Summary ──────────────────────────────────────────
@@ -326,7 +326,9 @@ def _load_cve_enrichment() -> tuple[dict, bool]:
         logger.warning("CVE enrichment unavailable, continuing without it: %s", exc)
         return {}, True
 
-    if enriched_map:
+    if any(
+        entry.epss_score is not None or entry.in_kev is not None for entry in enriched_map.values()
+    ):
         return enriched_map, False
 
     logger.warning(
@@ -385,7 +387,8 @@ def _cve_summary_rows(
                 if enriched and enriched.epss_score is not None
                 else " - "
             )
-            kev_str = "KEV" if enriched and enriched.in_kev else ""
+            listed = enriched.in_kev if enriched else None
+            kev_str = {True: "KEV", False: "", None: "unknown"}[listed]
             row[2:2] = [epss_str, kev_str]
         rows.append(row)
     return rows
@@ -411,13 +414,7 @@ def _append_cve_summary(
             "> CVE enrichment data unavailable -- EPSS/KEV columns omitted. "
             "Run `rootstock-graph-cve-enrichment --fetch` to populate."
         )
-    parts.append(
-        tabulate(
-            cve_rows,
-            headers=_cve_summary_headers(enrichment_unavailable),
-            tablefmt="github",
-        )
-    )
+    parts.append(markdown_table(_cve_summary_headers(enrichment_unavailable), cve_rows))
     parts.append("")
 
 
@@ -454,7 +451,7 @@ def _append_technique_summary(parts: list[str], technique_rows: list[list[str]])
         return
     tech_headers = ["ID", "Technique", "Tactic", "Relevant Findings"]
     parts.append("### MITRE ATT&CK Techniques")
-    parts.append(tabulate(technique_rows, headers=tech_headers, tablefmt="github"))
+    parts.append(markdown_table(tech_headers, technique_rows))
     parts.append("")
 
 

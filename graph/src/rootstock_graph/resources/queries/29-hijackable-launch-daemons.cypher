@@ -13,12 +13,14 @@ WHERE l.type = 'daemon'
   AND l.program_writable_by_non_root = true
 OPTIONAL MATCH (a:Application)-[:PERSISTS_VIA]->(l)
 OPTIONAL MATCH (u:User)-[:CAN_HIJACK]->(l)
-RETURN l.label              AS daemon_label,
+WITH l, a, collect(DISTINCT u.name) AS hijackable_by_users
+RETURN l.hostname           AS hostname,
+       l.label              AS daemon_label,
        l.program            AS program_path,
        l.plist_owner        AS plist_owner,
        l.program_owner      AS program_owner,
        l.run_at_load        AS auto_start,
        a.name               AS associated_app,
        a.bundle_id          AS app_bundle_id,
-       collect(DISTINCT u.name) AS hijackable_by_users
+       hijackable_by_users
 ORDER BY l.run_at_load DESC, l.label ASC

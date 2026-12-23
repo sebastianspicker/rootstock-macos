@@ -104,7 +104,7 @@ lsof -ti tcp:"$HTTP_PORT" 2>/dev/null | while read -r pid; do
     if ps -p "$pid" -o args= 2>/dev/null | grep -q "python3 -m http.server"; then
         kill "$pid" 2>/dev/null || true
     fi
-done
+done || true  # lsof exits 1 when the port is free
 
 cd "$SCRIPT_DIR"
 exec python3 -m http.server "$HTTP_PORT" --bind "$HTTP_HOST"

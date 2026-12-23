@@ -38,12 +38,15 @@ def add_neo4j_args(parser: argparse.ArgumentParser) -> None:
     """Add the standard --neo4j, --neo4j-user, --neo4j-password arguments."""
     parser.add_argument(
         "--neo4j",
-        default="bolt://localhost:7687",
+        default=os.environ.get("NEO4J_URI") or "bolt://localhost:7687",
         dest="uri",
-        help="Neo4j bolt URI (default: bolt://localhost:7687)",
+        help="Neo4j bolt URI (default: NEO4J_URI or bolt://localhost:7687)",
     )
     parser.add_argument(
-        "--neo4j-user", default="neo4j", dest="neo4j_user", help="Neo4j username (default: neo4j)"
+        "--neo4j-user",
+        default=os.environ.get("NEO4J_USER") or "neo4j",
+        dest="neo4j_user",
+        help="Neo4j username (default: NEO4J_USER or neo4j)",
     )
     parser.add_argument(
         "--neo4j-password",
@@ -64,7 +67,8 @@ def connect(uri: str, username: str, password: str | None, *, quiet: bool = Fals
     Returns the driver on success, or calls sys.exit(1) on failure.
     """
     if not quiet:
-        print(f"Connecting to Neo4j at {uri}...")
+        # stdout belongs to the data of commands such as the query runner.
+        print(f"Connecting to Neo4j at {uri}...", file=sys.stderr)
     try:
         auth = None if auth_disabled() else (username, password)
         driver = GraphDatabase.driver(uri, auth=auth)

@@ -87,25 +87,37 @@ public enum SQLiteSupport {
         sql: String,
         bindings: [SQLiteBindValue] = []
     ) throws -> [[String: String]] {
-        let stmt = try prepare(db, sql: sql)
+        let table = try queryTable(db, sql: sql, bindings: bindings)
+        return table.rows.map { row in
+            Dictionary(zip(table.columns, row), uniquingKeysWith: { _, last in last })
+        }
+    }
+
+    /// Rows with their columns in statement order, so two columns of the same name both survive.
+    /// Only the first `limit` rows are kept; `total` counts them all. A second statement is refused.
+    public static func queryTable(
+        _ db: OpaquePointer?,
+        sql: String,
+        bindings: [SQLiteBindValue] = [],
+        limit: Int = .max
+    ) throws -> (columns: [String], rows: [[String]], total: Int) {
+        let stmt = try prepareOnly(db, sql: sql)
         defer { sqlite3_finalize(stmt) }
         try bind(stmt, bindings)
-        var rows: [[String: String]] = []
-        let cols = sqlite3_column_count(stmt)
+        let indices = 0..<sqlite3_column_count(stmt)
+        let columns = indices.map { String(cString: sqlite3_column_name(stmt, $0)) }
+        var rows: [[String]] = []
+        var total = 0
         var rc = sqlite3_step(stmt)
         while rc == SQLITE_ROW {
-            var row: [String: String] = [:]
-            for i in 0..<cols {
-                let name = String(cString: sqlite3_column_name(stmt, i))
-                row[name] = columnText(stmt, i) ?? ""
-            }
-            rows.append(row)
+            if total < limit { rows.append(indices.map { columnText(stmt, $0) ?? "" }) }
+            total += 1
             rc = sqlite3_step(stmt)
         }
         guard rc == SQLITE_DONE else {
             throw RootstockBlueError.io("sqlite step failed: \(errmsg(db))")
         }
-        return rows
+        return (columns, rows, total)
     }
 
     // MARK: - Internals
@@ -116,6 +128,26 @@ public enum SQLiteSupport {
             throw RootstockBlueError.io("prepare failed: \(errmsg(db))")
         }
         return stmt
+    }
+
+    /// Like `prepare`, but text after the first statement may only be blank or a comment.
+    private static func prepareOnly(_ db: OpaquePointer?, sql: String) throws -> OpaquePointer {
+        try sql.withCString { text in
+            var stmt: OpaquePointer?
+            var tail: UnsafePointer<CChar>?
+            guard sqlite3_prepare_v2(db, text, -1, &stmt, &tail) == SQLITE_OK, let stmt else {
+                throw RootstockBlueError.io("prepare failed: \(errmsg(db))")
+            }
+            var rest: OpaquePointer?
+            let rc = sqlite3_prepare_v2(db, tail, -1, &rest, nil)
+            let isSecondStatement = rc != SQLITE_OK || rest != nil
+            sqlite3_finalize(rest)
+            guard !isSecondStatement else {
+                sqlite3_finalize(stmt)
+                throw RootstockBlueError.io("only one statement is allowed")
+            }
+            return stmt
+        }
     }
 
     private static func bind(_ stmt: OpaquePointer, _ bindings: [SQLiteBindValue]) throws {

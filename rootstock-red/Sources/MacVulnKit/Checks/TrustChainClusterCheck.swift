@@ -21,7 +21,7 @@ public struct TrustChainClusterCheck: Check {
 
     private static func gatekeeperOff(state: CollectedState) -> Finding? {
         guard state.protections?.gatekeeperEnabled == false else { return nil }
-        return Finding(id: "\(id).gatekeeper_off", title: "Trust-chain cluster: Gatekeeper disabled", severity: .medium, category: .codesign, resolution: .init(evidence: [
+        return Finding(id: "\(id).gatekeeper_off", title: "Trust-chain cluster: Gatekeeper disabled", severity: .info, category: .codesign, resolution: .init(evidence: [
                 Evidence(type: "gatekeeper", detail: "gatekeeperEnabled=false"),
             ], attackTechniques: ["T1553.001", "T1204.002"], remediation: [
                 "Re-enable Gatekeeper via MDM",
@@ -39,6 +39,7 @@ public struct TrustChainClusterCheck: Check {
                     detail: "unsigned=\(unsigned.count) injectHits=\(inject.count)"
                 ),
             ]
+                + AppSampleEvidence.coverage(state)
                 + unsigned.prefix(10).map {
                     Evidence(type: "unsigned", path: $0.path, detail: "signed=false")
                 }
@@ -63,7 +64,7 @@ public struct TrustChainClusterCheck: Check {
         var seen = Set<String>()
         let paths = gta.map(\.path).filter { seen.insert($0).inserted }
         guard !paths.isEmpty else { return nil }
-        return Finding(id: "\(id).get_task_allow", title: "Trust-chain cluster: get-task-allow present (\(paths.count) paths)", severity: .medium, category: .codesign, resolution: .init(evidence: paths.prefix(20).map {
+        return Finding(id: "\(id).get_task_allow", title: "Trust-chain cluster: get-task-allow present (\(paths.count) paths)", severity: .medium, category: .codesign, resolution: .init(evidence: AppSampleEvidence.coverage(state) + paths.prefix(20).map {
                 Evidence(type: "get_task_allow", path: $0, detail: "get-task-allow=true")
             }, attackTechniques: ["T1055", "T1620"], remediation: [
                 "Strip get-task-allow from App Store / production profiles",

@@ -14,8 +14,11 @@ extension RootstockBlueCLI {
           rootstock-blue case create <path.rsbcase> [--name NAME]
           rootstock-blue case open <path.rsbcase>
           rootstock-blue case verify <path.rsbcase>
+          rootstock-blue case unlock <path.rsbcase>
+              (only for a lock left by a write that was stopped while still checking the case)
           rootstock-blue parse <artifact-tree> --case <path.rsbcase>
           rootstock-blue collect <pack> --case <path.rsbcase> --source <tree> [--content-root PATH] [--offline]
+              (exit 0: complete; 2: case valid, evidence partial, see the notes; 1: error)
           rootstock-blue import scan-json <scan.json> --case <path.rsbcase>
           rootstock-blue import findings-jsonl <findings.jsonl> --case <path.rsbcase>
           rootstock-blue record inject --case <path.rsbcase> --jsonl <events.jsonl> [--profile triage|research|quiet]
@@ -28,7 +31,7 @@ extension RootstockBlueCLI {
           rootstock-blue ir posture --case <path.rsbcase> (--source <artifact-tree> | --live)
           rootstock-blue ir harden --case <path.rsbcase> (--source <artifact-tree> | --live)
           rootstock-blue ir triage --case <path.rsbcase> --source <artifact-tree> [--content-root PATH] [--offline]
-          rootstock-blue santa ingest <log.jsonl> --case <path.rsbcase>
+          rootstock-blue santa ingest <santa.log> --case <path.rsbcase>
           rootstock-blue preflight <pack> [--content-root PATH] [--offline]
           rootstock-blue uls status
           rootstock-blue uls parse <logarchive> --out <events.jsonl>
@@ -59,10 +62,11 @@ extension RootstockBlueCLI {
         Emond + PrivilegedHelpers + FolderActions + LoginHooks + AuthPlugins + SavedState + SSH keys.
 
         Collect packs: triage-lite, forensic-triage, post-incident-ir, browser,
-        collab, persistence, logs, network-context, access-surface.
+        collab, persistence, logs, network-context, access-surface, shell-history
+        (only when named: shell history can hold passwords).
 
         Synthetic fixture injection works without FDA/entitlement; no live signed Endpoint Security implementation is included.
-        Santa: integrate-only decision log ingest (JSONL) → case timeline; no rule engine.
+        Santa: integrate-only decision log ingest (key=value or JSON lines) → case timeline; no rule engine.
         ULS requires ROOTSTOCK_BLUE_ULS_BINARY (Mandiant macos-unifiedlogs); honest fail if unset.
         Non-goals: FileVault/SE crack, multi-OS EDR, SIEM, MDM, RAM forensics.
         """

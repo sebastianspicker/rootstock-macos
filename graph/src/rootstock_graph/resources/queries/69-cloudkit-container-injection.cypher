@@ -8,7 +8,8 @@
 // ATT&CK: T1537
 
 MATCH (a:Application)-[:HAS_ENTITLEMENT]->(e:Entitlement)
-WHERE e.name STARTS WITH 'com.apple.developer.cloudkit'
+WHERE e.name IN ['com.apple.developer.icloud-services',
+                 'com.apple.developer.icloud-container-identifiers']
   AND size(a.injection_methods) > 0
 RETURN a.name            AS app,
        a.bundle_id       AS bundle_id,

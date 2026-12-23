@@ -12,12 +12,14 @@
 
 MATCH (k:Keychain_Item)
 OPTIONAL MATCH (app:Application)-[:CAN_READ_KEYCHAIN]->(k)
-RETURN k.label                             AS item_label,
+WITH k, collect(DISTINCT app.name) AS trusted_apps, count(app) AS trusted_app_count
+RETURN k.hostname                          AS hostname,
+       k.label                             AS item_label,
        k.kind                              AS item_kind,
        k.service                           AS service,
        coalesce(k.sensitivity, 'low')      AS sensitivity_tier,
-       collect(DISTINCT app.name)          AS trusted_apps,
-       count(app)                          AS trusted_app_count
+       trusted_apps,
+       trusted_app_count
 ORDER BY
     CASE coalesce(k.sensitivity, 'low')
         WHEN 'critical' THEN 0

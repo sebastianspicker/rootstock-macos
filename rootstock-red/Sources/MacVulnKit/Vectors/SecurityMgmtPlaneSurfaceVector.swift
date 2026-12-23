@@ -21,8 +21,7 @@ public struct SecurityMgmtPlaneSurfaceVector: Check {
         let cli = mgmt?.managementCLIPaths.count ?? 0
         let helpers = mgmt?.privilegedHelperPaths.count ?? 0
         let surface = mgmt?.managementPlanePresent == true || cli + helpers > 0
-        let note = state.collectorNotes["collect.security_mgmt_plane"] != nil
-        return surface || note
+        return surface
     }
 
     private func hasInventory(_ state: CollectedState) -> Bool {
@@ -40,9 +39,7 @@ public struct SecurityMgmtPlaneSurfaceVector: Check {
         let unload = mgmt?.unloadAdjacentHints.count ?? 0
         let productsPresent = state.securityProducts.contains(where: \.present)
         let sensorThin =
-            state.esf?.clientPaths.isEmpty == true
-            || (state.securityProducts.filter(\.present).isEmpty
-                && state.collectorNotes["collect.esf_endpoint_security"] != nil)
+            sensorPresence(state) == .none
         let remote =
             state.network?.remoteLoginSSH == true
             || state.network?.screenSharingARD == true
@@ -78,22 +75,12 @@ public struct SecurityMgmtPlaneSurfaceVector: Check {
     }
 
     private static func finding(for state: CollectedState, evidence: [Evidence]) -> Finding {
-        let helpers = state.securityMgmtPlane?.privilegedHelperPaths.count ?? 0
         let productsPresent = state.securityProducts.contains(where: \.present)
-        let remote = state.network?.remoteLoginSSH == true || state.network?.screenSharingARD == true
-        let sipOff = state.protections?.sipEnabled == false
-        let severity: Severity
-        if remote && (helpers >= 1 || sipOff) {
-            severity = .medium
-        } else if productsPresent || helpers >= 1 {
-            severity = .low
-        } else {
-            severity = .info
-        }
+        // Helpers and sensors are what a managed Mac has; only exposure raises them.
 
         return Finding(id: Self.id, title: productsPresent
                     ? "Security-product management-plane surface (unload class inventory)"
-                    : "Security management-plane tooling surface (sysext/CLI class)", severity: severity, category: .securityProduct, resolution: .init(evidence: evidence, attackTechniques: ["T1562.001", "T1543", "T1218"], remediation: [
+                    : "Security management-plane tooling surface (sysext/CLI class)", severity: .info, category: .securityProduct, resolution: .init(evidence: evidence, attackTechniques: ["T1562.001", "T1543", "T1218"], remediation: [
                     "Lock down vendor uninstallers and management CLIs via MDM and least privilege",
                     "Monitor systemextensionsctl / launchctl / privileged-helper activity via EDR",
                     "Ensure tamper protection is enabled on enterprise security products",

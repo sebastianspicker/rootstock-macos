@@ -1,7 +1,7 @@
 id: sample.bluetooth_continuity_depth
 title: Bluetooth / Continuity proximity residual depth surface present
-severity: high
-description: Bluetooth Continuity depth markers indicate IR surface for purple operators.
+severity: low
+description: Bluetooth Continuity depth markers indicate IR surface for purple operators. Presence marker: every bluetooth.continuity record matches.
 attack_techniques:
   - T1011
   - T1200

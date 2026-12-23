@@ -1,6 +1,6 @@
 # Rootstock Cypher queries
 
-The installed graph package includes 120 read-only analysis queries. The CLI
+The installed graph package includes 122 read-only analysis queries. The CLI
 builds its catalog from the name, category, severity, parameter, and purpose
 headers in each `.cypher` file. Use that generated catalog for the current list.
 

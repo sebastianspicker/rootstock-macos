@@ -1,7 +1,7 @@
 id: sample.keychain_acl_path
 title: Keychain ACL path residual surface surface present
-severity: high
-description: Keychain ACL path plane markers indicate IR surface for purple operators.
+severity: low
+description: Keychain ACL path plane markers indicate IR surface for purple operators. Presence marker: every keychain.acl_path record matches.
 attack_techniques:
   - T1555.001
   - T1555

@@ -1,7 +1,7 @@
 id: sample.contacts_path_plane
 title: Contacts database path residual plane surface present
-severity: high
-description: Contacts path plane markers indicate IR surface.
+severity: low
+description: Contacts path plane markers indicate IR surface. Presence marker: every contacts.path record matches.
 attack_techniques:
   - T1213
   - T1005

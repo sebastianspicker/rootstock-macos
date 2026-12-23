@@ -15,6 +15,7 @@ import {
 import { HISTORY_STORAGE_NAME, clearApiToken, getApiToken, readLocal, writeLocal } from "./storage";
 import { renderQueryResult } from "./live-queries";
 import { markConnected, markConnectionFailed } from "./connection";
+import { isOwnedMatch } from "./owned-match";
 import type { Controller } from "./runtime";
 import type { NodeId, OwnedItem, QueryDescriptor, ViewerNode } from "./types";
 
@@ -106,11 +107,9 @@ export async function liveRefresh(controller: Controller): Promise<void> {
   } catch (error) {
     if (generation !== controller.state.live.refreshGeneration) return;
     markConnectionFailed(controller);
-    controller.actions.setLiveStatus(
-      controller,
-      `Graph refresh failed: ${errorMessage(error)}`,
-      "error",
-    );
+    const message = `Graph refresh failed: ${errorMessage(error)}`;
+    controller.actions.setLiveStatus(controller, message, "error");
+    controller.actions.reportLoadFailure(controller, message);
   }
 }
 
@@ -239,7 +238,7 @@ export function queryParameterForm(
 }
 
 /** Packaged queries compare these parameters numerically; every other value stays a string. */
-const NUMERIC_PARAMETERS = new Set(["min_permissions", "days_old", "min_methods", "limit"]);
+const NUMERIC_PARAMETERS = new Set(["min_permissions", "days_old", "days", "min_methods", "limit"]);
 
 export function queryParameterValues(
   form: HTMLFormElement,
@@ -364,22 +363,15 @@ export function markOwnedNodes(controller: Controller, owned: OwnedItem[]): numb
   return matched;
 }
 
-function isOwnedMatch(candidate: ViewerNode, item: OwnedItem): boolean {
-  if (item.labels && !item.labels.some((label) => candidate.kind === `rs_${label}`)) return false;
-  const bundleId = item.properties?.bundle_id;
-  if (typeof bundleId === "string") return candidate.properties.bundle_id === bundleId;
-  return candidate.properties.name === item.name;
-}
-
-/** The server marks by identifier, so every installation sharing it changes together. */
+/** The server marks applications by bundle id, so every installation sharing it changes together. */
 function setOwned(controller: Controller, node: ViewerNode, owned: boolean): void {
   const bundleId = node.properties.bundle_id;
+  const shares = (candidate: ViewerNode): boolean =>
+    node.kind === "rs_Application" &&
+    candidate.kind === node.kind &&
+    candidate.properties.bundle_id === bundleId;
   for (const candidate of controller.state.graph.nodes)
-    if (
-      candidate === node ||
-      (typeof bundleId === "string" && candidate.properties.bundle_id === bundleId)
-    )
-      candidate.properties.owned = owned;
+    if (candidate === node || shares(candidate)) candidate.properties.owned = owned;
 }
 
 export async function toggleOwned(controller: Controller, nodeId: NodeId): Promise<void> {
@@ -418,10 +410,11 @@ export async function toggleOwned(controller: Controller, nodeId: NodeId): Promi
 }
 
 export function ownedRequest(node: ViewerNode): Record<string, string[]> | null {
-  if (typeof node.properties.bundle_id === "string")
+  if (node.kind === "rs_Application" && typeof node.properties.bundle_id === "string")
     return { bundle_ids: [node.properties.bundle_id] };
-  if (node.kind === "rs_User" && typeof node.properties.name === "string")
-    return { usernames: [node.properties.name] };
+  // The node key names the account of one Mac; a plain name may exist on several.
+  const user = node.properties.node_key ?? node.properties.name;
+  if (node.kind === "rs_User" && typeof user === "string") return { usernames: [user] };
   return null;
 }
 

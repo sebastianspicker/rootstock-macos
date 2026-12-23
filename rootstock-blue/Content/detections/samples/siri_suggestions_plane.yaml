@@ -1,7 +1,7 @@
 id: sample.siri_suggestions_plane
 title: Siri / Suggestions data-access residual surface present
-severity: high
-description: Siri Suggestions residual markers indicate IR surface.
+severity: low
+description: Siri Suggestions residual markers indicate IR surface. Presence marker: every siri.suggestions record matches.
 attack_techniques:
   - T1005
   - T1083

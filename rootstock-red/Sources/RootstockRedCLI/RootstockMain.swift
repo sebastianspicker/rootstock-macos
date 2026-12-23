@@ -77,6 +77,10 @@ struct AuditCommand: AsyncParsableCommand {
 
         try writeReport(assessment, format: options.reportFormat)
 
+        for line in assessment.state.deniedNotes {
+            FileHandle.standardError.write(Data("\(line)\n".utf8))
+        }
+
         FileHandle.standardError.write(
             Data(
                 "Rootstock Red assess complete: \(assessment.findings.count) findings; audit: \(auditURL.path)\n".utf8
@@ -240,12 +244,7 @@ struct EnumCommand: AsyncParsableCommand {
         let context = EvaluationContext.assess(profile: scanProfile)
         let registry = VulnModuleRegistry.fullRegistry()
         let only = Set(collectorIds)
-        let unknown = only.subtracting(Set(registry.collectorIds))
-        if !unknown.isEmpty {
-            throw RootstockError.invalidArgument(
-                "Unknown collectors: \(unknown.sorted().joined(separator: ", "))"
-            )
-        }
+        try registry.validateRequested(only, profile: scanProfile)
         let state = await CollectionRunner.run(
             registry: registry,
             context: context,
@@ -281,18 +280,10 @@ struct ReportCommand: AsyncParsableCommand {
         guard let reportFormat = ReportFormat(rawValue: format) else {
             throw RootstockError.invalidArgument("Unknown format: \(format)")
         }
-        let projectURL = URL(fileURLWithPath: project)
-        let findingsURL = projectURL.appendingPathComponent("findings.jsonl")
-        let data = try Data(contentsOf: findingsURL)
-        let text = String(data: data, encoding: .utf8) ?? ""
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        var findings: [Finding] = []
-        for line in text.split(separator: "\n") where !line.isEmpty {
-            let lineData = Data(line.utf8)
-            findings.append(try decoder.decode(Finding.self, from: lineData))
-        }
-        let out = try ReportWriter.render(format: reportFormat, findings: findings)
+        let bundle = ProjectBundle(directory: URL(fileURLWithPath: project))
+        let out = try ReportWriter.render(format: reportFormat, findings: bundle.findings(),
+            // Only Markdown shows the host, so a damaged state.json must not stop the other formats.
+            state: reportFormat.normalized == .markdown ? bundle.state() : nil)
         if let output {
             try out.write(to: URL(fileURLWithPath: output), options: .atomic)
         } else if let s = String(data: out, encoding: .utf8) {
@@ -309,8 +300,8 @@ struct ExportFamilyCommand: AsyncParsableCommand {
         abstract: "Write optional family open-export JSON (schema v1) for graph import."
     )
 
-    @Option(name: .long, help: "Project directory with findings.jsonl and optional state.json")
-    var project: String?
+    @Option(name: .long, help: "Project directory with findings.jsonl and state.json")
+    var project: String
 
     @Option(name: .long, help: "Output path for family-export.json")
     var output: String
@@ -318,27 +309,17 @@ struct ExportFamilyCommand: AsyncParsableCommand {
     @Option(name: .long, help: "Scope name embedded in export metadata")
     var scope: String = "rootstock-red-assess"
 
-    @Option(name: .long, help: "Scan profile label")
-    var profile: String = ScanProfile.standard.rawValue
+    @Option(name: .long, help: "Scan profile label (default: the project's recorded profile)")
+    var profile: String?
 
     func run() async throws {
         try SafetyRails.ensureNotDisabled()
-        var findings: [Finding] = []
-        var state = CollectedState()
-        if let project {
-            let projectURL = URL(fileURLWithPath: project)
-            let findingsURL = projectURL.appendingPathComponent("findings.jsonl")
-            let text = try String(contentsOf: findingsURL, encoding: .utf8)
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
-            for line in text.split(separator: "\n") where !line.isEmpty {
-                findings.append(try decoder.decode(Finding.self, from: Data(line.utf8)))
-            }
-            let stateURL = projectURL.appendingPathComponent("state.json")
-            if FileManager.default.fileExists(atPath: stateURL.path) {
-                let stateData = try Data(contentsOf: stateURL)
-                state = try decoder.decode(CollectedState.self, from: stateData)
-            }
+        let bundle = ProjectBundle(directory: URL(fileURLWithPath: project))
+        let findings = try bundle.findings()
+        let state = try bundle.hostState()
+        let recorded = profile ?? bundle.recordedProfile()
+        if recorded == nil {
+            FileHandle.standardError.write(Data("No profile recorded in the project; labelling the export standard\n".utf8))
         }
         let outURL = URL(fileURLWithPath: output)
         let written = try FamilyOpenExporter.writeJSON(
@@ -346,10 +327,11 @@ struct ExportFamilyCommand: AsyncParsableCommand {
             state: state,
             to: outURL,
             scopeName: scope,
-            scanProfile: profile
+            scanProfile: recorded ?? ScanProfile.standard.rawValue
         )
+        let cut = written.launchItemsCut > 0 ? ", \(written.launchItemsCut) launch items cut" : ""
         FileHandle.standardError.write(
-            Data("Wrote family open-export (\(written.findings) of \(findings.count) findings\(written.truncated ? ", truncated at the export caps" : "")) to \(outURL.path)\n".utf8)
+            Data("Wrote family open-export (\(written.findings) of \(findings.count) findings\(written.truncated ? ", truncated at the export caps" : "")\(cut)) to \(outURL.path)\n".utf8)
         )
     }
 }

@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import socket
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-from tabulate import tabulate
-
+from .markdown_text import code_span, markdown_table
+from .query_header import row_limit_note
 from .query_runner import discover_queries
+from .report_coverage import coverage_gap_lines, not_assessed_reason
 from .report_vulnerability_intelligence import append_vulnerability_intelligence
 from .report_recommendations import append_recommendations_section
 from .report_formatters_host import host_evidence_summary_lines, host_inventory_metadata_rows
@@ -17,6 +17,7 @@ from .report_sections import (
     append_extended_query_sections,
     append_threat_landscape,
     append_tier_classification_section,
+    no_rows_text,
     append_vulnerability_mapping,
     collect_active_categories,
 )
@@ -31,6 +32,7 @@ from .report_formatters import (
     format_tcc_overview_table,
     format_private_entitlement_table,
     format_executive_summary,
+    HostPosture,
 )
 
 __all__ = ["assemble_report"]
@@ -92,8 +94,8 @@ def _build_top_attack_paths(
     top_paths: list[str] = []
     for row in injectable_rows[:2]:
         app = escape_report_value(row.get("app_name", "?"))
-        methods = escape_report_value(row.get("injection_methods", []))
-        top_paths.append(f"{app} has Full Disk Access and is injectable via `{methods}`.")
+        methods = code_span(row.get("injection_methods", []))
+        top_paths.append(f"{app} has Full Disk Access and is injectable via {methods}.")
     for row in electron_rows[:1]:
         app = escape_report_value(row.get("app_name", "?"))
         perms = escape_report_value(row.get("inherited_permissions", []))
@@ -109,7 +111,7 @@ def _append_scan_metadata(sections: list[str], metadata: dict, now: str) -> None
     sections.extend(
         [
             "## Scan Metadata",
-            tabulate(escaped_rows, headers=["Field", "Value"], tablefmt="github"),
+            markdown_table(["Field", "Value"], escaped_rows),
             "",
         ]
     )
@@ -126,7 +128,7 @@ def _scan_metadata_rows(metadata: dict, now: str) -> list[list[str]]:
 
 def _base_scan_metadata_rows(metadata: dict, now: str) -> list[list[str]]:
     return [
-        ["Hostname", metadata.get("hostname") or socket.gethostname()],
+        ["Hostname", metadata.get("hostname") or "unknown"],
         ["macOS Version", metadata.get("macos_version") or "unknown"],
         ["Scan Timestamp", metadata.get("timestamp") or now],
         ["Scan ID", metadata.get("scan_id") or "unknown"],
@@ -181,17 +183,27 @@ def _risk_level_counts(rows: list[dict]) -> dict[str, int]:
     return counts
 
 
-def _host_posture(rows: list[dict]) -> tuple[str, list[str], list[str]]:
-    if not rows:
-        return "unknown", [], []
-    row = rows[0]
+def _host_posture(row: dict) -> HostPosture:
     findings = row.get("posture_findings")
     unknown = row.get("posture_unknown")
     return (
+        str(row.get("hostname") or "unknown"),
         str(row.get("posture_level") or "unknown").lower(),
         [str(item) for item in findings] if isinstance(findings, list) else [],
         [str(item) for item in unknown] if isinstance(unknown, list) else [],
+        str(row.get("posture_possible_level") or "").lower(),
     )
+
+
+def _distinct_app_count(groups: tuple[list[dict], ...]) -> int:
+    """Apps across query results, counted once per host that names them."""
+    hosts: dict[str, set[str]] = {}
+    for row in (row for group in groups for row in group):
+        key = str(row.get("bundle_id") or row.get("app") or row.get("app_name"))
+        seen = hosts.setdefault(key, set())
+        if row.get("hostname"):
+            seen.add(str(row["hostname"]))
+    return sum(max(1, len(seen)) for seen in hosts.values())
 
 
 def _top_recommendation_titles(rows: list[dict], limit: int = 5) -> list[str]:
@@ -210,8 +222,10 @@ def _top_recommendation_titles(rows: list[dict], limit: int = 5) -> list[str]:
 def _append_executive_summary(
     sections: list[str],
     rows: ReportRows,
+    metadata: dict,
 ) -> None:
-    host_level, host_findings, host_unknown = _host_posture(rows.posture)
+    postures = [_host_posture(row) for row in rows.posture]
+    levels = _risk_level_counts(rows.risk_distribution)
     sections.append("## Executive Summary")
     sections.append(
         format_executive_summary(
@@ -219,12 +233,11 @@ def _append_executive_summary(
             len(rows.electron) + len(rows.apple_event),
             _build_top_attack_paths(rows.injectable, rows.electron),
             tier_counts=rows.tier_counts or None,
-            icloud_exposure_count=sum(len(group) for group in rows.icloud),
-            certificate_risk_count=sum(len(group) for group in rows.certificate),
-            risk_levels=_risk_level_counts(rows.risk_distribution),
-            host_level=host_level,
-            host_findings=host_findings,
-            host_unknown=host_unknown,
+            icloud_exposure_count=_distinct_app_count(rows.icloud),
+            certificate_risk_count=_distinct_app_count(rows.certificate),
+            risk_levels=levels,
+            host_postures=postures,
+            not_assessed=not_assessed_reason(metadata, sum(levels.values()), postures),
             top_recommendations=_top_recommendation_titles(rows.recommendations),
         )
     )
@@ -336,7 +349,7 @@ def _append_raw_query_appendix(
     queries: list[dict],
 ) -> None:
     sections.append("## Appendix: Raw Query Results")
-    sections.append("Full output of each query for detailed analysis or import into other tools.")
+    sections.append("Output of each query. A query with a row limit says when it was reached.")
     sections.append("")
 
     for q in queries:
@@ -348,9 +361,11 @@ def _append_raw_query_appendix(
         elif isinstance(result, str):
             sections.append(f"> Error: {result}")
         elif not result:
-            sections.append("_No results._")
+            sections.append(no_rows_text(q, "_No results._"))
         else:
             sections.append(format_generic_table(result))
+            if note := row_limit_note(q, result):
+                sections.append(f"\n> {note}")
         sections.append("")
 
 
@@ -427,8 +442,9 @@ def assemble_report(
     sections.append("# Rootstock Security Assessment Report")
     sections.append(f"_Generated: {now}_")
     sections.append("")
+    sections.extend(coverage_gap_lines(metadata))
     _append_scan_metadata(sections, metadata, now)
-    _append_executive_summary(sections, rows)
+    _append_executive_summary(sections, rows, metadata)
     sections.extend(host_evidence_summary_lines(query_results, metadata))
     _append_report_body(sections, query_results, queries, rows)
 

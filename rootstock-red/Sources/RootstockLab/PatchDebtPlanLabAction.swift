@@ -5,6 +5,7 @@ import RootstockCore
 public struct PatchDebtPlanLabAction: LabAction {
     public static let id = "lab.surface.patch_debt_plan"
     public static let consent = ConsentPolicy.labDefault
+    public static let parameterNames: Set<String> = ["labRoot", "osVersion"]
 
     public init() {}
 

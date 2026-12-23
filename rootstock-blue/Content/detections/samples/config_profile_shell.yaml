@@ -1,7 +1,7 @@
 id: sample.config_profile_shell
-title: Configuration profile with shell payload
+title: Configuration profile with shell payload (demonstration)
 severity: high
-description: Host configuration profile of type shell or malicious identifier - policy-level persistence/execution.
+description: Demonstration rule. Matches only profile identifiers containing the placeholder com.evil; the payload type is not examined.
 attack_techniques:
   - T1484.001
 match:

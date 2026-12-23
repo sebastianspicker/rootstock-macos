@@ -106,18 +106,18 @@ public struct BrowserSessionArtifactPivotVector: Check {
         if highValueCount > 0 && fda {
             return .init(
                 title: "Browser session pivot: high-value DBs present with FDA-likely context (\(highValueCount))",
-                severity: .medium
+                severity: .info
             )
         }
         if highValueCount > 0 {
             return .init(
                 title: "Browser session artifact pivot surface (\(highValueCount) high-value DBs)",
-                severity: .medium
+                severity: .info
             )
         }
         return .init(
             title: "Browser profile artifact surface (\(presentCount) paths present)",
-            severity: .low
+            severity: .info
         )
     }
 

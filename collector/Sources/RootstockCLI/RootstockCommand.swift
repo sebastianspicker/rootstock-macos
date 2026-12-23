@@ -87,7 +87,7 @@ struct RootstockCommand: AsyncParsableCommand {
 
     /// True when collection reported errors and produced no records at all.
     static func collectedNothing(_ result: ScanResult) -> Bool {
-        guard !result.errors.isEmpty, result.adBinding == nil else { return false }
+        guard result.errors.contains(where: { $0.note != true }), result.adBinding == nil else { return false }
         let counts: [Int] = [
             result.applications.count, result.localGroups.count, result.runningProcesses.count,
             result.tccGrants.count, result.remoteAccessServices.count, result.userDetails.count,
@@ -106,13 +106,15 @@ struct RootstockCommand: AsyncParsableCommand {
     /// non-recoverable error as a failed scan while preserving the JSON evidence.
     static func completionLines(for result: ScanResult, output: String) -> [String] {
         let entitlementCount = result.applications.flatMap(\.entitlements).count
-        let warningCount = result.errors.filter(\.recoverable).count
-        let errorCount = result.errors.count - warningCount
+        let problems = result.errors.filter { $0.note != true }
+        let noteCount = result.errors.count - problems.count
+        let warningCount = problems.filter(\.recoverable).count
+        let errorCount = problems.count - warningCount
         let status: String
         if errorCount > 0 {
             status = "failed"
         } else {
-            status = result.errors.isEmpty ? "complete" : "partial"
+            status = problems.isEmpty ? "complete" : "partial"
         }
         var lines = [
             "Scan \(status). Found \(result.applications.count) app(s), \(result.tccGrants.count) TCC grant(s), \(entitlementCount) entitlement(s). Output: \(output)"
@@ -122,6 +124,9 @@ struct RootstockCommand: AsyncParsableCommand {
             lines.append("Error: \(errorCount) error(s), \(warningCount) warning(s) - scan failed; see 'errors' in output for details")
         } else if warningCount > 0 {
             lines.append("⚠ \(warningCount) warning(s) - scan is partial; see 'errors' in output for details")
+        }
+        if noteCount > 0 {
+            lines.append("\(noteCount) note(s) on how values were found; see 'errors' in output")
         }
         return lines
     }
@@ -159,6 +164,7 @@ struct RootstockCommand: AsyncParsableCommand {
 
     /// Groups collection errors by source and attaches a remediation hint where one is known.
     static func coverageSummaryLines(for errors: [CollectionError]) -> [String] {
+        let errors = errors.filter { $0.note != true }
         guard !errors.isEmpty else { return [] }
         let groups = Dictionary(grouping: errors, by: \.source)
         let ordered = groups.sorted {

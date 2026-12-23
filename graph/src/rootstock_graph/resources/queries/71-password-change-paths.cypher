@@ -10,7 +10,8 @@ MATCH (victim_app:Application)-[:PERSISTS_VIA]->(:LaunchItem)-[:RUNS_AS]->(victi
 WHERE EXISTS {
     MATCH (victim_app)-[:HAS_TCC_GRANT {allowed: true}]->(:TCC_Permission)
 }
-RETURN attacker.name          AS attacker,
+RETURN victim.hostname        AS hostname,
+       attacker.name          AS attacker,
        r.reason               AS method,
        victim.name            AS victim_user,
        victim_app.name        AS victim_app,

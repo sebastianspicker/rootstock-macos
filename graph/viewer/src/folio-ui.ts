@@ -10,7 +10,7 @@ import {
   isPartialCollection,
   edgeKindLabel,
   edgeBasis,
-  hostNode,
+  hostNodes,
   hostPosture,
 } from "./folio-data";
 import type { Controller } from "./runtime";
@@ -78,19 +78,32 @@ function postureList(items: string[]): HTMLUListElement {
     items.map((item) => el("li", { text: item })),
   );
 }
-/** Host risk level, definite weaknesses and settings the collector could not read; empty without a host. */
+/** Host risk level, definite weaknesses and settings the collector could not read, per host. */
 export function hostPostureBlock(graph: GraphModel): HTMLElement[] {
-  if (!hostNode(graph)) return [];
-  const { level, findings, unknown } = hostPosture(graph);
-  const block = el("section", { class: "folio-posture", "aria-label": "Host posture" }, [
-    el("h2", { class: "folio-section-label", text: "Host posture" }),
-    el("span", {
-      class: `severity-badge ${level}`,
-      text: level.charAt(0).toUpperCase() + level.slice(1),
-    }),
+  return hostNodes(graph).map(hostBlock);
+}
+function severityBadge(level: string): HTMLElement {
+  return el("span", {
+    class: `severity-badge ${level}`,
+    text: level.charAt(0).toUpperCase() + level.slice(1),
+  });
+}
+function postureFindings(level: string, findings: string[] | undefined): HTMLElement[] {
+  if (!findings) return [para("Posture not scored", "folio-note")];
+  return [
+    severityBadge(level),
     findings.length
       ? postureList(findings)
       : para("No definite weaknesses in the collected settings.", "folio-note"),
+  ];
+}
+function hostBlock(host: ViewerNode): HTMLElement {
+  const { level, findings, unknown } = hostPosture(host);
+  const name = value(host.properties.hostname ?? host.label);
+  const block = el("section", { class: "folio-posture", "aria-label": `Host posture: ${name}` }, [
+    el("h2", { class: "folio-section-label", text: "Host posture" }),
+    para(name, "folio-code"),
+    ...postureFindings(level, findings),
   ]);
   if (unknown.length)
     block.append(
@@ -99,7 +112,7 @@ export function hostPostureBlock(graph: GraphModel): HTMLElement[] {
         postureList(unknown),
       ]),
     );
-  return [block];
+  return block;
 }
 /** Facts behind an application's risk score, or a note when none were recorded. */
 export function riskReasonList(reasons: string[]): HTMLElement {

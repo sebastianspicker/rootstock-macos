@@ -100,7 +100,7 @@ See [Screenshot capture](docs/screenshots.md) to reproduce these images.
 | --- | --- | --- | --- |
 | `collector/` | Swift CLI that reads local macOS security metadata | Builds and runs independently; writes legacy `scan.json` | [Collector](collector/README.md) |
 | `graph/` | Python package for Neo4j import, inference, reports, API, and viewer | Installed `rootstock-graph-*` commands | [Graph](graph/README.md) |
-| `modules/cve-scan/` | Python CLI for CVE scanning within a declared scope | Runs independently; writes export schema v7 | [cve-scan](modules/cve-scan/README.md) |
+| `modules/cve-scan/` | Python CLI for CVE scanning within a declared scope | Runs independently; writes export schema v8 | [cve-scan](modules/cve-scan/README.md) |
 | `rootstock-red/` | Swift assessment CLI and separate lab executable | Two independent executables | [Rootstock Red](rootstock-red/README.md) |
 | `rootstock-blue/` | Swift offline DFIR and case-analysis CLI | Independent `.rsbcase` workflow | [Rootstock Blue](rootstock-blue/README.md) |
 | `packages/RootstockMacFacts/` | Shared Swift paths, catalogs, and parsers | Library consumed by the Swift products | [RootstockMacFacts](packages/RootstockMacFacts/README.md) |

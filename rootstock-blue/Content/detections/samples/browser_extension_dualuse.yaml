@@ -1,7 +1,7 @@
 id: sample.browser_extension_dualuse
 title: Browser extension dual-use plane present
-severity: high
-description: Browser extension dual-use markers indicate persistence/collection IR surface without secret export.
+severity: low
+description: Browser extension dual-use markers indicate persistence/collection IR surface without secret export. Presence marker: every browser.extension_dualuse record matches.
 attack_techniques:
   - T1176
   - T1555.003

@@ -1,7 +1,7 @@
 id: sample.cups_print_dualuse
 title: CUPS / printer dual-use residual surface surface present
-severity: high
-description: CUPS printer dual-use markers indicate IR surface for purple operators.
+severity: low
+description: CUPS printer dual-use markers indicate IR surface for purple operators. Presence marker: every cups.print record matches.
 attack_techniques:
   - T1040
   - T1071

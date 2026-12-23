@@ -7,10 +7,11 @@
 // Prerequisites: rootstock-graph-merge-scans must have been used to import scans from multiple hosts; rootstock-graph-infer must have run
 // ATT&CK: T1021.004
 
-MATCH (u:User)-[:LOCAL_TO]->(src:Computer)
-MATCH (u)-[:LOCAL_TO]->(dst:Computer)
-WHERE src <> dst
-MATCH (remote_svc:RemoteAccessService {service: 'ssh'})-[access:ACCESSIBLE_BY]->(remote_u:User)-[:LOCAL_TO]->(dst)
+// Joins across Macs on purpose: the same account name on two Macs, each with its own node.
+MATCH (local:User)-[:LOCAL_TO]->(src:Computer)
+MATCH (u:User {name: local.name})-[:LOCAL_TO]->(dst:Computer)
+WHERE src.host_key <> dst.host_key
+MATCH (remote_svc:RemoteAccessService {service: 'ssh'})-[access:ACCESSIBLE_BY]->(u)
 WHERE access.scan_id = dst.scan_id
 MATCH (target:Application)-[:INSTALLED_ON]->(dst)
 MATCH (:Application {bundle_id: 'attacker.payload'})-[:CAN_INJECT_INTO]->(target)

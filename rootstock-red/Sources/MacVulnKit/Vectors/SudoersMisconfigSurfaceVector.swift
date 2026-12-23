@@ -100,13 +100,13 @@ public struct SudoersMisconfigSurfaceVector: Check {
         if !signals.writablePaths.isEmpty {
             return (.critical, "Sudoers surface: user-writable sudoers path (\(signals.writablePaths.count))")
         }
-        if state.host?.isRoot == true || state.protections?.sipEnabled == false {
-            return (.medium, "Sudoers surface readable under elevated/weak-SIP context")
+        if state.protections?.sipEnabled == false {
+            return (.medium, "Sudoers surface readable with SIP disabled")
         }
         if !signals.dropins.isEmpty || !signals.readableFiles.isEmpty {
-            return (.low, "Sudoers configuration surface present (readable paths - no content exploit)")
+            return (.info, "Sudoers configuration surface present (readable paths - no content exploit)")
         }
-        return (.low, "Sudoers misconfig surface signals present")
+        return (.info, "Sudoers misconfig surface signals present")
     }
 
     private func summaryEvidence(for signals: SudoersSignals, state: CollectedState) -> Evidence {

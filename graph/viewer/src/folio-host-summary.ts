@@ -148,12 +148,28 @@ function packageTable(graph: GraphModel): SummaryTable[] {
   ];
 }
 
+/** Worded as the Markdown report does it: unknown KEV status is never shown as zero. */
+function kevCell(row: Row): unknown {
+  const unknown = typeof row.kev_unknown_count === "number" ? row.kev_unknown_count : 0;
+  if (!unknown) return row.kev_count;
+  return row.kev_count
+    ? `${propertyValue(row.kev_count)}, unknown for ${unknown}`
+    : `unknown for ${unknown}`;
+}
+
+function kevPhrase(count: unknown, unknown: unknown): string {
+  const missing = typeof unknown === "number" && unknown > 0;
+  if (typeof count === "number" && !missing) return `${count} in KEV`;
+  const rest = missing ? `KEV status unknown for ${unknown}` : "KEV status unknown";
+  return typeof count === "number" && count > 0 ? `${count} in KEV, ${rest}` : rest;
+}
+
 function macosCveNote(graph: GraphModel): string {
   const counts = ofKind(graph, "Computer")
     .filter((host) => typeof host.properties.macos_cve_count === "number")
     .map(
       (host) =>
-        `macOS ${cell(host.properties.macos_version)}: ${propertyValue(host.properties.macos_cve_count)} CVE(s), ${cell(host.properties.macos_kev_cve_count)} in KEV.`,
+        `macOS ${cell(host.properties.macos_version)}: ${propertyValue(host.properties.macos_cve_count)} CVE(s), ${kevPhrase(host.properties.macos_kev_cve_count, host.properties.macos_kev_unknown_count)}.`,
     );
   return counts.join(" ");
 }
@@ -170,7 +186,7 @@ function cveTable(graph: GraphModel): SummaryTable[] {
         ["Application", (row) => row.app_name],
         ["Version", (row) => row.app_version],
         ["CVEs", (row) => row.cve_count],
-        ["KEV", (row) => row.kev_count],
+        ["KEV", kevCell],
         ["Max CVSS", (row) => row.max_cvss],
         ["Top CVEs", (row) => row.top_cves],
       ],
@@ -191,21 +207,29 @@ export function hostSummaryTables(graph: GraphModel): SummaryTable[] {
   ];
 }
 
-const markdownCell = (input: string): string =>
+/** Scan strings stay inert, single-line text: no HTML, links, images, headings or table breaks. */
+export const markdownText = (input: string): string =>
   input
+    .replace(/[\r\n\u2028\u2029]+/g, " ")
     .replaceAll("\\", "\\\\")
-    .replaceAll("|", "\\|")
-    .replace(/[\r\n]+/g, " ");
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replace(/[|![\]`~*_]/g, "\\$&")
+    // A zero-width space stops bare URLs from turning into links and stays invisible.
+    .replaceAll("://", ":\u200b//")
+    .replace(/\b(www)\./gi, "$1\u200b.")
+    .replace(/^(\s*)([#-])/, "$1\\$2");
 
 function markdownTable(summary: SummaryTable): string[] {
   const lines = [
     "",
     `## ${summary.title}`,
-    summary.note,
+    markdownText(summary.note),
     "",
     `| ${summary.columns.join(" | ")} |`,
     `| ${summary.columns.map(() => "---").join(" | ")} |`,
-    ...summary.rows.map((row) => `| ${row.map(markdownCell).join(" | ")} |`),
+    ...summary.rows.map((row) => `| ${row.map(markdownText).join(" | ")} |`),
   ];
   if (!summary.rows.length) lines.splice(4, 2, "No rows match in the loaded snapshot.");
   if (summary.omitted) lines.push("", `${summary.omitted} more row(s) in the loaded snapshot.`);

@@ -21,8 +21,7 @@ public struct VirtContainerDualUseVector: Check {
         let containers = virt?.containerToolPaths.count ?? 0
         let hypervisors = virt?.hypervisorAppPaths.count ?? 0
         let dual = virt?.dualUsePresent == true
-        let note = state.collectorNotes["collect.virtualization_containers"] != nil
-        return dual || containers > 0 || hypervisors > 0 || note
+        return dual || containers > 0 || hypervisors > 0
     }
 
     private func hasImpact(_ state: CollectedState) -> Bool {
@@ -83,7 +82,7 @@ public struct VirtContainerDualUseVector: Check {
         let containers = state.virtualizationContainers?.containerToolPaths.count ?? 0
         let hypervisors = state.virtualizationContainers?.hypervisorAppPaths.count ?? 0
         let remote = state.network?.remoteLoginSSH == true || state.network?.screenSharingARD == true
-        let severity: Severity = (remote && (containers > 0 || hypervisors > 0)) ? .medium : .low
+        let severity: Severity = containers > 0 || hypervisors > 0 ? (remote ? .medium : .low) : .info
 
         return Finding(id: Self.id, title: remote
                     ? "Virtualization/container dual-use surface with remote access compound"

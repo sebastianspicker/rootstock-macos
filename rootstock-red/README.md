@@ -44,7 +44,7 @@ tests when installed locally. Test suites and their fixtures are not published.
 
 ## Assessment usage
 
-List the available collectors, checks, and lab actions:
+List the available collectors, checks, and vectors:
 
 ```bash
 swift run rootstock-red list collectors
@@ -87,6 +87,10 @@ uv run --project ../graph --locked rootstock-graph-import-family-export \
   --export /tmp/rootstock-red-family.json --validate-only
 ```
 
+The project needs the `state.json` that `audit --project` writes: without a
+host name the command fails. Without `--profile`, the export carries the profile
+recorded in the project.
+
 The export is an optional interchange file. Red does not write the core
 collector's `scan.json` or connect directly to Neo4j. See the
 [product family map](../docs/FAMILY.md) for the boundaries between products.
@@ -112,6 +116,13 @@ rules of engagement. The default `rootstock-red` executable cannot run them.
 must be absent, empty, or already have a line starting with the lab marker.
 Real shell startup files such as `~/.zshrc` must already have that line, even
 when they do not exist yet.
+
+Each action accepts only the parameters it reads; `--lab-root` on the
+LaunchAgent action, for example, is refused before anything is written (use
+`--directory` there), as are empty path
+values and `rcFile` together with `labRoot`. No action overwrites or deletes a file at its marker path
+that lacks the lab tag. A `--no-dry-run` command writes one audit record with its
+parameters before it runs and a second one with the outcome.
 
 See [Lab boundary](NOT_FOR_PRODUCTION_IMPLANT.md) and
 [Acceptable use](ACCEPTABLE_USE.md).

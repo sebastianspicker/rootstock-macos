@@ -6,6 +6,7 @@
 // Attack model: traverse group, session, sudo, and application relationships for a user
 // Prerequisites: rootstock-graph-import-scan + rootstock-graph-infer must have run
 
+// The name matches that account on every Mac; each Mac's account is its own row.
 MATCH (u:User {name: $username})
 
 // Direct edges from user
@@ -23,10 +24,18 @@ OPTIONAL MATCH (app)-[:HAS_TCC_GRANT {allowed: true}]->(perm:TCC_Permission)
 // Keychain items readable by those apps
 OPTIONAL MATCH (app)-[:CAN_READ_KEYCHAIN]->(kc:Keychain_Item)
 
+WITH u,
+     collect(DISTINCT g.name)                              AS groups,
+     collect(DISTINCT s.terminal)                          AS sessions,
+     collect(DISTINCT sr.user + ':' + sr.host + ':' + sr.command) AS sudo_rules,
+     collect(DISTINCT app.bundle_id)                       AS apps_running_as_user,
+     collect(DISTINCT perm.display_name)                   AS reachable_tcc,
+     collect(DISTINCT kc.label)                            AS reachable_keychain
 RETURN u.name                                                AS username,
-       collect(DISTINCT g.name)                              AS groups,
-       collect(DISTINCT s.terminal)                          AS sessions,
-       collect(DISTINCT sr.user + ':' + sr.host + ':' + sr.command) AS sudo_rules,
-       collect(DISTINCT app.bundle_id)                       AS apps_running_as_user,
-       collect(DISTINCT perm.display_name)                   AS reachable_tcc,
-       collect(DISTINCT kc.label)                            AS reachable_keychain
+       u.hostname                                            AS hostname,
+       groups,
+       sessions,
+       sudo_rules,
+       apps_running_as_user,
+       reachable_tcc,
+       reachable_keychain

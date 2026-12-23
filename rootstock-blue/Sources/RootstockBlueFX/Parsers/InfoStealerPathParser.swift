@@ -10,46 +10,26 @@ public struct InfoStealerPathParser: ArtifactParser {
 
     public init() {}
 
+    private static let exportPaths = [
+        "Library/Preferences/stealer_path_plane.json",
+        "Library/Logs/stealer_path_plane.jsonl"
+    ]
+
+    private static let exportNames: Set<String> = [
+        "stealer_path_plane.json",
+        "stealer_path_plane.jsonl"
+    ]
+
     public func parse(source: ImageSource) throws -> [EventEnvelope] {
         let root = ArtifactRoot(source: source)
-        var events: [EventEnvelope] = []
-        var seen = PathDeduper()
-
-        for rel in [
-            "Library/Preferences/stealer_path_plane.json",
-            "Library/Logs/stealer_path_plane.jsonl",
-        ] {
-            if let url = root.firstExisting([rel]) {
-                if seen.insert(url) {
-                    events.append(contentsOf: parseFile(at: url))
-                }
-            }
+        return root.artifacts(at: Self.exportPaths, named: Self.exportNames).flatMap { url in
+            ArtifactIO.exportEntries(contentsOf: url, nestedKeys: ["paths", "items", "entries", "targets"], identityKeys: ["path_family", "path", "stealer_path"])
+                .compactMap { makeEvent(from: $0, sourceURL: url, root: root) }
         }
-
-        for url in root.enumerate(matching: { url in
-            let name = url.lastPathComponent
-            return name == "stealer_path_plane.json" || name == "stealer_path_plane.jsonl"
-        }) where seen.insert(url) {
-                events.append(contentsOf: parseFile(at: url))
-        }
-
-        return events
     }
 
-    private func parseFile(at url: URL) -> [EventEnvelope] {
-        if url.pathExtension == "jsonl" {
-            return ArtifactIO.jsonlDictionaries(contentsOf: url)
-                .compactMap { makeEvent(from: $0, sourceURL: url) }
-        }
-        return ArtifactIO.jsonDictionaryEntries(
-            contentsOf: url,
-            nestedKeys: ["paths", "items", "entries", "targets"],
-            identityKeys: ["path_family", "path", "stealer_path"]
-        ).compactMap { makeEvent(from: $0, sourceURL: url) }
-    }
-
-    private func makeEvent(from item: [String: Any], sourceURL: URL) -> EventEnvelope? {
-        guard let details = stealerDetails(from: item, sourceURL: sourceURL) else { return nil }
+    private func makeEvent(from item: [String: Any], sourceURL: URL, root: ArtifactRoot) -> EventEnvelope? {
+        guard let details = stealerDetails(from: item, sourceURL: sourceURL, root: root) else { return nil }
         let fields = stealerFields(details: details)
         return stealerEnvelope(item: item, sourceURL: sourceURL, details: details, fields: fields)
     }
@@ -62,13 +42,13 @@ public struct InfoStealerPathParser: ArtifactParser {
         let risk: [String]
     }
 
-    private func stealerDetails(from item: [String: Any], sourceURL: URL) -> StealerDetails? {
+    private func stealerDetails(from item: [String: Any], sourceURL: URL, root: ArtifactRoot) -> StealerDetails? {
         discardSecretMarkers(in: item)
         let path = stringish(item["path"]) ?? stringish(item["stealer_path"]) ?? stringish(item["target_path"]) ?? ""
         guard !path.isEmpty else { return nil }
         let family = normalizedFamily(item: item, path: path)
         let fdaAdjacent = boolish(item["fda_adjacent"]) ?? boolish(item["requires_fda"]) ?? pathLooksFDAAdjacent(path)
-        let user = stringish(item["user"]) ?? inferUser(from: path) ?? inferUser(from: sourceURL.path) ?? ""
+        let user = stringish(item["user"]) ?? inferUser(from: path) ?? root.user(of: sourceURL) ?? ""
         return StealerDetails(family: family, path: path, fdaAdjacent: fdaAdjacent, user: user, risk: stealerRisk(item: item, fdaAdjacent: fdaAdjacent))
     }
 
@@ -100,7 +80,7 @@ public struct InfoStealerPathParser: ArtifactParser {
     }
 
     private func stealerEnvelope(item: [String: Any], sourceURL: URL, details: StealerDetails, fields: [String: String]) -> EventEnvelope {
-        recordEvent(at: item["timestamp"] ?? item["seen_at"]) { time in EventEnvelope(identity: EventEnvelope.Identity(kind: "stealer.path", label: "INFOSTEALERPATH"), capture: EventEnvelope.Capture(source: .parser, eventTime: time, collectedAt: Date()), payload: EventEnvelope.Payload(entityRefs: [EntityID(kind: .host, value: "stealer|\(details.family)|\(details.path)")], properties: fields, provenance: ArtifactRoot.pathKey(sourceURL), confidence: 0.88)) }
+        recordEvent(at: firstDate(item["timestamp"], item["seen_at"])) { time in parsedEvent(identity: EventEnvelope.Identity(kind: "stealer.path", label: "INFOSTEALERPATH"), capture: EventEnvelope.Capture(source: .parser, eventTime: time, collectedAt: Date()), payload: EventEnvelope.Payload(entityRefs: [EntityID(kind: .host, value: "stealer|\(details.family)|\(details.path)")], properties: fields, provenance: ArtifactRoot.pathKey(sourceURL), confidence: 0.88)) }
     }
 
     private static let familyMarkers: [(family: String, markers: [String])] = [

@@ -29,10 +29,16 @@ public struct LabActionRequest: Codable, Sendable, Equatable {
 
 /// Lab actions that support install/status/remove/plan lifecycle operations.
 public protocol LabAction: Action {
+    /// Parameter names the action reads; the pipeline refuses any other.
+    static var parameterNames: Set<String> { get }
+
     func run(request: LabActionRequest, context: EvaluationContext) async throws -> ActionResult
 }
 
 public extension LabAction {
+    /// Most plan actions read these two; an action that reads others declares its own set.
+    static var parameterNames: Set<String> { ["labRoot", "focus"] }
+
     /// Default `Action.run` maps to a dry-run `plan` when no request is supplied.
     func run(context: EvaluationContext) async throws -> ActionResult {
         let request = LabActionRequest(actionId: Self.id, operation: .plan)

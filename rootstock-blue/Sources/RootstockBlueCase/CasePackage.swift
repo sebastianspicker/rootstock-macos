@@ -7,6 +7,18 @@ public struct CasePackage: Sendable {
     public let rootURL: URL
     public let manifest: CaseManifest
 
+    /// How artifact bytes reach the case. Replaced only to simulate a failing destination.
+    var artifactWrite: @Sendable (Int32, UnsafeRawPointer, Int) -> Int = { Darwin.write($0, $1, $2) }
+
+    /// Called between the steps of a write. Replaced only to look at or stop one there.
+    var writeStep: @Sendable (CaseWriteStep) throws -> Void = { _ in }
+
+    /// Set on the handle for the later steps of one result.
+    var continuesEarlierWrite = false
+
+    /// How the write journal reaches the medium. Replaced only to simulate another volume.
+    var fullSync = CaseWriteLock.fullSyncOfVolume
+
     public var manifestURL: URL { rootURL.appendingPathComponent("manifest.json") }
     public var custodyURL: URL { rootURL.appendingPathComponent("custody.jsonl") }
     public var databaseURL: URL { rootURL.appendingPathComponent("case.sqlite") }
@@ -16,6 +28,14 @@ public struct CasePackage: Sendable {
     public var sha256sumsURL: URL { rootURL.appendingPathComponent("sha256sums.txt") }
     var writeLockURL: URL { rootURL.appendingPathComponent(".rsbcase-write-lock", isDirectory: true) }
     var writeJournalURL: URL { writeLockURL.appendingPathComponent("journal.json") }
+
+    /// For the later steps of a result written in several locked steps: the case already holds
+    /// part of it, so a lock such a step leaves says `mutating` from the start and stays.
+    public func continuingEarlierWrite() -> CasePackage {
+        var package = self
+        package.continuesEarlierWrite = true
+        return package
+    }
 
     public static func create(
         at url: URL,
@@ -56,7 +76,8 @@ public struct CasePackage: Sendable {
 
         let pkg = CasePackage(rootURL: url, manifest: manifest)
         try pkg.writeHashManifest()
-        try pkg.appendCustody(
+        // The files above are the first part of this result.
+        try pkg.continuingEarlierWrite().appendCustody(
             CustodyEvent(actor: actor, action: "create", detail: "Case package created")
         )
         return pkg
@@ -83,24 +104,30 @@ public struct CasePackage: Sendable {
     }
 
     public func appendCustody(_ event: CustodyEvent) throws {
-        try beginWriteJournal(operation: "custody", target: relativePath(for: custodyURL), eventID: nil)
+        let lock = try beginWriteJournal(operation: "custody", target: relativePath(for: custodyURL), eventID: nil)
         var mutationStarted = false
         do {
             try verifyIntegrity(allowWriteJournal: true)
+            try startMutation(lock)
             mutationStarted = true
-            try CustodyLog.append(url: custodyURL, event: event)
-            let db = try CaseDatabase(url: databaseURL)
-            try db.transaction {
-                try db.insertCustody(event)
-            }
-            try writeHashManifest(allowWriteJournal: true)
-            try clearWriteJournal()
+            try writeCustodyRecord(event)
+            try clearWriteJournal(lock)
         } catch {
             if !mutationStarted {
-                try? clearWriteJournal()
+                try? clearWriteJournal(lock)
             }
             throw error
         }
+    }
+
+    /// The custody line, its database row and the new hash manifest; the caller holds the write lock.
+    func writeCustodyRecord(_ event: CustodyEvent) throws {
+        try CustodyLog.append(url: custodyURL, event: event)
+        let db = try CaseDatabase(url: databaseURL)
+        try db.transaction {
+            try db.insertCustody(event)
+        }
+        try writeHashManifest(allowWriteJournal: true)
     }
 
     /// Records an event in its JSONL stream and SQLite projection.
@@ -133,8 +160,11 @@ public struct CasePackage: Sendable {
         guard Set(eventIDs).count == eventIDs.count else {
             throw RootstockBlueError.invalidCasePackage("duplicate event IDs in write batch")
         }
+        // Encoded before the journal opens: an event that cannot be read back would
+        // leave a case that never verifies again.
+        let lines = try events.map(Self.readableLine)
         try beforeWriteLock?()
-        try beginWriteJournal(
+        let lock = try beginWriteJournal(
             operation: "event_batch",
             target: "events/\(stream)",
             eventID: eventIDs.first
@@ -147,13 +177,12 @@ public struct CasePackage: Sendable {
             // this caller formed its batch but before it acquired the journal.
             let readOnlyDatabase = try CaseDatabase(url: databaseURL, readOnly: true)
             try readOnlyDatabase.requireTimelineEventIDsAbsent(eventIDs)
-            let database = try CaseDatabase(url: databaseURL)
+            // Before the writable open, which may already change the database.
+            try startMutation(lock)
             mutationStarted = true
+            let database = try CaseDatabase(url: databaseURL)
             try database.transaction {
-                for (index, event) in events.enumerated() {
-                    try appendEventJSONL(event, to: try eventJSONLURL(for: event, stream: stream))
-                    try afterEventWrite?(index)
-                }
+                try appendEventLines(lines, for: events, stream: stream, afterEventWrite: afterEventWrite)
                 for event in events {
                     try database.insertTimeline(event)
                 }
@@ -164,254 +193,63 @@ public struct CasePackage: Sendable {
             }
             try writeHashManifest(allowWriteJournal: true)
             try afterHashManifestWrite?()
-            try clearWriteJournal()
+            try clearWriteJournal(lock)
         } catch {
             if !mutationStarted {
-                try? clearWriteJournal()
+                try? clearWriteJournal(lock)
             }
             throw error
         }
     }
 
-    private func appendEventJSONL(_ envelope: EventEnvelope, to file: URL) throws {
-        let data = try EventJSONL.encodeLine(envelope)
-        if FileManager.default.fileExists(atPath: file.path) {
-            let handle = try FileHandle(forWritingTo: file)
+    private static func readableLine(_ event: EventEnvelope) throws -> Data {
+        let line = try EventJSONL.encodeLine(event)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let decoded = try? decoder.decode(EventEnvelope.self, from: line)
+        guard decoded.map(verifiedIdentity) == verifiedIdentity(event) else {
+            throw RootstockBlueError.invalidCasePackage(
+                "event \(event.id.uuidString) cannot be read back after encoding (date out of range?); nothing was written"
+            )
+        }
+        return line
+    }
+
+    /// The values verification compares that encoding could change.
+    private static func verifiedIdentity(_ event: EventEnvelope) -> [String] {
+        [event.id.uuidString, CaseTimestamp.string(from: event.eventTime), CaseTimestamp.string(from: event.collectedAt)]
+    }
+
+    /// Appends day by day with one open file at a time: a batch can span more days
+    /// than a process may hold descriptors.
+    private func appendEventLines(
+        _ lines: [Data],
+        for events: [EventEnvelope],
+        stream: String,
+        afterEventWrite: ((Int) throws -> Void)?
+    ) throws {
+        let directory = stream == "net" ? eventsNetURL : eventsESURL
+        let days = Dictionary(grouping: events.indices) {
+            String(CaseTimestamp.string(from: events[$0].eventTime).prefix(10))
+        }
+        for (day, indices) in days.sorted(by: { $0.key < $1.key }) {
+            let handle = try eventHandle(at: directory.appendingPathComponent("\(day).jsonl"))
             defer { try? handle.close() }
-            try handle.seekToEnd()
-            try handle.write(contentsOf: data)
-        } else {
-            try data.write(to: file)
-        }
-    }
-
-    /// One artifact in a batch. `openSource` runs just before that file is copied and must
-    /// return a descriptor opened with non-following traversal (the batch closes it), or nil
-    /// to skip a source that changed or vanished; a skip happens before any case mutation.
-    public struct ArtifactCopy {
-        public let relativeName: String
-        public let sourceDescription: String
-        public let openSource: () throws -> Int32?
-
-        public init(relativeName: String, sourceDescription: String, openSource: @escaping () throws -> Int32?) {
-            self.relativeName = relativeName
-            self.sourceDescription = sourceDescription
-            self.openSource = openSource
-        }
-    }
-
-    public func copyArtifact(from source: URL, relativeName: String) throws -> URL {
-        try copyArtifact(from: source, relativeName: relativeName, afterStagedCopy: nil)
-    }
-
-    func copyArtifact(
-        from source: URL,
-        relativeName: String,
-        afterStagedCopy: (() throws -> Void)?
-    ) throws -> URL {
-        let item = ArtifactCopy(relativeName: relativeName, sourceDescription: source.path) {
-            try CaseFilesystem.openRegularFileNoFollow(at: source, label: "artifact source")
-        }
-        return try copiedSingle(copyArtifacts([item], afterStagedCopy: afterStagedCopy), item)
-    }
-
-    private func copiedSingle(_ results: [URL?], _ item: ArtifactCopy) throws -> URL {
-        guard let url = results.first ?? nil else {
-            throw RootstockBlueError.invalidCasePackage("artifact source is not available: \(item.sourceDescription)")
-        }
-        return url
-    }
-
-    /// Copies many artifacts under one write journal: one integrity check before and one
-    /// hash manifest after, with one custody event per file. A result is nil where the
-    /// source was skipped.
-    public func copyArtifacts(_ items: [ArtifactCopy]) throws -> [URL?] {
-        try copyArtifacts(items, afterStagedCopy: nil)
-    }
-
-    /// Throws the copy's own error when `artifacts/<relativeName>` is invalid or already taken.
-    public func requireFreeArtifactName(_ relativeName: String) throws {
-        _ = try artifactDestinations(for: [ArtifactCopy(relativeName: relativeName, sourceDescription: "") { nil }])
-    }
-
-    /// Resolves and checks every destination before the journal opens: each must stay inside
-    /// `artifacts/` after resolving links, must not exist, and must be unique in the batch.
-    private func artifactDestinations(for items: [ArtifactCopy]) throws -> [URL] {
-        let resolvedRoot = artifactsURL.standardizedFileURL.resolvingSymlinksInPath().path
-        var seen = Set<String>()
-        return try items.map { item in
-            let destination = try artifactDestination(relativeName: item.relativeName)
-                .standardizedFileURL.resolvingSymlinksInPath()
-            guard destination.path.hasPrefix(resolvedRoot + "/") else {
-                throw RootstockBlueError.invalidCasePackage("artifact path escapes case package")
+            for index in indices {
+                try handle.write(contentsOf: lines[index])
+                try afterEventWrite?(index)
             }
-            // Case folding: the case may live on a case-insensitive volume.
-            guard !FileManager.default.fileExists(atPath: destination.path),
-                  seen.insert(destination.path.lowercased()).inserted else {
-                throw RootstockBlueError.invalidCasePackage("artifact already exists: \(item.relativeName)")
-            }
-            return destination
         }
     }
 
-    /// Streams one source into a staging file, then moves it into place. Once a staging copy
-    /// exists the case may be half-written, so `mutationStarted` keeps the journal (fail closed).
-    /// Returns false, before touching the case, when the source is skipped or fails while streaming.
-    private func placeArtifact(
-        _ item: ArtifactCopy,
-        at destination: URL,
-        mutationStarted: inout Bool,
-        afterStagedCopy: (() throws -> Void)?
-    ) throws -> Bool {
+    private func eventHandle(at file: URL) throws -> FileHandle {
         let fm = FileManager.default
-        guard let descriptor = try item.openSource() else { return false }
-        defer { _ = close(descriptor) }
-        try prepareArtifactParent(for: item.relativeName)
-        guard !fm.fileExists(atPath: destination.path) else {
-            throw RootstockBlueError.invalidCasePackage("artifact already exists: \(item.relativeName)")
+        try fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if !fm.fileExists(atPath: file.path) {
+            try Data().write(to: file)
         }
-        try CaseFilesystem.requireRegularFile(descriptor: descriptor, label: "artifact source")
-        let staging = rootURL.appendingPathComponent(".rsbcase-artifact-stage-\(UUID().uuidString)")
-        do {
-            try streamArtifact(fromFileDescriptor: descriptor, to: staging)
-        } catch {
-            // An unreadable source is skipped like a missing one; the case is untouched.
-            try? fm.removeItem(at: staging)
-            return false
-        }
-        do {
-            mutationStarted = true
-            try afterStagedCopy?()
-            try fm.moveItem(at: staging, to: destination)
-        } catch {
-            if !mutationStarted { try? fm.removeItem(at: staging) }
-            throw error
-        }
-        return true
-    }
-
-    func copyArtifacts(
-        _ items: [ArtifactCopy],
-        afterStagedCopy: (() throws -> Void)?,
-        afterIntegrityCheck: (() throws -> Void)? = nil,
-        afterHashManifestWrite: (() throws -> Void)? = nil
-    ) throws -> [URL?] {
-        guard !items.isEmpty else { return [] }
-        let destinations = try artifactDestinations(for: items)
-        let target = items.count == 1 ? "artifacts/\(items[0].relativeName)" : "artifacts (\(items.count) files)"
-        try beginWriteJournal(operation: "artifact", target: target, eventID: nil)
-        var mutationStarted = false
-        do {
-            try verifyIntegrity(allowWriteJournal: true)
-            try afterIntegrityCheck?()
-            let database = try CaseDatabase(url: databaseURL)
-            var copied: [URL?] = []
-            for (item, destination) in zip(items, destinations) {
-                guard try placeArtifact(
-                    item, at: destination, mutationStarted: &mutationStarted, afterStagedCopy: afterStagedCopy
-                ) else {
-                    copied.append(nil)
-                    continue
-                }
-                copied.append(destination)
-                let hash = try Hashing.sha256File(at: destination)
-                let custody = CustodyEvent(
-                    actor: NSUserName(),
-                    action: "artifact.copy",
-                    detail: "source=\(item.sourceDescription) destination=artifacts/\(item.relativeName) sha256=\(hash)"
-                )
-                try CustodyLog.append(url: custodyURL, event: custody)
-                try database.insertCustody(custody)
-            }
-            try writeHashManifest(allowWriteJournal: true)
-            try afterHashManifestWrite?()
-            try clearWriteJournal()
-            return copied
-        } catch {
-            if !mutationStarted {
-                try? clearWriteJournal()
-            }
-            throw error
-        }
-    }
-
-    private func streamArtifact(fromFileDescriptor sourceDescriptor: Int32, to staging: URL) throws {
-        let destinationDescriptor = Darwin.open(
-            staging.path,
-            O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW,
-            S_IRUSR | S_IWUSR
-        )
-        guard destinationDescriptor >= 0 else {
-            throw RootstockBlueError.invalidCasePackage("cannot create artifact staging file")
-        }
-        let source = FileHandle(fileDescriptor: sourceDescriptor, closeOnDealloc: false)
-        let destination = FileHandle(fileDescriptor: destinationDescriptor, closeOnDealloc: true)
-        do {
-            try source.seek(toOffset: 0)
-            while let chunk = try source.read(upToCount: 64 * 1024), !chunk.isEmpty {
-                try destination.write(contentsOf: chunk)
-            }
-            try destination.synchronize()
-            try destination.close()
-        } catch {
-            try? destination.close()
-            try? FileManager.default.removeItem(at: staging)
-            throw error
-        }
-    }
-
-    private func artifactDestination(relativeName: String) throws -> URL {
-        guard isSafeRelativePath(relativeName) else {
-            throw RootstockBlueError.invalidCasePackage("invalid artifact relative path")
-        }
-        let root = artifactsURL.standardizedFileURL
-        let destination = root.appendingPathComponent(relativeName).standardizedFileURL
-        guard destination.path.hasPrefix(root.path + "/") else {
-            throw RootstockBlueError.invalidCasePackage("artifact path escapes case package")
-        }
-        return destination
-    }
-
-    /// Creates only validated real-directory parents, after the sealed package has
-    /// passed verification under the exclusive write lock.
-    private func prepareArtifactParent(for relativeName: String) throws {
-        var parent = artifactsURL.standardizedFileURL
-        let rootValues = try parent.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
-        guard rootValues.isDirectory == true, rootValues.isSymbolicLink != true else {
-            throw RootstockBlueError.invalidCasePackage("artifact root is not a real directory")
-        }
-        for component in relativeName.split(separator: "/").dropLast() {
-            parent.appendPathComponent(String(component), isDirectory: true)
-            if FileManager.default.fileExists(atPath: parent.path) {
-                let values = try parent.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
-                guard values.isDirectory == true, values.isSymbolicLink != true else {
-                    throw RootstockBlueError.invalidCasePackage("artifact parent is not a real directory")
-                }
-            } else {
-                try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: false)
-            }
-        }
-    }
-
-    private func eventJSONLURL(for envelope: EventEnvelope, stream: String) throws -> URL {
-        let dir = stream == "net" ? eventsNetURL : eventsESURL
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let day = CaseTimestamp.string(from: envelope.eventTime).prefix(10)
-        return dir.appendingPathComponent("\(day).jsonl")
-    }
-
-}
-
-struct CaseWriteJournal: Codable {
-    let formatVersion: Int
-    let operation: String
-    let target: String
-    let eventID: String?
-
-    init(operation: String, target: String, eventID: String?) {
-        formatVersion = 1
-        self.operation = operation
-        self.target = target
-        self.eventID = eventID
+        let handle = try FileHandle(forWritingTo: file)
+        try handle.seekToEnd()
+        return handle
     }
 }

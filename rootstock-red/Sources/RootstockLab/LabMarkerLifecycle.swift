@@ -18,12 +18,21 @@ public enum LabMarkerLifecycle: Sendable {
         markerTags.contains { data.range(of: Data($0.utf8)) != nil }
     }
 
-    /// Create parent directories and write `body` atomically to `markerURL`.
-    public static func writeMarker(at markerURL: URL, body: String) throws {
-        guard carriesMarkerTag(Data(body.utf8)) else {
+    /// Removal deletes only small tagged files, so nothing else may be written.
+    private static func assertWritableBody(_ body: String) throws {
+        let data = Data(body.utf8)
+        guard carriesMarkerTag(data) else {
             throw RootstockError.invalidArgument("lab marker body lacks the rootstock-red-lab tag")
         }
-        try assertNoUnsafeSymlinks(to: markerURL)
+        guard data.count <= maxMarkerBytes else {
+            throw RootstockError.invalidArgument("lab marker body is over \(maxMarkerBytes) bytes; shorten the parameters")
+        }
+    }
+
+    /// Create parent directories and write `body` atomically to `markerURL`.
+    public static func writeMarker(at markerURL: URL, body: String) throws {
+        try assertWritableBody(body)
+        _ = try ownedMarkerExists(at: markerURL)
         try FileManager.default.createDirectory(
             at: markerURL.deletingLastPathComponent(),
             withIntermediateDirectories: true
@@ -31,22 +40,15 @@ public enum LabMarkerLifecycle: Sendable {
         try Data(body.utf8).write(to: markerURL, options: .atomic)
     }
 
-    /// Whether a marker file currently exists.
-    public static func markerExists(at markerURL: URL) -> Bool {
-        guard (try? assertNoUnsafeSymlinks(to: markerURL)) != nil else { return false }
-        return FileManager.default.fileExists(atPath: markerURL.path)
-    }
-
-    /// Throwing existence check for remove/install decisions: unsafe paths throw instead of reading as absent.
+    /// Throwing existence check: unsafe paths throw instead of reading as absent.
     public static func markerExistsChecked(at markerURL: URL) throws -> Bool {
         try assertNoUnsafeSymlinks(to: markerURL)
         return FileManager.default.fileExists(atPath: markerURL.path)
     }
 
-    /// Delete the marker if present. Returns whether it was present before removal.
-    /// Only a small regular file carrying a marker tag is ever deleted; anything else throws.
-    @discardableResult
-    public static func removeMarker(at markerURL: URL) throws -> Bool {
+    /// Whether our own marker is at `markerURL`. Anything else there (not a small regular
+    /// file carrying a marker tag) throws, so it is never overwritten or deleted.
+    static func ownedMarkerExists(at markerURL: URL) throws -> Bool {
         try assertNoUnsafeSymlinks(to: markerURL)
         var info = stat()
         if lstat(markerURL.path, &info) != 0 {
@@ -61,9 +63,17 @@ public enum LabMarkerLifecycle: Sendable {
               carriesMarkerTag(data)
         else {
             throw RootstockError.invalidArgument(
-                "refusing to delete \(markerURL.path): not a rootstock-red-lab marker; remove it by hand if intended"
+                "refusing to touch \(markerURL.path): not a rootstock-red-lab marker; remove it by hand if intended"
             )
         }
+        return true
+    }
+
+    /// Delete the marker if present. Returns whether it was present before removal.
+    /// Only a small regular file carrying a marker tag is ever deleted; anything else throws.
+    @discardableResult
+    public static func removeMarker(at markerURL: URL) throws -> Bool {
+        guard try ownedMarkerExists(at: markerURL) else { return false }
         guard unlink(markerURL.path) == 0 else {
             throw RootstockError.invalidArgument("cannot remove lab marker: \(markerURL.path)")
         }
@@ -122,6 +132,8 @@ public enum LabMarkerLifecycle: Sendable {
         input: FileMarkerApplyInput,
         copy: FileMarkerApplyCopy
     ) throws -> ActionResult {
+        try assertWritableBody(input.body)
+        _ = try ownedMarkerExists(at: input.markerURL)
         if input.dryRun {
             return ActionResult(
                 actionId: input.actionId,
@@ -147,8 +159,8 @@ public enum LabMarkerLifecycle: Sendable {
     public static func status(
         actionId: String, markerURL: URL, presentMessage: String, absentMessage: String,
         plannedSteps: [String]? = nil, presentCleanup: [String]? = nil, absentCleanup: [String]? = nil
-    ) -> ActionResult {
-        let exists = markerExists(at: markerURL)
+    ) throws -> ActionResult {
+        let exists = try ownedMarkerExists(at: markerURL)
         let steps = plannedSteps ?? ["exists=\(exists)"]
         let cleanup = exists
             ? (presentCleanup ?? ["Delete \(markerURL.path)"]) : (absentCleanup ?? ["No artifact"])
@@ -168,7 +180,7 @@ public enum LabMarkerLifecycle: Sendable {
         input: FileMarkerRemoveInput,
         copy: FileMarkerRemoveCopy
     ) throws -> ActionResult {
-        let exists = try markerExistsChecked(at: input.markerURL)
+        let exists = try ownedMarkerExists(at: input.markerURL)
         let steps = copy.steps ?? ["Delete \(input.markerURL.path)"]
         if input.dryRun {
             return ActionResult(
@@ -205,7 +217,7 @@ public enum LabMarkerLifecycle: Sendable {
         case .install:
             return try runFileMarkerApply(actionId: request.actionId, markerURL: request.markerURL, body: request.body, contextDryRun: request.contextDryRun, copy: request.copy.apply)
         case .status:
-            return runFileMarkerStatus(actionId: request.actionId, markerURL: request.markerURL, copy: request.copy.status)
+            return try runFileMarkerStatus(actionId: request.actionId, markerURL: request.markerURL, copy: request.copy.status)
         case .remove:
             return try runFileMarkerRemove(actionId: request.actionId, markerURL: request.markerURL, contextDryRun: request.contextDryRun, copy: request.copy.remove)
         }
@@ -219,8 +231,8 @@ public enum LabMarkerLifecycle: Sendable {
         try apply(input: FileMarkerApplyInput(actionId: actionId, markerURL: markerURL, body: body, dryRun: contextDryRun), copy: copy)
     }
 
-    private static func runFileMarkerStatus(actionId: String, markerURL: URL, copy: FileMarkerStatusCopy) -> ActionResult {
-        status(actionId: actionId, markerURL: markerURL, presentMessage: copy.presentMessage, absentMessage: copy.absentMessage, plannedSteps: copy.steps, presentCleanup: copy.presentCleanup, absentCleanup: copy.absentCleanup)
+    private static func runFileMarkerStatus(actionId: String, markerURL: URL, copy: FileMarkerStatusCopy) throws -> ActionResult {
+        try status(actionId: actionId, markerURL: markerURL, presentMessage: copy.presentMessage, absentMessage: copy.absentMessage, plannedSteps: copy.steps, presentCleanup: copy.presentCleanup, absentCleanup: copy.absentCleanup)
     }
 
     private static func runFileMarkerRemove(actionId: String, markerURL: URL, contextDryRun: Bool, copy: FileMarkerRemoveCopy) throws -> ActionResult {

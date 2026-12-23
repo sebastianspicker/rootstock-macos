@@ -12,8 +12,7 @@ public struct DevicemanagementProfileVector: Check {
         let b = s?.managedPrefPaths.count ?? 0
         let c = s?.mdmClientPaths.count ?? 0
         let surface = s?.deviceMgmtSurfacePresent == true || a + b + c >= 2
-        let note = state.collectorNotes["collect.devicemanagement_profile"] != nil
-        guard surface || note else { return [] }
+        guard surface else { return [] }
         guard a >= 1 || b >= 1 else { return [] }
         let compound = RemoteCompoundSignals(state: state)
         var evidence: [Evidence] = [
@@ -24,12 +23,11 @@ public struct DevicemanagementProfileVector: Check {
             evidence += VectorEvidence.notes(s.notes, type: "devicemanagement_profile_note", limit: 4)
         }
         evidence.append(Evidence(type: "honesty", detail: "Assess never installs configuration profiles or enrolls hosts in MDM."))
-        let severity = compound.surfaceSeverity(pathPairCount: a + b)
-        return [Finding(id: Self.id, title: compound.remote ? "Device management profile with remote amplifier" : "Device management profile residual depth", severity: severity, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1484", "T1072", "T1562"], remediation: [
+        return [Finding(id: Self.id, title: compound.remote ? "Device management profile with remote amplifier" : "Device management profile residual depth", severity: .info, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1484", "T1072", "T1562"], remediation: [
                 "Inventory and baseline Device management profile paths via MDM/EDR",
                 "Correlate unexpected co-presence with delivery timelines",
-                "Prioritize hosts with remote/FDA amplifiers",
+                "Prioritize hosts with remote access enabled",
                 "OPSEC: Rootstock Red never installs configuration profiles or enrolls hosts in MDM",
-            ], falsePositiveNotes: "Stock paths often exist. Elevate multi-path co-presence with remote/FDA."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 25, esfExpected: ["OPEN", "READ", "EXEC"]))]
+            ], falsePositiveNotes: "Stock paths often exist. Only remote access raises them."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 25, esfExpected: ["OPEN", "READ", "EXEC"]))]
     }
 }

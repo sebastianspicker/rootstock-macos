@@ -10,75 +10,85 @@ extension HardeningAssessment {
             firewallProtectionFinding(protections),
             gatekeeperProtectionFinding(protections),
             fileVaultProtectionFinding(protections),
-        ].compactMap { $0 }
+        ]
     }
 
-    private static func protectionStatus(_ name: String, in events: [EventEnvelope]) -> (enabled: String, evidence: String)? {
-        events.first { event in
-            let candidate = (event.fields["protection.name"] ?? "").lowercased()
-            return candidate == name.lowercased() || candidate.contains(name.lowercased())
-        }.map {
-            ($0.fields["protection.enabled"] ?? "unknown", $0.fields["protection.raw"] ?? $0.fields["protection.note"] ?? "")
-        }
+    static func assessPreparedInputConflicts(_ events: [EventEnvelope]) -> [Finding] {
+        let conflicts = Set(events.compactMap { $0.fields[FieldTaxonomy.protectionConflict] }).sorted()
+        guard !conflicts.isEmpty else { return [] }
+        return [Finding(
+            control: "posture_input_conflict", status: "warn", severity: "medium",
+            title: "Prepared posture input contradicts macOS files",
+            detail: "security_posture.json is a prepared input, not a macOS file. The values of the macOS files are reported.",
+            remediation: "Find out who wrote security_posture.json into the evidence before relying on any of its values.",
+            evidence: conflicts.joined(separator: " | ")
+        )]
     }
 
-    private static func sipProtectionFinding(_ events: [EventEnvelope]) -> Finding? {
-        guard let status = protectionStatus("SIP", in: events) else { return nil }
+    /// The first event that states the control, else the first that names it.
+    private static func protectionStatus(_ name: String, in events: [EventEnvelope]) -> (enabled: String, evidence: String) {
+        let named = events.filter { ($0.fields["protection.name"] ?? "").lowercased().contains(name.lowercased()) }
+        let chosen = named.first { ["true", "false"].contains($0.fields["protection.enabled"]) } ?? named.first
+        let stated = chosen.flatMap { $0.fields["protection.raw"] ?? $0.fields["protection.note"] }
+        let evidence = [stated, chosen.flatMap(source(of:))].compactMap { $0 }.joined(separator: " - ")
+        return (chosen?.fields["protection.enabled"] ?? "unknown", evidence)
+    }
+
+    private static func sipProtectionFinding(_ events: [EventEnvelope]) -> Finding {
+        let status = protectionStatus("SIP", in: events)
         switch status.enabled {
         case "false":
             return Finding(control: "sip", status: "fail", severity: "critical", title: "System Integrity Protection disabled", detail: "SIP is reported disabled. Kernel and critical paths are less protected.", remediation: "Re-enable SIP from Recovery: csrutil enable; reboot. Investigate who disabled it.", evidence: status.evidence)
         case "true":
             return Finding(control: "sip", status: "pass", severity: "info", title: "SIP enabled", detail: "System Integrity Protection appears enabled.", remediation: "No action. Keep SIP enabled except during short, controlled maintenance.", evidence: status.evidence)
         default:
-            return Finding(control: "sip", status: "unknown", severity: "low", title: "SIP status unknown", detail: "Could not determine SIP state from available posture signals.", remediation: "Run live: csrutil status. Prefer offline security_posture.json in images.", evidence: status.evidence)
+            return Finding(control: "sip", status: "unknown", severity: "low", title: "SIP status unknown", detail: "Could not determine SIP state from available posture signals.", remediation: "Run live: csrutil status. An offline image holds no macOS file that states it.", evidence: status.evidence)
         }
     }
 
-    private static func firewallProtectionFinding(_ events: [EventEnvelope]) -> Finding? {
-        guard let status = protectionStatus("Firewall", in: events) else { return nil }
+    private static func firewallProtectionFinding(_ events: [EventEnvelope]) -> Finding {
+        let status = protectionStatus("Firewall", in: events)
         switch status.enabled {
         case "false":
             return Finding(control: "firewall", status: "fail", severity: "high", title: "Application firewall disabled", detail: "ALF / application firewall is reported off.", remediation: "Enable Application Firewall (Security settings or /usr/libexec/ApplicationFirewall/socketfilterfw --setglobalstate on). Enforce via MDM where possible.", evidence: status.evidence)
         case "true":
             return Finding(control: "firewall", status: "pass", severity: "info", title: "Firewall enabled", detail: "Application firewall appears enabled.", remediation: "Confirm stealth mode and block-all-incoming policy match org baseline.", evidence: status.evidence)
         default:
-            return nil
+            return unknownFinding("firewall", "Firewall status unknown", evidence: status.evidence)
         }
     }
 
-    private static func gatekeeperProtectionFinding(_ events: [EventEnvelope]) -> Finding? {
-        guard let status = protectionStatus("Gatekeeper", in: events) else { return nil }
+    private static func gatekeeperProtectionFinding(_ events: [EventEnvelope]) -> Finding {
+        let status = protectionStatus("Gatekeeper", in: events)
         switch status.enabled {
         case "false":
             return Finding(control: "gatekeeper", status: "fail", severity: "high", title: "Gatekeeper disabled", detail: "Gatekeeper assessments appear disabled - unsigned/unknown code easier to run.", remediation: "Re-enable: spctl --master-enable. Investigate recent Gatekeeper overrides and quarantine events.", evidence: status.evidence)
         case "true":
             return Finding(control: "gatekeeper", status: "pass", severity: "info", title: "Gatekeeper enabled", detail: "Gatekeeper appears enabled.", remediation: "Monitor GATEKEEPER_USER_OVERRIDE and assessment history.", evidence: status.evidence)
         default:
-            return nil
+            return unknownFinding("gatekeeper", "Gatekeeper status unknown", evidence: status.evidence)
         }
     }
 
-    private static func fileVaultProtectionFinding(_ events: [EventEnvelope]) -> Finding? {
-        guard let status = protectionStatus("FileVault", in: events) else { return nil }
+    private static func fileVaultProtectionFinding(_ events: [EventEnvelope]) -> Finding {
+        let status = protectionStatus("FileVault", in: events)
         switch status.enabled {
         case "false":
             return Finding(control: "filevault", status: "fail", severity: "high", title: "FileVault disk encryption disabled", detail: "Volume encryption is reported off - data-at-rest risk if device is stolen.", remediation: "Enable FileVault via System Settings or MDM escrow. Never attempt offline cryptanalysis (non-goal).", evidence: status.evidence)
         case "true":
             return Finding(control: "filevault", status: "pass", severity: "info", title: "FileVault enabled", detail: "Disk encryption appears enabled.", remediation: "Verify institutional recovery key escrow with MDM.", evidence: status.evidence)
         default:
-            return nil
+            return unknownFinding("filevault", "FileVault status unknown", evidence: status.evidence)
         }
     }
 
     static func assessRemoteAccess(_ events: [EventEnvelope]) -> [Finding] {
-        var seenControls = Set<String>()
-        let liveFindings = events.flatMap { remoteServiceFindings(for: $0, seenControls: &seenControls) }
-        let postureFindings = events.compactMap { legacyRemoteAccessFinding(for: $0, seenControls: &seenControls) }
-        return liveFindings + postureFindings
+        remoteServiceRules.map { remoteServiceFinding($0, events) }
     }
 
     private struct RemoteServiceRule: @unchecked Sendable {
         let control: String
+        let service: String
         let status: String
         let severity: String
         let title: String
@@ -89,30 +99,40 @@ extension HardeningAssessment {
     }
 
     private static let remoteServiceRules: [RemoteServiceRule] = [
-        RemoteServiceRule(control: "screen_sharing", status: "fail", severity: "high", title: "Screen Sharing enabled", detail: "Remote screen sharing appears enabled - increase remote-access attack surface.", remediation: "Disable Screen Sharing unless required. Prefer MDM-managed ARD with MFA/VPN. Review /Library/Preferences/com.apple.RemoteManagement.plist and sharing prefs.", matches: { name, service in containsAny(name, terms: ["screen"]) || containsAny(service, terms: ["screen"]) }, evidence: { event, name, _ in event.rawRef ?? event.fields["remote.name"] ?? name }),
-        RemoteServiceRule(control: "remote_management", status: "warn", severity: "medium", title: "Remote Management (ARD) enabled", detail: "Apple Remote Desktop / remote management appears enabled.", remediation: "Restrict to admin group; require VPN; audit who has ARD rights.", matches: { name, service in containsAny(name, terms: ["remote management", "remotemanagement", "ard"]) || containsAny(service, terms: ["ard"]) }, evidence: { event, _, _ in event.rawRef ?? "" }),
-        RemoteServiceRule(control: "remote_login", status: "fail", severity: "high", title: "Remote Login (sshd) enabled", detail: "Remote Login / SSH service appears enabled on this host/image.", remediation: "Disable Remote Login in System Settings → General → Sharing unless required. Prefer VPN + key-only SSH; enforce via MDM. Audit authorized_keys (SSH parser).", matches: { name, service in containsAny(name, terms: ["remotelogin", "remote login", "sshd"]) || service == "ssh" || containsAny(service, terms: ["sshd"]) }, evidence: { event, _, service in event.rawRef ?? service }),
-        RemoteServiceRule(control: "file_sharing", status: "fail", severity: "medium", title: "File Sharing enabled", detail: "SMB/AFP File Sharing appears enabled - lateral movement surface on laptops.", remediation: "Disable File Sharing unless business-required; restrict users/shares; prefer managed file services over ad-hoc SMB.", matches: { name, service in containsAny(name, terms: ["filesharing", "file sharing"]) || containsAny(service, terms: ["file_sharing", "smb"]) }, evidence: { event, _, service in event.rawRef ?? service }),
+        RemoteServiceRule(control: "screen_sharing", service: "Screen Sharing", status: "fail", severity: "high", title: "Screen Sharing enabled", detail: "Remote screen sharing appears enabled - increase remote-access attack surface.", remediation: "Disable Screen Sharing unless required. Prefer MDM-managed ARD with MFA/VPN. Review /Library/Preferences/com.apple.RemoteManagement.plist and sharing prefs.", matches: { name, service in containsAny(name, terms: ["screen"]) || containsAny(service, terms: ["screen"]) }, evidence: { event, name, _ in event.rawRef ?? event.fields["remote.name"] ?? name }),
+        RemoteServiceRule(control: "remote_management", service: "Remote Management", status: "warn", severity: "medium", title: "Remote Management (ARD) enabled", detail: "Apple Remote Desktop / remote management appears enabled.", remediation: "Restrict to admin group; require VPN; audit who has ARD rights.", matches: { name, service in containsAny(name, terms: ["remote management", "remotemanagement", "ard"]) || containsAny(service, terms: ["ard"]) }, evidence: { event, _, _ in event.rawRef ?? "" }),
+        RemoteServiceRule(control: "remote_login", service: "Remote Login", status: "fail", severity: "high", title: "Remote Login (sshd) enabled", detail: "Remote Login / SSH service appears enabled on this host/image.", remediation: "Disable Remote Login in System Settings → General → Sharing unless required. Prefer VPN + key-only SSH; enforce via MDM. Audit authorized_keys (SSH parser).", matches: { name, service in containsAny(name, terms: ["remotelogin", "remote login", "sshd"]) || service == "ssh" || containsAny(service, terms: ["sshd"]) }, evidence: { event, _, service in event.rawRef ?? service }),
+        RemoteServiceRule(control: "file_sharing", service: "File Sharing", status: "fail", severity: "medium", title: "File Sharing enabled", detail: "SMB/AFP File Sharing appears enabled - lateral movement surface on laptops.", remediation: "Disable File Sharing unless business-required; restrict users/shares; prefer managed file services over ad-hoc SMB.", matches: { name, service in containsAny(name, terms: ["filesharing", "file sharing"]) || containsAny(service, terms: ["file_sharing", "smb"]) }, evidence: { event, _, service in event.rawRef ?? service }),
     ]
 
-    private static func remoteServiceFindings(for event: EventEnvelope, seenControls: inout Set<String>) -> [Finding] {
+    private struct RemoteState {
+        let event: EventEnvelope
+        let name: String
+        let service: String
+        let enabled: String
+    }
+
+    private static func remoteState(_ event: EventEnvelope) -> RemoteState {
         let fields = event.fields
         let name = (fields["remote.name"] ?? fields["protection.name"] ?? "").lowercased()
         let service = (fields["remote.service"] ?? fields[FieldTaxonomy.remoteService] ?? name).lowercased()
-        let enabled = fields["remote.enabled"] ?? fields[FieldTaxonomy.remoteEnabled] ?? fields["protection.enabled"] ?? ""
-        guard ["true", "present"].contains(enabled) else { return [] }
-        return remoteServiceRules.compactMap { rule in
-            guard rule.matches(name, service), seenControls.insert(rule.control).inserted else { return nil }
-            return Finding(control: rule.control, status: rule.status, severity: rule.severity, title: rule.title, detail: rule.detail, remediation: rule.remediation, evidence: rule.evidence(event, name, service))
-        }
+        var enabled = fields["remote.enabled"] ?? fields[FieldTaxonomy.remoteEnabled] ?? fields["protection.enabled"] ?? ""
+        if fields["screen_sharing_enabled"] == "true" { enabled = "true" }
+        return RemoteState(event: event, name: name, service: service, enabled: enabled)
     }
 
-    private static func legacyRemoteAccessFinding(for event: EventEnvelope, seenControls: inout Set<String>) -> Finding? {
-        let fields = event.fields
-        guard event.sourcePlugin == "IRPOSTURE", [fields["remote.enabled"] == "true", fields["screen_sharing_enabled"] == "true"].contains(true), seenControls.insert("screen_sharing").inserted else { return nil }
-        let service = fields["remote.name"] ?? fields["remote.service"] ?? fields["protection.name"] ?? "remote"
-        guard containsAny(service.lowercased(), terms: ["screen"]) || event.eventType.contains("remote") else { return nil }
-        return Finding(control: "screen_sharing", status: "fail", severity: "high", title: "Screen Sharing / remote access enabled", detail: "IR posture reports remote access service enabled (\(service)).", remediation: "Disable unneeded remote services; enforce via configuration profile.", evidence: event.rawRef ?? service)
+    /// Enabled only where it is stated; disabled only where every statement says so.
+    private static func remoteServiceFinding(_ rule: RemoteServiceRule, _ events: [EventEnvelope]) -> Finding {
+        let states = events.map(remoteState).filter { !$0.enabled.isEmpty && rule.matches($0.name, $0.service) }
+        if let on = states.first(where: { $0.enabled == "true" }) {
+            return Finding(control: rule.control, status: rule.status, severity: rule.severity, title: rule.title, detail: rule.detail, remediation: rule.remediation, evidence: rule.evidence(on.event, on.name, on.service))
+        }
+        if let open = states.first(where: { $0.enabled != "false" }) {
+            return unknownFinding(rule.control, "\(rule.service) state unknown", evidence: rule.evidence(open.event, open.name, open.service))
+        }
+        return states.isEmpty
+            ? unknownFinding(rule.control, "\(rule.service) state unknown")
+            : passFinding(rule.control, "\(rule.service) disabled", from: states.map(\.event))
     }
 
     static func assessLaunchdOverrides(_ events: [EventEnvelope]) -> [Finding] {
@@ -187,8 +207,7 @@ extension HardeningAssessment {
         // Non-Apple / tmp commands are higher risk
         let suspicious = emond.filter {
             let cmd = ($0.fields["persistence.command"] ?? "").lowercased()
-            return cmd.contains("/tmp/") || cmd.contains("curl") || cmd.contains("evil")
-                || !cmd.contains("com.apple")
+            return cmd.contains("/tmp/") || cmd.contains("curl") || !cmd.contains("com.apple")
         }
         if !suspicious.isEmpty {
             return [
@@ -222,24 +241,44 @@ extension HardeningAssessment {
                 || $0.fields["extension.bundle_id"] != nil
                 || $0.sourcePlugin == "SYSTEMEXTENSIONS"
         }
-        let unknown = sysext.filter {
-            let team = ($0.fields["extension.team_id"] ?? $0.fields[FieldTaxonomy.extensionTeamID] ?? "").lowercased()
-            let bundle = ($0.fields["extension.bundle_id"] ?? $0.fields[FieldTaxonomy.extensionBundleID] ?? "").lowercased()
-            return bundle.contains("evil") || bundle.contains("unknown")
-                || team == "unknown" || team.isEmpty && !bundle.hasPrefix("com.apple")
-        }
-        guard !unknown.isEmpty else { return [] }
+        let suspects = sysext.filter { extensionTrust($0) == .untrusted }
+        guard !suspects.isEmpty else { return [systemExtensionVerdict(events, assessed: sysext)] }
         return [
             Finding(
                 control: "system_extensions",
                 status: "warn",
                 severity: "medium",
                 title: "Unknown or suspicious system extensions",
-                detail: "\(unknown.count) system extension(s) lack trusted team/bundle signals.",
+                detail: "\(suspects.count) system extension(s) lack trusted team/bundle signals.",
                 remediation: "systemextensionsctl list; remove unauthorized sysexts; require notarization + MDM allowlist for ES/NE peers.",
-                evidence: unknown.prefix(3).compactMap { $0.fields["extension.bundle_id"] ?? $0.fields[FieldTaxonomy.extensionBundleID] }.joined(separator: ", ")
+                evidence: suspects.prefix(3).compactMap { $0.fields["extension.bundle_id"] ?? $0.fields[FieldTaxonomy.extensionBundleID] }.joined(separator: ", ")
             ),
         ]
+    }
+
+    private enum ExtensionTrust {
+        case trusted, untrusted, unjudged
+    }
+
+    /// An Apple name alone proves nothing: without a team ID only the live listing's platform mark does.
+    private static func extensionTrust(_ event: EventEnvelope) -> ExtensionTrust {
+        if event.fields[FieldTaxonomy.extensionPlatformBinary] == "true" { return .trusted }
+        let team = (event.fields[FieldTaxonomy.extensionTeamID] ?? "").lowercased()
+        if team == "unknown" { return .untrusted }
+        guard ["", "-", "plat"].contains(team) else { return .trusted }
+        let bundle = (event.fields[FieldTaxonomy.extensionBundleID] ?? "").lowercased()
+        return bundle.hasPrefix("com.apple.") ? .unjudged : .untrusted
+    }
+
+    /// Nothing questionable among what was read: a pass only if every known extension was judged.
+    private static func systemExtensionVerdict(_ events: [EventEnvelope], assessed: [EventEnvelope]) -> Finding {
+        let listed = events.filter { $0.fields["protection.name"] == "SystemExtension" }
+        let unread = listed.contains { $0.fields["sysext.state"] == "unknown" || $0.fields[FieldTaxonomy.protectionSourceNote] != nil }
+        let none = listed.filter { $0.fields["sysext.state"] == "none" }
+        guard !unread, !(assessed + none).isEmpty, !assessed.contains(where: { extensionTrust($0) == .unjudged }) else {
+            return unknownFinding("system_extensions", "System extensions not assessed")
+        }
+        return passFinding("system_extensions", "No questionable system extension", from: assessed + none)
     }
 
     static func assessSecurityCoverage(_ events: [EventEnvelope]) -> [Finding] {

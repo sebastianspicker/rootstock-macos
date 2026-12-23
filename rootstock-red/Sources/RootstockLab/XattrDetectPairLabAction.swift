@@ -8,6 +8,7 @@ import RootstockCore
 public struct XattrDetectPairLabAction: LabAction {
     public static let id = "lab.purple.xattr_detect_pair"
     public static let consent = ConsentPolicy.labDefault
+    public static let parameterNames: Set<String> = ["labRoot", "esfEvents", "technique"]
 
     public static let markerName = "xattr-detect-pair.json"
     public static let defaultTechnique = "T1553.001"

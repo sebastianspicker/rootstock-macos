@@ -10,7 +10,8 @@
 //   fda_bonus     = +10 if app has Full Disk Access
 //   inject_bonus  = +5 per injection method available
 //   private_bonus = +3 per private Apple entitlement
-//   electron_mult = ×1.5 if Electron app (ELECTRON_RUN_AS_NODE amplifier)
+//   electron_mult = ×1.5 if Electron app (ELECTRON_RUN_AS_NODE amplifier),
+//                   unless the RunAsNode fuse is known to be off
 //
 // A high attack value score means: if this app is compromised, the attacker gains
 // the most capability. Prioritize hardening the top-ranked apps.
@@ -38,7 +39,8 @@ WITH app, tcc_count, private_ent_count, tcc_services, tcc_names, injection_metho
      app.is_electron AS is_electron
 
 WITH app, tcc_count, private_ent_count, tcc_names, injection_methods, is_electron,
-     CASE WHEN is_electron = true THEN raw_score * 1.5 ELSE raw_score END AS attack_value
+     CASE WHEN is_electron = true AND coalesce(app.electron_run_as_node, true)
+          THEN raw_score * 1.5 ELSE raw_score END AS attack_value
 
 WHERE attack_value > 0
 

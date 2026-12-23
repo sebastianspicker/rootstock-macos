@@ -17,30 +17,14 @@ public struct XPCHelpersCollector: Collector {
     }
 
     public func collect(context: EvaluationContext) async throws -> CollectedState {
-        let fm = FileManager.default
-        var paths: [String] = []
-        var note: String
-
-        var isDir: ObjCBool = false
-        if !fm.fileExists(atPath: root.path, isDirectory: &isDir) {
-            note = "path absent"
-        } else if let contents = try? fm.contentsOfDirectory(
-            at: root,
-            includingPropertiesForKeys: nil,
-            options: [.skipsHiddenFiles]
-        ) {
-            paths = contents
-                .filter { !$0.lastPathComponent.hasPrefix(".") }
-                .map(\.path)
-                .sorted()
-            note = "paths only (\(paths.count))"
-        } else {
-            note = "directory present but listing denied"
-        }
+        var denied: [String] = []
+        let listing = DirectoryListing.entries(of: root.path, denied: &denied)
+        let paths = listing.names.map { root.appendingPathComponent($0).path }.sorted()
 
         var state = CollectedState()
         state.privilegedHelperTools = paths
-        state.collectorNotes[Self.id] = note
+        state.collectorNotes[Self.id] = listing.problem ?? "paths only (\(paths.count))"
+        state.recordDenied(denied, collector: Self.id)
         return state
     }
 }

@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict
 from ..reporting.query_runner import discover_queries
 from ..reporting.report import DEFAULT_PARAMS, get_scan_metadata_from_session
 from ..reporting.report_assembly import assemble_report
+from ..reporting.report_coverage import coverage_note
 from ..reporting.report_html import markdown_to_html
 from ..server_validation import validate_api_cypher
 from ..cypher import first_cypher_statement, run_query
@@ -21,6 +22,9 @@ MAX_QUERY_ROWS = 1_000
 MAX_TOTAL_ROWS = 20_000
 MAX_REPORT_BYTES = 8 * 1024 * 1024
 REPORT_TIMEOUT_SECONDS = 12.0
+_REPORT_SCOPE = (
+    "This assessment covers the current loaded graph, not only the selected application."
+)
 
 
 class ReportRequest(BaseModel):
@@ -65,36 +69,6 @@ def _query_results(session: _TimedSession) -> dict[str, list[dict]]:
     return results
 
 
-def _coverage_note(session: _TimedSession, metadata: dict) -> str:
-    row = (
-        session.run("""
-        MATCH (c:Computer)
-        RETURN count(c) AS scans,
-               count(c.collection_error_count) AS known,
-               sum(c.collection_error_count) AS errors,
-               sum(c.tcc_grants_skipped) AS skipped
-    """).single()
-        or {}
-    )
-    scans = row.get("scans", 0)
-    if not scans or row.get("known", 0) != scans:
-        coverage = "Collection coverage is unavailable for some or all loaded scans."
-    else:
-        coverage = (
-            f"Loaded scans: {scans}. Recorded collection errors: {row.get('errors', 0)}. "
-            f"Skipped TCC grants: {row.get('skipped', 0)}. "
-            "These counts do not establish complete collection coverage."
-        )
-    status = metadata.get("import_status")
-    status = status if status in {"complete", "partial"} else "unknown"
-    return (
-        "> This assessment covers the current loaded graph, not only the selected application. "
-        "Scan metadata below describes the most recent imported host scan. "
-        f"Latest scan import status: {status}. {coverage} "
-        "Modeled relationships are not confirmation of compromise.\n\n"
-    )
-
-
 def generate_report(session, request: ReportRequest) -> dict[str, str]:
     """Reuse report assembly; fail closed on query failure, truncation or timeout."""
     timed = _TimedSession(session)
@@ -105,7 +79,7 @@ def generate_report(session, request: ReportRequest) -> dict[str, str]:
         for field in ("hostname", "timestamp"):
             if not metadata.get(field):
                 metadata[field] = "Unknown"
-        note = _coverage_note(timed, metadata)
+        note = coverage_note(timed, metadata, _REPORT_SCOPE)
         rows = _query_results(timed)
         timed.check_budget()
         markdown = note + assemble_report(rows, metadata)

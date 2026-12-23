@@ -27,8 +27,10 @@ public struct BTMParser: ArtifactParser {
         let name: String
         let url: String
         let executablePath: String
-        let type: Int
-        let disposition: Int
+        let type: Int?
+        let disposition: Int?
+        let bundleID: String
+        let identifier: String
         let developer: String
         let container: String
         let user: String
@@ -40,22 +42,28 @@ public struct BTMParser: ArtifactParser {
     public func parse(source: ImageSource) throws -> [EventEnvelope] {
         let root = ArtifactRoot(source: source)
         let urls = discoveredBTMURLs(root) + standardBTMURLs(root)
-        return parseBTMURLs(urls)
+        return root.inEvidence(parseBTMURLs(urls))
     }
 
     private func discoveredBTMURLs(_ root: ArtifactRoot) -> [URL] {
         var urls: [URL] = []
-        for found in root.enumerate(matching: isBTMFile) {
+        for found in root.enumerate(matching: { isBTMFile($0, root: root) }) where !isEmptyGuess(found) {
             ArtifactRoot.appendUnique(&urls, found)
         }
         return urls
     }
 
-    private func isBTMFile(_ url: URL) -> Bool {
+    private func isBTMFile(_ url: URL, root: ArtifactRoot) -> Bool {
         let name = url.lastPathComponent
         if name == "BackgroundItems.json" || name.hasSuffix(".btm.json") { return true }
         if name.hasPrefix("BackgroundItems-v") { return btmExtension(name) }
-        return url.path.contains("backgroundtaskmanagement") && btmExtension(name)
+        return root.relativePath(url).contains("backgroundtaskmanagement") && btmExtension(name)
+    }
+
+    private func isEmptyGuess(_ url: URL) -> Bool {
+        ArtifactIO.isEmptyGuess(url) { name in
+            name == "BackgroundItems.json" || name.hasPrefix("BackgroundItems-v") && name.hasSuffix(".btm")
+        }
     }
 
     private func btmExtension(_ name: String) -> Bool {
@@ -69,7 +77,7 @@ public struct BTMParser: ArtifactParser {
             "var/db/com.apple.backgroundtaskmanagement",
         ] {
             let items = root.contentsOfDirectory(dirRel, options: [.skipsHiddenFiles])
-            for item in items where isBTMFile(item) {
+            for item in items where isBTMFile(item, root: root) && !isEmptyGuess(item) {
                 ArtifactRoot.appendUnique(&urls, item)
             }
         }
@@ -87,65 +95,18 @@ public struct BTMParser: ArtifactParser {
     }
 
     private func parseBTMFile(at url: URL) -> [EventEnvelope] {
-        guard let data = ArtifactIO.data(contentsOf: url) else { return [] }
-
-        // Forensic intermediate JSON.
-        if url.pathExtension == "json" || url.lastPathComponent.hasSuffix(".btm.json") {
-            if let items = parseJSONItems(data) {
-                return items.enumerated().compactMap { idx, item in
-                    makeEvent(item: item, sourceURL: url, index: idx)
-                }
-            }
+        guard let object = ArtifactIO.structuredObject(contentsOf: url) else { return [] }
+        let items = KeyedArchive.items(in: object, of: url)
+            ?? ArtifactIO.requiredRecordList(in: object, keys: ["items", "Items"], of: url)
+        return items.enumerated().compactMap { idx, item in
+            makeEvent(item: item, sourceURL: url, index: idx)
         }
-
-        // Simplified plist with an `items` array (fixture-friendly).
-        if let dict = ArtifactIO.plistDict(from: data),
-           let items = extractItems(from: dict) {
-            return items.enumerated().compactMap { idx, item in
-                makeEvent(item: item, sourceURL: url, index: idx)
-            }
-        }
-
-        // Raw .btm may also be JSON dumped by collection tools.
-        if let items = parseJSONItems(data) {
-            return items.enumerated().compactMap { idx, item in
-                makeEvent(item: item, sourceURL: url, index: idx)
-            }
-        }
-
-        return []
-    }
-
-    private func parseJSONItems(_ data: Data) -> [[String: Any]]? {
-        guard let obj = ArtifactIO.jsonObject(from: data) else { return nil }
-        return extractItems(from: obj)
-    }
-
-    private func extractItems(from obj: Any) -> [[String: Any]]? {
-        if let dict = obj as? [String: Any] {
-            if let items = dict["items"] as? [[String: Any]] {
-                return items
-            }
-            if let items = dict["Items"] as? [[String: Any]] {
-                return items
-            }
-            if let items = dict["items"] as? [Any] {
-                return items.compactMap { $0 as? [String: Any] }
-            }
-        }
-        if let arr = obj as? [[String: Any]] {
-            return arr
-        }
-        if let arr = obj as? [Any] {
-            return arr.compactMap { $0 as? [String: Any] }
-        }
-        return nil
     }
 
     private func makeEvent(item: [String: Any], sourceURL: URL, index: Int) -> EventEnvelope? {
         guard let details = btmDetails(item, sourceURL: sourceURL, index: index) else { return nil }
         let mtime = sourceModificationDate(sourceURL)
-        return EventEnvelope(
+        return parsedEvent(
             identity: EventEnvelope.Identity(
                 kind: "persistence.btm_item",
                 label: "BTM"
@@ -160,7 +121,8 @@ public struct BTMParser: ArtifactParser {
                 properties: btmFields(details),
                 provenance: ArtifactRoot.pathKey(sourceURL),
                 confidence: 0.95
-            )
+            ),
+            fromFileTime: true
         )
     }
 
@@ -168,11 +130,14 @@ public struct BTMParser: ArtifactParser {
         let name = stringValue(item["name"]) ?? stringValue(item["Name"]) ?? ""
         let url = firstString(item, keys: ["url", "URL", "item_url"])
         let executablePath = firstString(item, keys: ["executable_path", "executablePath", "ExecutablePath"])
-        guard !name.isEmpty || !executablePath.isEmpty || !url.isEmpty else { return nil }
+        let bundleID = firstString(item, keys: ["bundle_id", "bundleIdentifier"])
+        let identifier = firstString(item, keys: ["identifier"])
+        guard [name, executablePath, url, bundleID, identifier].contains(where: { !$0.isEmpty }) else { return nil }
         return BTMDetails(
             name: name, url: url, executablePath: executablePath,
-            type: intValue(item["type"] ?? item["Type"]) ?? 0,
-            disposition: intValue(item["disposition"] ?? item["Disposition"]) ?? 0,
+            type: intValue(item["type"] ?? item["Type"]),
+            disposition: intValue(item["disposition"] ?? item["Disposition"]),
+            bundleID: bundleID, identifier: identifier,
             developer: firstString(item, keys: ["developer", "Developer"]),
             container: firstString(item, keys: ["container", "Container"]),
             user: firstString(item, keys: ["user", "User"]),
@@ -187,8 +152,7 @@ public struct BTMParser: ArtifactParser {
 
     private func btmFilePath(executable: String, url: String, sourceURL: URL) -> String {
         if !executable.isEmpty { return executable }
-        if url.hasPrefix("file://"), let fileURL = URL(string: url) { return fileURL.path }
-        return url.isEmpty ? ArtifactRoot.pathKey(sourceURL) : url
+        return url.isEmpty ? ArtifactRoot.pathKey(sourceURL) : filePath(fromURLString: url)
     }
 
     private func sourceModificationDate(_ url: URL) -> Date {
@@ -197,14 +161,8 @@ public struct BTMParser: ArtifactParser {
     }
 
     private func btmFields(_ details: BTMDetails) -> [String: String] {
-        let typeLabel = typeLabels(details.type).joined(separator: ",")
-        let dispositionLabels = dispositionLabels(details.disposition).joined(separator: ",")
         var fields: [String: String] = [
             "btm.name": details.name,
-            "btm.type": String(details.type),
-            "btm.type_label": typeLabel,
-            "btm.disposition": String(details.disposition),
-            "btm.disposition_labels": dispositionLabels,
             "btm.executable_path": details.executablePath,
             "btm.url": details.url,
             "btm.developer": details.developer,
@@ -213,10 +171,12 @@ public struct BTMParser: ArtifactParser {
             "btm.uid": details.uid,
             "btm.index": String(details.index),
             FieldTaxonomy.btmItemPath: details.filePath,
-            FieldTaxonomy.btmItemType: typeLabel.isEmpty ? String(details.type) : typeLabel,
             FieldTaxonomy.filePath: details.filePath,
             FieldTaxonomy.eventType: "persistence.btm_item",
         ]
+        addFlagFields(details, to: &fields)
+        if !details.bundleID.isEmpty { fields["btm.bundle_id"] = details.bundleID }
+        if !details.identifier.isEmpty { fields["btm.identifier"] = details.identifier }
         if !details.user.isEmpty {
             fields[FieldTaxonomy.userName] = details.user
         }
@@ -226,9 +186,23 @@ public struct BTMParser: ArtifactParser {
         return fields
     }
 
+    /// A record that states no type or disposition gets no field, rather than a zero.
+    private func addFlagFields(_ details: BTMDetails, to fields: inout [String: String]) {
+        if let type = details.type {
+            let label = typeLabels(type).joined(separator: ",")
+            fields["btm.type"] = String(type)
+            fields["btm.type_label"] = label
+            fields[FieldTaxonomy.btmItemType] = label.isEmpty ? String(type) : label
+        }
+        if let disposition = details.disposition {
+            fields["btm.disposition"] = String(disposition)
+            fields["btm.disposition_labels"] = dispositionLabels(disposition).joined(separator: ",")
+        }
+    }
+
     private func btmEntities(_ details: BTMDetails) -> [EntityID] {
         var entities: [EntityID] = [
-            EntityID(kind: .persistence, value: "btm|\(details.name.isEmpty ? details.filePath : details.name)"),
+            EntityID(kind: .persistence, value: "btm|\([details.name, details.bundleID, details.identifier].first { !$0.isEmpty } ?? details.filePath)"),
             .file(path: details.filePath),
         ]
         if !details.user.isEmpty {

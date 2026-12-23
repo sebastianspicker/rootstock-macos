@@ -7,15 +7,15 @@ MATCH (subject)-[:HAS_RECOMMENDATION]->(r:Recommendation)
 WHERE subject:Application OR subject:Computer
 OPTIONAL MATCH (r)-[:MITIGATES]->(t:AttackTechnique)
 WITH r, t,
-     collect(DISTINCT CASE WHEN subject:Application THEN subject.name ELSE subject.hostname END) AS affected
+     collect(DISTINCT subject) AS subjects
 RETURN r.key AS recommendation_key,
        coalesce(r.scope, 'app') AS scope,
        r.category AS category,
        coalesce(r.title, r.key) AS title,
        r.text AS recommendation,
        r.priority AS priority,
-       size(affected) AS affected_count,
-       affected[..10] AS affected_names,
+       size(subjects) AS affected_count,
+       [s IN subjects[..10] | CASE WHEN s:Application THEN s.name ELSE s.hostname END] AS affected_names,
        collect(DISTINCT t.technique_id)[..5] AS mitigates_techniques
 ORDER BY CASE r.priority
   WHEN 'critical' THEN 0

@@ -8,6 +8,7 @@ import RootstockCore
 public struct QuarantinePlanLabAction: LabAction {
     public static let id = "lab.surface.quarantine_plan"
     public static let consent = ConsentPolicy.labDefault
+    public static let parameterNames: Set<String> = ["labRoot"]
 
     public static let techniqueNote = """
     Technique documentation (alpha - no xattr strip): adversaries sometimes clear \

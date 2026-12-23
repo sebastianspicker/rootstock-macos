@@ -12,7 +12,7 @@ public struct FileVaultEscrowPostureVector: Check {
     public init() {}
 
     public func evaluate(state: CollectedState, context: EvaluationContext) async throws -> [Finding] {
-        guard Self.hasFileVaultSurface(state), Self.hasPathToImpact(state) else { return [] }
+        guard Self.hasFileVaultSurface(state) else { return [] }
         return [Self.finding(for: state, evidence: evidence(for: state))]
     }
 
@@ -20,23 +20,10 @@ public struct FileVaultEscrowPostureVector: Check {
     private static func hasFileVaultSurface(_ state: CollectedState) -> Bool {
         let fv = state.fileVaultEscrow
         let fileVaultOn = fv?.fileVaultOn ?? state.protections?.fileVaultOn
-        let note = state.collectorNotes["collect.filevault_escrow"] != nil
-            || state.collectorNotes["collect.protections"] != nil
-        return fileVaultOn != nil
+        // fdesetup is on every Mac, so it admits nothing.
+        return fileVaultOn == false
             || (fv?.escrowPathHints.count ?? 0) > 0
             || (fv?.institutionalEscrowHints.count ?? 0) > 0
-            || fv?.fdesetupPresent == true
-            || note
-    }
-
-    private static func hasPathToImpact(_ state: CollectedState) -> Bool {
-        let fv = state.fileVaultEscrow
-        return fv?.fileVaultOn ?? state.protections?.fileVaultOn == false
-            || remoteAccess(state)
-            || state.mdm?.enrolled == false
-            || (fv?.escrowPathHints.count ?? 0) > 0
-            || (fv?.institutionalEscrowHints.count ?? 0) > 0
-            || fv?.fdesetupPresent == true
     }
 
     private static func remoteAccess(_ state: CollectedState) -> Bool {
@@ -88,26 +75,17 @@ public struct FileVaultEscrowPostureVector: Check {
     private static func finding(for state: CollectedState, evidence: [Evidence]) -> Finding {
         let fv = state.fileVaultEscrow
         let fileVaultOn = fv?.fileVaultOn ?? state.protections?.fileVaultOn
-        let escrow = fv?.escrowPathHints.count ?? 0
-        let institutional = fv?.institutionalEscrowHints.count ?? 0
         let fvOff = fileVaultOn == false
-        let unmanaged = state.mdm?.enrolled == false
-        let severity: Severity
+        // The protections and data-protection rules rate FileVault being off.
         let title: String
         if fvOff && remoteAccess(state) {
-            severity = .high
             title = "FileVault off with remote access compound (disk confidentiality gap)"
         } else if fvOff {
-            severity = .medium
             title = "FileVault disabled (volume encryption posture gap)"
-        } else if unmanaged && escrow + institutional > 0 {
-            severity = .medium
-            title = "FileVault escrow/recovery path surface on unmanaged host"
         } else {
-            severity = .low
             title = "FileVault / recovery escrow posture surface"
         }
-        return Finding(id: Self.id, title: title, severity: severity, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1552", "T1530"], remediation: [
+        return Finding(id: Self.id, title: title, severity: .info, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1552", "T1530"], remediation: [
                     "Enable FileVault on all portable and high-value endpoints via MDM",
                     "Escrow institutional recovery keys to approved MDM only; audit escrow coverage",
                     "Disable remote access on endpoints lacking volume encryption",

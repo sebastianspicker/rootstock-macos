@@ -2,6 +2,12 @@
 import type { GraphModel } from "./types";
 import { scopeMetadata, questions } from "./folio-data";
 import { el, intro, facts, warning, para, conventions, button, hostPostureBlock } from "./folio-ui";
+/** A failed graph load: announced when it happens, Retry held while the next one runs. */
+export interface LoadState {
+  message: string;
+  announce: boolean;
+  retrying: boolean;
+}
 interface ScopeView {
   graph: GraphModel;
   live: boolean;
@@ -9,6 +15,8 @@ interface ScopeView {
   question: string;
   selectQuestion(value: string): void;
   run(): void;
+  load: LoadState;
+  retryLoad(): void;
 }
 export function renderScope(content: HTMLElement, view: ScopeView): void {
   const left = el("section", { class: "folio-main-column" }, [
@@ -18,6 +26,7 @@ export function renderScope(content: HTMLElement, view: ScopeView): void {
       "Step 1 of 3 · Scope",
     ),
   ]);
+  left.append(...loadFailure(view));
   const metadata = scopeMetadata(view.graph);
   left.append(
     el("h2", { class: "folio-section-label", text: "Scan metadata" }),
@@ -81,6 +90,15 @@ export function renderScope(content: HTMLElement, view: ScopeView): void {
       ),
     );
   content.append(left, conventions());
+}
+function loadFailure(view: ScopeView): HTMLElement[] {
+  const { message, announce, retrying } = view.load;
+  if (!message) return [];
+  const retry = button("Retry", view.retryLoad);
+  retry.disabled = retrying;
+  const box = el("div", { class: "folio-error" }, [para(message), retry]);
+  if (announce) box.setAttribute("role", "alert");
+  return [box];
 }
 function runLabel(view: ScopeView): string {
   if (view.busy) return view.live ? "Running read-only query…" : "Inspecting snapshot…";

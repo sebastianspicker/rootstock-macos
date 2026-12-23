@@ -15,6 +15,8 @@ public struct PrivHelpersParser: ArtifactParser {
     public init() {}
 
     private struct HelperDetails {
+        /// The file this record was read from.
+        let source: String
         let label: String
         let path: String
         let program: String
@@ -28,9 +30,9 @@ public struct PrivHelpersParser: ArtifactParser {
     public func parse(source: ImageSource) throws -> [EventEnvelope] {
         let root = ArtifactRoot(source: source)
         var seen = PathDeduper()
-        return collectJSONEvents(root, seen: &seen)
+        return root.inEvidence(collectJSONEvents(root, seen: &seen)
             + collectHelperFileEvents(root, seen: &seen)
-            + collectLaunchDaemonEvents(root, seen: &seen)
+            + collectLaunchDaemonEvents(root, seen: &seen))
     }
 
     private func collectJSONEvents(_ root: ArtifactRoot, seen: inout PathDeduper) -> [EventEnvelope] {
@@ -42,7 +44,7 @@ public struct PrivHelpersParser: ArtifactParser {
             if let url = root.firstExisting([rel]),
                let json = ArtifactIO.jsonObject(contentsOf: url),
                seen.insert(url) {
-                events.append(contentsOf: parseJSONInventory(json, rawRef: ArtifactRoot.pathKey(url)))
+                events.append(contentsOf: parseJSONInventory(json, url: url))
             }
         }
         return events
@@ -51,7 +53,7 @@ public struct PrivHelpersParser: ArtifactParser {
     private func collectHelperFileEvents(_ root: ArtifactRoot, seen: inout PathDeduper) -> [EventEnvelope] {
         var events: [EventEnvelope] = []
         for url in root.enumerate(matching: { url in
-            let path = url.path
+            let path = root.relativePath(url)
             guard path.contains("/PrivilegedHelperTools/") else { return false }
             if url.hasDirectoryPath { return false }
             let name = url.lastPathComponent
@@ -60,12 +62,13 @@ public struct PrivHelpersParser: ArtifactParser {
             return true
         }) {
             guard seen.insert(url) else { continue }
-            let key = ArtifactRoot.pathKey(url)
+            let inside = root.relativePath(url)
             let label = url.lastPathComponent
             events.append(makeEvent(HelperDetails(
+                source: ArtifactRoot.pathKey(url),
                 label: label,
-                path: key,
-                program: key.hasPrefix("/") ? key : "/Library/PrivilegedHelperTools/\(label)",
+                path: inside,
+                program: inside,
                 launchdPlist: "",
                 teamID: "",
                 signingID: "",
@@ -78,7 +81,7 @@ public struct PrivHelpersParser: ArtifactParser {
 
     private func collectLaunchDaemonEvents(_ root: ArtifactRoot, seen: inout PathDeduper) -> [EventEnvelope] {
         var events: [EventEnvelope] = []
-        for url in root.enumerate(matching: isLaunchDaemon) {
+        for url in root.enumerate(matching: { isLaunchDaemon($0, root: root) }) where !ArtifactIO.isEmptyGuess(url) {
             guard let details = launchDaemonDetails(url),
                   insertLaunchDaemon(details.label, program: details.program, at: url, seen: &seen)
             else { continue }
@@ -87,14 +90,12 @@ public struct PrivHelpersParser: ArtifactParser {
         return events
     }
 
-    private func isLaunchDaemon(_ url: URL) -> Bool {
-        url.pathExtension == "plist" && url.path.contains("/LaunchDaemons/")
+    private func isLaunchDaemon(_ url: URL, root: ArtifactRoot) -> Bool {
+        url.pathExtension == "plist" && root.relativePath(url).contains("/LaunchDaemons/")
     }
 
     private func launchDaemonDetails(_ url: URL) -> HelperDetails? {
-        guard let data = ArtifactIO.data(contentsOf: url),
-              let dict = ArtifactIO.plistDict(from: data)
-        else { return nil }
+        guard let dict = ArtifactIO.plistDict(contentsOf: url) else { return nil }
         let label = stringish(dict["Label"]) ?? url.deletingPathExtension().lastPathComponent
         let program = stringish(dict["Program"]) ?? ""
         let args = stringArray(dict["ProgramArguments"])
@@ -107,6 +108,7 @@ public struct PrivHelpersParser: ArtifactParser {
         let risk = daemonRiskTags(label: label, program: programPath)
         let extra = risk.isEmpty ? [:] : ["persistence.risk_tags": risk.joined(separator: ",")]
         return HelperDetails(
+            source: pathKey,
             label: label,
             path: containsHelperPath(programPath, arguments: fullArgs) ? programPath : pathKey,
             program: programPath.isEmpty ? label : programPath,
@@ -134,8 +136,9 @@ public struct PrivHelpersParser: ArtifactParser {
         return true
     }
 
-    private func parseJSONInventory(_ json: Any, rawRef: String) -> [EventEnvelope] {
-        inventoryItems(json).compactMap { item -> EventEnvelope? in
+    private func parseJSONInventory(_ json: Any, url: URL) -> [EventEnvelope] {
+        let rawRef = ArtifactRoot.pathKey(url)
+        return ArtifactIO.recordsOrSingle(in: json, keys: ["helpers", "privileged_helpers"], of: url).compactMap { item -> EventEnvelope? in
             let label = stringish(item["label"])
                 ?? stringish(item["name"])
                 ?? stringish(item["bundle_id"])
@@ -155,6 +158,7 @@ public struct PrivHelpersParser: ArtifactParser {
 
             let extra = inventoryExtra(item, label: label, program: program, team: team)
             return makeEvent(HelperDetails(
+                source: rawRef,
                 label: label,
                 path: path,
                 program: program,
@@ -165,13 +169,6 @@ public struct PrivHelpersParser: ArtifactParser {
                 extra: extra
             ))
         }
-    }
-
-    private func inventoryItems(_ json: Any) -> [[String: Any]] {
-        let items = ArtifactIO.dictionaryEntries(from: json, nestedKeys: ["helpers", "privileged_helpers"])
-        if !items.isEmpty { return items }
-        if let dict = json as? [String: Any] { return [dict] }
-        return json as? [[String: Any]] ?? []
     }
 
     private func inventoryExtra(_ item: [String: Any], label: String, program: String, team: String) -> [String: String] {
@@ -196,7 +193,7 @@ public struct PrivHelpersParser: ArtifactParser {
     private func daemonRiskTags(label: String, program: String) -> [String] {
         var tags: [String] = []
         if temporaryProgram(program, includeShared: true) { tags.append("tmp_path_program") }
-        if label.lowercased().contains("evil") || program.lowercased().contains("evil") { tags.append("unknown_team") }
+        if namesSuspectWord(label, ["evil"]) || namesSuspectWord(program, ["evil"]) { tags.append("unknown_team") }
         return tags
     }
 
@@ -207,7 +204,7 @@ public struct PrivHelpersParser: ArtifactParser {
 
     private func untrustedEvilHelper(label: String, program: String, team: String) -> Bool {
         (team.isEmpty || team.lowercased() == "unknown")
-            && (label.lowercased().contains("evil") || program.lowercased().contains("evil"))
+            && (namesSuspectWord(label, ["evil"]) || namesSuspectWord(program, ["evil"]))
     }
 
     private func appendUnique(_ tag: String, to tags: inout [String]) {
@@ -215,7 +212,7 @@ public struct PrivHelpersParser: ArtifactParser {
     }
 
     private func makeEvent(_ details: HelperDetails) -> EventEnvelope {
-        EventEnvelope(
+        parsedEvent(
             identity: EventEnvelope.Identity(
                 kind: "persistence.item",
                 label: "PRIVHELPERS"
@@ -228,7 +225,7 @@ public struct PrivHelpersParser: ArtifactParser {
             payload: EventEnvelope.Payload(
                 entityRefs: helperEntities(details),
                 properties: helperFields(details),
-                provenance: details.path,
+                provenance: details.source,
                 confidence: 0.94
             )
         )

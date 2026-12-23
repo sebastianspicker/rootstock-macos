@@ -20,8 +20,7 @@ public struct LaunchdOverrideDepthVector: Check {
         let lo = state.launchdOverrideDepth
         let overrides = lo?.overridePlistPaths.count ?? 0
         let surface = lo?.overrideSurfacePresent == true || overrides >= 1
-        let note = state.collectorNotes["collect.launchd_override_depth"] != nil
-        return surface || note
+        return surface
     }
 
     private func hasInventory(_ state: CollectedState) -> Bool {
@@ -38,8 +37,7 @@ public struct LaunchdOverrideDepthVector: Check {
         let keepalive = lo?.keepaliveAdjacentPaths.count ?? 0
         let sipOff = state.protections?.sipEnabled == false
         let sensorThin =
-            state.esf?.clientPaths.isEmpty == true
-            || state.securityProducts.filter(\.present).isEmpty
+            sensorPresence(state) == .none
         let remote =
             state.network?.remoteLoginSSH == true
             || state.network?.screenSharingARD == true
@@ -75,19 +73,14 @@ public struct LaunchdOverrideDepthVector: Check {
     }
 
     private static func finding(for state: CollectedState, evidence: [Evidence]) -> Finding {
-        let overrides = state.launchdOverrideDepth?.overridePlistPaths.count ?? 0
         let security = state.launchdOverrideDepth?.securityDisabledHints.count ?? 0
         let sipOff = state.protections?.sipEnabled == false
-        let sensorThin = state.esf?.clientPaths.isEmpty == true
-            || state.securityProducts.filter(\.present).isEmpty
-        let remote = state.network?.remoteLoginSSH == true || state.network?.screenSharingARD == true
+        let remote = remoteAccessEnabled(state)
         let severity: Severity
-        if security >= 1 && (sipOff || remote) {
-            severity = .high
-        } else if security >= 1 || (overrides >= 2 && sensorThin) {
-            severity = .medium
+        if security >= 1 {
+            severity = sipOff || remote ? .high : .medium
         } else {
-            severity = .low
+            severity = .info
         }
 
         return Finding(id: Self.id, title: security >= 1

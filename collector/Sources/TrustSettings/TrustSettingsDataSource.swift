@@ -10,14 +10,36 @@ import Security
 public struct TrustSettingsDataSource: DataSource {
     public let name = "Trust Settings"
 
-    public init() {}
+    private let invokingUser: String?
+    private let copyCertificates: @Sendable (SecTrustSettingsDomain) -> Result<[SecCertificate], StatusError>
+
+    public init() {
+        self.init(invokingUser: SudoSession.invokingUser())
+    }
+
+    init(
+        invokingUser: String?,
+        copyCertificates: @escaping @Sendable (SecTrustSettingsDomain) -> Result<[SecCertificate], StatusError>
+            = { TrustSettingsDataSource.copyTrustedCertificates($0) }
+    ) {
+        self.invokingUser = invokingUser
+        self.copyCertificates = copyCertificates
+    }
 
     public func collect() async -> DataSourceResult {
         var certificates: [TrustedCertificate] = []
         var errors: [CollectionError] = []
-        let domains: [(SecTrustSettingsDomain, TrustedCertificate.Domain)] = [(.user, .user), (.admin, .admin)]
+        var domains: [(SecTrustSettingsDomain, TrustedCertificate.Domain)] = [(.user, .user), (.admin, .admin)]
+        if let invokingUser {
+            domains.removeFirst()
+            errors.append(CollectionError(
+                source: name,
+                message: SudoSession.notCollected("User trust settings", for: invokingUser),
+                recoverable: true
+            ))
+        }
         for (secDomain, domain) in domains {
-            switch Self.copyCertificates(secDomain) {
+            switch copyCertificates(secDomain) {
             case .success(let entries):
                 certificates.append(contentsOf: entries.map { Self.describe($0, secDomain: secDomain, domain: domain) })
             case .failure(let failure):
@@ -39,7 +61,7 @@ public struct TrustSettingsDataSource: DataSource {
     }
 
     /// `errSecNoTrustSettings` means the domain has no entries, which is not an error.
-    private static func copyCertificates(_ domain: SecTrustSettingsDomain) -> Result<[SecCertificate], StatusError> {
+    static func copyTrustedCertificates(_ domain: SecTrustSettingsDomain) -> Result<[SecCertificate], StatusError> {
         var array: CFArray?
         let status = SecTrustSettingsCopyCertificates(domain, &array)
         if status == errSecNoTrustSettings {

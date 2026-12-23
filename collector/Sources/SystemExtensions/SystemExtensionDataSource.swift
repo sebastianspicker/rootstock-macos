@@ -13,7 +13,9 @@ public struct SystemExtensionDataSource: DataSource {
         var extensions: [SystemExtension] = []
         var errors: [CollectionError] = []
         if let output = Shell.run("/usr/bin/systemextensionsctl", ["list"]) {
-            extensions = Self.parseSystemExtensionsOutput(output)
+            extensions = Self.parseSystemExtensionsOutput(output) { problem in
+                errors.append(CollectionError(source: name, message: problem, recoverable: true))
+            }
         } else {
             errors.append(CollectionError(source: name, message: "Failed to run systemextensionsctl", recoverable: true))
         }
@@ -63,55 +65,61 @@ public struct SystemExtensionDataSource: DataSource {
         return nil
     }
 
-    /// Parse `systemextensionsctl list` output.
-    /// Apple has changed this command's row format across releases, so parsing
-    /// stays tolerant but still requires a bundle identifier plus lifecycle
-    /// state, team ID, or ESF event list to avoid treating headers as data.
-    internal static func parseSystemExtensionsOutput(_ output: String) -> [SystemExtension] {
-        output.split(whereSeparator: \.isNewline).compactMap { line in
-            parseSystemExtensionLine(String(line))
+    /// Parse `systemextensionsctl list` output: a `--- <category>` line per section, a tab
+    /// separated header `enabled active teamID bundleID (version) name [state]`, then one
+    /// row per extension. Rows that cannot be read are reported once.
+    internal static func parseSystemExtensionsOutput(
+        _ output: String,
+        report: (String) -> Void = { _ in }
+    ) -> [SystemExtension] {
+        var category = ""
+        var extensions: [SystemExtension] = []
+        var unread = 0
+        for line in output.split(whereSeparator: \.isNewline).map(String.init) {
+            if line.hasPrefix("---") {
+                // The hint in brackets after the category holds words that look like identifiers.
+                category = line.split(whereSeparator: \.isWhitespace).dropFirst().first.map(String.init) ?? ""
+            } else if let row = parseSystemExtensionRow(line, category: category) {
+                extensions.append(row)
+            } else if !isPreamble(line) {
+                unread += 1
+            }
         }
+        if unread > 0 {
+            report("systemextensionsctl list: \(unread) line(s) were not recognized")
+        }
+        return extensions
     }
 
-    private static func parseSystemExtensionLine(_ line: String) -> SystemExtension? {
+    private static func isPreamble(_ line: String) -> Bool {
         let trimmed = line.trimmingCharacters(in: .whitespaces)
-        guard !trimmed.isEmpty else { return nil }
+        return trimmed.isEmpty || trimmed.hasPrefix("enabled")
+            || trimmed.range(of: #"^[0-9]+ extension\(s\)$"#, options: .regularExpression) != nil
+    }
 
-        let tokens = trimmed.split(whereSeparator: \.isWhitespace).map(String.init)
-        guard hasSystemExtensionRowMarker(tokens) else { return nil }
-
-        guard let identifier = tokens.first(where: isBundleIdentifier) else {
-            return nil
-        }
-
-        let teamId = tokens.first { token in
-            token != identifier && isTeamIdentifier(token)
-        }
-        let subscribedEvents = parseSubscribedEvents(trimmed)
-        guard hasExtensionEvidence(teamId: teamId, subscribedEvents: subscribedEvents, line: trimmed) else {
-            return nil
-        }
+    private static func parseSystemExtensionRow(_ line: String, category: String) -> SystemExtension? {
+        let columns = line.split(separator: "\t", omittingEmptySubsequences: false)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+        // The team column precedes it: `-` without a team, `plat` for Apple's platform binaries.
+        guard let column = columns.indices.dropFirst().first(where: {
+            bundleIdentifier(inColumn: columns[$0]) != nil
+        }), let identifier = bundleIdentifier(inColumn: columns[column]) else { return nil }
+        let team = columns[column - 1]
 
         return SystemExtension(
             identifier: identifier,
-            teamId: teamId,
-            extensionType: classifyExtensionType(identifier),
-            enabled: isEnabled(tokens: tokens, line: trimmed),
-            subscribedEvents: subscribedEvents
+            teamId: isTeamIdentifier(team) ? team : nil,
+            extensionType: extensionType(category: category, identifier: identifier),
+            enabled: columns[0] == "*" || hasEnabledState(line),
+            subscribedEvents: parseSubscribedEvents(line)
         )
     }
 
-    private static func hasSystemExtensionRowMarker(_ tokens: [String]) -> Bool {
-        guard let firstToken = tokens.first else { return false }
-        return firstToken == "---" || firstToken == "*" || firstToken == "-"
-    }
-
-    private static func hasExtensionEvidence(
-        teamId: String?,
-        subscribedEvents: [String],
-        line: String
-    ) -> Bool {
-        teamId != nil || hasLifecycleState(in: line) || !subscribedEvents.isEmpty
+    /// The bundle identifier of a `bundleID (version)` column.
+    private static func bundleIdentifier(inColumn column: String) -> String? {
+        let parts = column.split(separator: " ", maxSplits: 1).map(String.init)
+        guard parts.count == 2, parts[1].hasPrefix("("), isBundleIdentifier(parts[0]) else { return nil }
+        return parts[0]
     }
 
     private static func isBundleIdentifier(_ token: String) -> Bool {
@@ -134,31 +142,9 @@ public struct SystemExtensionDataSource: DataSource {
         token.count == 10 && token.allSatisfy { $0.isLetter || $0.isNumber }
     }
 
-    private static func isEnabled(tokens: [String], line: String) -> Bool {
-        if bracketedSegments(in: line).contains(where: { segment in
-            segment.lowercased().split(whereSeparator: { !$0.isLetter }).contains("enabled")
-        }) {
-            return true
-        }
-
-        return isStatusTableRow(tokens) && tokens[0] == "*"
-    }
-
-    private static func isStatusTableRow(_ tokens: [String]) -> Bool {
-        guard tokens.count >= 4 else { return false }
-        return (tokens[0] == "*" || tokens[0] == "-") &&
-            (tokens[1] == "*" || tokens[1] == "-") &&
-            isTeamIdentifier(tokens[2]) &&
-            isBundleIdentifier(tokens[3])
-    }
-
-    private static func hasLifecycleState(in line: String) -> Bool {
+    private static func hasEnabledState(_ line: String) -> Bool {
         bracketedSegments(in: line).contains { segment in
-            let state = segment.lowercased()
-            return state.contains("activated") ||
-                state.contains("enabled") ||
-                state.contains("disabled") ||
-                state.contains("waiting")
+            segment.lowercased().split(whereSeparator: { !$0.isLetter }).contains("enabled")
         }
     }
 
@@ -175,6 +161,14 @@ public struct SystemExtensionDataSource: DataSource {
             searchStart = line.index(after: close)
         }
         return segments
+    }
+
+    /// The section's category decides; identifier keywords are only a fallback.
+    private static func extensionType(category: String, identifier: String) -> SystemExtension.ExtensionType {
+        if category.hasSuffix(".endpoint_security") { return .endpointSecurity }
+        if category.hasSuffix(".network_extension") { return .network }
+        if category.hasSuffix(".driver_extension") { return .driver }
+        return classifyExtensionType(identifier)
     }
 
     /// Determine extension type from identifier patterns.

@@ -1,11 +1,17 @@
 id: sample.tcc_camera
 title: Camera TCC access grant
 severity: medium
-description: TCC access row for Camera service.
+description: Allowed or limited TCC grant for Camera, from TCC.db or an imported scan.
 attack_techniques:
   - T1125
 match:
-  event_type: tcc.access
   field_contains:
-    tcc.service: "Camera"
+    tcc.service: Camera
+  field_in:
+    event.type:
+      - tcc.access
+      - tcc.grant
+    tcc.auth_value:
+      - "2"
+      - "3"
 fixture: tcc_camera_access.jsonl

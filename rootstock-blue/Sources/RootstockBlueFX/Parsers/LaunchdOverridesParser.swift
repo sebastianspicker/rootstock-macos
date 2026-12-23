@@ -28,14 +28,14 @@ public struct LaunchdOverridesParser: ArtifactParser {
         var events = fixtureJSONEvents(root: root, seen: &seen)
         events.append(contentsOf: standardPlistEvents(root: root, seen: &seen))
         events.append(contentsOf: discoveredOverrideEvents(root: root, seen: &seen))
-        return events
+        return root.inEvidence(events)
     }
 
     private func fixtureJSONEvents(root: ArtifactRoot, seen: inout PathDeduper) -> [EventEnvelope] {
         let paths = ["var/db/com.apple.xpc.launchd/disabled.json", "private/var/db/com.apple.xpc.launchd/disabled.json", "Library/Preferences/launchd_disabled.json"]
         return paths.flatMap { path -> [EventEnvelope] in
             guard let url = root.firstExisting([path]), let json = ArtifactIO.jsonObject(contentsOf: url), seen.insert(url) else { return [] }
-            return parseJSON(json, rawRef: ArtifactRoot.pathKey(url))
+            return parseJSON(json, url: url)
         }
     }
 
@@ -47,29 +47,36 @@ public struct LaunchdOverridesParser: ArtifactParser {
     }
 
     private func discoveredOverrideEvents(root: ArtifactRoot, seen: inout PathDeduper) -> [EventEnvelope] {
-        root.enumerate(matching: isOverrideFile).flatMap { url -> [EventEnvelope] in
+        root.enumerate(matching: { isOverrideFile($0, root: root) })
+            .filter { !ArtifactIO.isEmptyGuess($0) { ["disabled.plist", "overrides.plist", "disabled.json"].contains($0) } }
+            .flatMap { url -> [EventEnvelope] in
             guard seen.insert(url) else { return [] }
-            if url.pathExtension == "json" { return ArtifactIO.jsonObject(contentsOf: url).map { parseJSON($0, rawRef: ArtifactRoot.pathKey(url)) } ?? [] }
+            if url.pathExtension == "json" { return ArtifactIO.jsonObject(contentsOf: url).map { parseJSON($0, url: url) } ?? [] }
             return parseDisabledPlist(at: url)
         }
     }
 
-    private func isOverrideFile(_ url: URL) -> Bool {
-        let path = url.path
+    private func isOverrideFile(_ url: URL, root: ArtifactRoot) -> Bool {
+        let path = root.relativePath(url)
         guard path.contains("com.apple.xpc.launchd") || path.contains("/launchd/") else { return false }
         let name = url.lastPathComponent
-        return name == "disabled.plist" || name.hasPrefix("disabled.") || name == "overrides.plist"
+        // macOS keeps a zero-byte `disabled.migrated` here, which is not an override list.
+        guard ["plist", "json"].contains(url.pathExtension) else { return false }
+        return name.hasPrefix("disabled.") || name == "overrides.plist"
     }
 
-    private func parseJSON(_ json: Any, rawRef: String) -> [EventEnvelope] {
-        if let dictionary = json as? [String: Any] { return dictionaryEvents(dictionary, rawRef: rawRef) }
-        if let items = json as? [[String: Any]] { return itemEvents(items, rawRef: rawRef) }
-        return []
+    private func parseJSON(_ json: Any, url: URL) -> [EventEnvelope] {
+        let rawRef = ArtifactRoot.pathKey(url)
+        if let dictionary = json as? [String: Any] { return dictionaryEvents(dictionary, url: url) }
+        return itemEvents(ArtifactIO.requiredRecordList(in: json, keys: [], of: url), rawRef: rawRef)
     }
 
-    private func dictionaryEvents(_ dictionary: [String: Any], rawRef: String) -> [EventEnvelope] {
+    private func dictionaryEvents(_ dictionary: [String: Any], url: URL) -> [EventEnvelope] {
+        let rawRef = ArtifactRoot.pathKey(url)
         if let disabled = dictionary["disabled"] as? [String: Any] { return disabledEvents(disabled, rawRef: rawRef) }
-        if let items = dictionary["items"] as? [[String: Any]] { return itemEvents(items, rawRef: rawRef) }
+        if let items = dictionary["items"] as? [Any] {
+            return itemEvents(ArtifactIO.dictionaries(in: items, of: url), rawRef: rawRef)
+        }
         return disabledEvents(dictionary, rawRef: rawRef)
     }
 
@@ -88,19 +95,11 @@ public struct LaunchdOverridesParser: ArtifactParser {
     }
 
     private func parseDisabledPlist(at url: URL) -> [EventEnvelope] {
-        guard let data = ArtifactIO.data(contentsOf: url),
-              let obj = ArtifactIO.plistObject(from: data)
-        else { return [] }
+        guard let dict = ArtifactIO.plistDict(contentsOf: url) else { return [] }
         let pathKey = ArtifactRoot.pathKey(url)
-        var events: [EventEnvelope] = []
-
-        if let dict = obj as? [String: Any] {
-            for (label, value) in dict {
-                let isDisabled = boolish(value) ?? true
-                events.append(makeEvent(label: label, disabled: isDisabled, path: pathKey, domain: domainFromPath(url)))
-            }
+        return dict.map { label, value in
+            makeEvent(label: label, disabled: boolish(value) ?? true, path: pathKey, domain: domainFromPath(url))
         }
-        return events
     }
 
     private func makeEvent(label: String, disabled: Bool, path: String, domain: String) -> EventEnvelope {
@@ -123,7 +122,7 @@ public struct LaunchdOverridesParser: ArtifactParser {
             fields["defense.risk_tags"] = "security_agent_disabled"
         }
 
-        return EventEnvelope(
+        return parsedEvent(
             identity: EventEnvelope.Identity(
                 kind: "defense.launchd_override",
                 label: "LAUNCHDOVERRIDES"

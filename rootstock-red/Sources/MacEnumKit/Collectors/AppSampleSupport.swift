@@ -6,40 +6,30 @@ import Security
 enum AppSampleSupport {
     static let sampleLimit = 25
 
-    /// Up to `sampleLimit` app bundle paths from /Applications, optionally unioned with extras.
-    static func sampleAppBundlePaths(extraPaths: [String] = []) -> [String] {
-        var ordered: [String] = []
-        var seen = Set<String>()
-        appendInstalledApps(to: &ordered, seen: &seen)
-        appendExtraPaths(extraPaths, to: &ordered, seen: &seen)
-        return Array(ordered.prefix(sampleLimit))
-    }
+    /// The inspected apps and how many there are to inspect.
+    struct AppSample {
+        let directory: String
+        let paths: [String]
+        let total: Int
+        let denied: [String]
 
-
-    private static func appendInstalledApps(to ordered: inout [String], seen: inout Set<String>) {
-        let root = URL(fileURLWithPath: "/Applications", isDirectory: true)
-        guard let contents = try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else { return }
-        for app in contents.filter({ $0.pathExtension == "app" }).sorted(by: { $0.lastPathComponent.localizedCaseInsensitiveCompare($1.lastPathComponent) == .orderedAscending }) {
-            appendUnique(app.path, to: &ordered, seen: &seen)
-            if ordered.count >= sampleLimit { return }
+        /// The first part of every collector note that reports on the sample.
+        var coverage: String {
+            guard denied.isEmpty else { return "could not list \(directory); no apps inspected" }
+            let iOSApps = paths.filter(AppSampleSupport.isWrappedIOSApp).count
+            let left = iOSApps == 0 ? "" : " (\(iOSApps) iOS apps run in the iOS sandbox: not rated for hardened runtime or sandbox)"
+            return "inspected \(paths.count) of \(total) apps in \(directory)\(left)"
         }
     }
 
-    private static func appendExtraPaths(_ paths: [String], to ordered: inout [String], seen: inout Set<String>) {
-        for path in paths where ordered.count < sampleLimit {
-            let lower = path.lowercased()
-            if lower.hasSuffix(".app") || lower.contains(".app/") {
-                appendUnique(path.range(of: ".app", options: [.caseInsensitive]).map { String(path[..<$0.upperBound]) } ?? path, to: &ordered, seen: &seen)
-            } else if FileManager.default.fileExists(atPath: path) {
-                appendUnique(path, to: &ordered, seen: &seen)
-            }
-        }
-    }
-
-    private static func appendUnique(_ path: String, to ordered: inout [String], seen: inout Set<String>) {
-        let standardized = (path as NSString).standardizingPath
-        guard seen.insert(standardized).inserted else { return }
-        ordered.append(standardized)
+    /// The first `limit` app bundles of `directory` in name order.
+    static func sampleApps(in directory: String = "/Applications", limit: Int = sampleLimit) -> AppSample {
+        var denied: [String] = []
+        let apps = DirectoryListing.names(in: directory, denied: &denied)
+            .filter { ($0 as NSString).pathExtension == "app" }
+            .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+        let paths = apps.prefix(limit).map { (directory as NSString).appendingPathComponent($0) }
+        return AppSample(directory: directory, paths: paths, total: apps.count, denied: denied)
     }
 
     /// Main executable URL inside an .app, or the path itself for bare binaries.
@@ -55,7 +45,7 @@ enum AppSampleSupport {
             let macos = URL(fileURLWithPath: path)
                 .appendingPathComponent("Contents/MacOS", isDirectory: true)
             if let items = try? fm.contentsOfDirectory(atPath: macos.path),
-               let first = items.first(where: { !$0.hasPrefix(".") })
+               let first = items.sorted().first(where: { !$0.hasPrefix(".") })
             {
                 return macos.appendingPathComponent(first).path
             }
@@ -64,12 +54,40 @@ enum AppSampleSupport {
         return path
     }
 
+    /// An iOS app on a Mac is a wrapper around the iOS bundle.
+    static func isWrappedIOSApp(_ path: String) -> Bool {
+        let link = (path as NSString).appendingPathComponent("WrappedBundle")
+        return (try? FileManager.default.attributesOfItem(atPath: link)) != nil
+    }
+
+    /// A signature sample and the entitlements it was read from.
+    struct CodeInspection {
+        let sample: CodesignSample
+        let entitlements: [String: Any]?
+        var iOSApp = false
+
+        /// Whether the code runs in the app sandbox; nil when the signature could not be read.
+        var sandboxed: Bool? {
+            guard sample.signed != nil else { return nil }
+            if iOSApp { return true }
+            return AppSampleSupport.flag("com.apple.security.app-sandbox", in: entitlements) == true
+        }
+    }
+
     static func inspectCodesign(path: String) -> CodesignSample {
+        inspect(path: path).sample
+    }
+
+    static func inspect(path: String) -> CodeInspection {
+        // Security answers for a file it may not read as it does for unsigned code.
+        if let executable = mainExecutablePath(for: path), !FileManager.default.isReadableFile(atPath: executable) {
+            return unreadable(path, "main executable not readable")
+        }
         var staticCode: SecStaticCode?
         let cfURL = URL(fileURLWithPath: path) as CFURL
         let createStatus = SecStaticCodeCreateWithPath(cfURL, SecCSFlags(), &staticCode)
         guard createStatus == errSecSuccess, let code = staticCode else {
-            return CodesignSample(path: path, signature: .init(signed: false), notes: ["SecStaticCodeCreateWithPath failed: \(createStatus)"])
+            return unreadable(path, "SecStaticCodeCreateWithPath failed: \(createStatus)")
         }
 
         var infoCF: CFDictionary?
@@ -80,29 +98,44 @@ enum AppSampleSupport {
             &infoCF
         )
         guard copyStatus == errSecSuccess, let infoCF else {
-            return CodesignSample(path: path, signature: .init(signed: false), notes: ["SecCodeCopySigningInformation failed: \(copyStatus)"])
+            return unreadable(path, "SecCodeCopySigningInformation failed: \(copyStatus)")
         }
+        return inspection(path: path, info: infoCF as NSDictionary)
+    }
 
-        let info = infoCF as NSDictionary
-        let identifier = info[kSecCodeInfoIdentifier as String] as? String
+    private static func unreadable(_ path: String, _ reason: String) -> CodeInspection {
+        CodeInspection(sample: CodesignSample(path: path, notes: [reason]), entitlements: nil)
+    }
+
+    /// Maps signing information. Unsigned code has no identifier.
+    static func inspection(path: String, info: NSDictionary) -> CodeInspection {
+        let iOSApp = isWrappedIOSApp(path)
+        guard let identifier = info[kSecCodeInfoIdentifier as String] as? String else {
+            let sample = CodesignSample(path: path, signature: .init(signed: false), notes: ["no signing identifier (unsigned)"])
+            return CodeInspection(sample: sample, entitlements: nil, iOSApp: iOSApp)
+        }
         let team = info[kSecCodeInfoTeamIdentifier as String] as? String
 
         var hardened: Bool?
-        if let flagsNum = info[kSecCodeInfoFlags as String] as? NSNumber {
+        // The hardened runtime is a macOS flag: iOS code is signed without it.
+        if !iOSApp, let flagsNum = info[kSecCodeInfoFlags as String] as? NSNumber {
             let flags = flagsNum.uint32Value
             // SecCodeSignatureRuntime - hardened runtime bit.
             hardened = (flags & UInt32(SecCodeSignatureFlags.runtime.rawValue)) != 0
         }
 
         let entitlements = info[kSecCodeInfoEntitlementsDict as String] as? [String: Any]
-        func entBool(_ key: String) -> Bool? {
-            guard let entitlements else { return nil }
-            if let b = entitlements[key] as? Bool { return b }
-            if let n = entitlements[key] as? NSNumber { return n.boolValue }
-            return entitlements[key] != nil ? true : nil
-        }
+        func entBool(_ key: String) -> Bool? { flag(key, in: entitlements) }
 
-        return CodesignSample(path: path, signature: .init(signed: true, identifier: identifier, teamIdentifier: team, hardenedRuntime: hardened, getTaskAllow: entBool("com.apple.security.get-task-allow"), disableLibraryValidation: entBool("com.apple.security.cs.disable-library-validation"), allowDyldEnvironmentVariables: entBool("com.apple.security.cs.allow-dyld-environment-variables"), allowUnsignedExecutableMemory: entBool("com.apple.security.cs.allow-unsigned-executable-memory")), notes: [])
+        let sample = CodesignSample(path: path, signature: .init(signed: true, identifier: identifier, teamIdentifier: team, hardenedRuntime: hardened, getTaskAllow: entBool("com.apple.security.get-task-allow"), disableLibraryValidation: entBool("com.apple.security.cs.disable-library-validation"), allowDyldEnvironmentVariables: entBool("com.apple.security.cs.allow-dyld-environment-variables"), allowUnsignedExecutableMemory: entBool("com.apple.security.cs.allow-unsigned-executable-memory")), notes: [])
+        return CodeInspection(sample: sample, entitlements: entitlements, iOSApp: iOSApp)
+    }
+
+    static func flag(_ key: String, in entitlements: [String: Any]?) -> Bool? {
+        guard let entitlements else { return nil }
+        if let b = entitlements[key] as? Bool { return b }
+        if let n = entitlements[key] as? NSNumber { return n.boolValue }
+        return entitlements[key] != nil ? true : nil
     }
 
     static func injectabilityHit(from sample: CodesignSample) -> InjectabilityHit {

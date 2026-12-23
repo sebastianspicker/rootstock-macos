@@ -37,68 +37,142 @@ public struct SandboxProfileParser {
 
     // MARK: - Extraction
 
-    /// Extract top-level `(allow ...)` and `(deny ...)` directives from SBPL text.
+    /// Extract `(allow ...)` and `(deny ...)` directives from SBPL text, one rule per
+    /// operation that a directive names.
     func extractRules(from text: String) -> [Rule] {
+        let (scalars, closing) = scan(text)
         var rules: [Rule] = []
-        let scalars = Array(text.unicodeScalars)
-
-        // Linear scan for `(allow|deny <operation> [filter])`. The filter body
-        // may contain parenthesised groups nested up to two levels deep; deeper
-        // nesting is not matched. A full recursive-descent parser would be
-        // needed for complete accuracy, but this is sufficient for extracting
-        // the operation type and top-level filter for categorization purposes.
-        // Each start position is scanned once with no backtracking, so run time
-        // is bounded by the input length per directive start.
         var index = 0
         while index < scalars.count {
-            guard scalars[index] == "(", let parsed = parseRule(scalars, openIndex: index) else {
+            guard let close = closing[index],
+                  let parsed = parseRules(scalars, open: index, close: close, closing: closing) else {
                 index += 1
                 continue
             }
-            rules.append(parsed.rule)
-            index = parsed.endIndex
+            rules += parsed
+            index = close + 1
         }
-
         return rules
     }
 
-    private func parseRule(_ scalars: [Unicode.Scalar], openIndex: Int) -> (rule: Rule, endIndex: Int)? {
-        func isSpace(_ scalar: Unicode.Scalar) -> Bool { scalar.properties.isWhitespace }
-        func isOperationScalar(_ scalar: Unicode.Scalar) -> Bool {
-            scalar == "_" || scalar == "-" || scalar == "*"
-                || scalar.properties.isAlphabetic
-                || scalar.properties.numericType != nil
+    /// The text without comments, and where each parenthesis outside a string is closed.
+    /// One pass, so that unbalanced or deeply nested input cannot make it slow.
+    private func scan(_ text: String) -> (scalars: [Unicode.Scalar], closing: [Int: Int]) {
+        var scalars: [Unicode.Scalar] = []
+        var open: [Int] = []
+        var closing: [Int: Int] = [:]
+        var lexer = Lexer()
+        for scalar in text.unicodeScalars where lexer.isCode(scalar) {
+            if lexer.isStructural {
+                if scalar == "(" {
+                    open.append(scalars.count)
+                } else if scalar == ")", let start = open.popLast() {
+                    closing[start] = scalars.count
+                }
+            }
+            scalars.append(scalar)
         }
-        func skipSpaces(_ position: Int) -> Int {
-            var position = position
-            while position < scalars.count, isSpace(scalars[position]) { position += 1 }
-            return position
+        return (scalars, closing)
+    }
+
+    /// String, escape and comment state while reading SBPL.
+    private struct Lexer {
+        private var quoted = false
+        private var escaped = false
+        private var commented = false
+        private var structural = false
+
+        /// False for the characters of a `;` comment.
+        mutating func isCode(_ scalar: Unicode.Scalar) -> Bool {
+            structural = false
+            if commented {
+                commented = scalar != "\n"
+                return !commented
+            }
+            if escaped {
+                escaped = false
+            } else if scalar == "\\" {
+                escaped = true
+            } else if scalar == "\"" {
+                quoted.toggle()
+            } else if !quoted {
+                commented = scalar == ";"
+                structural = !commented
+            }
+            return !commented
         }
 
-        guard let (action, actionEnd) = ruleAction(in: scalars, at: openIndex + 1) else { return nil }
-        var position = actionEnd
+        /// Whether the character just read can open or close a list.
+        var isStructural: Bool { structural }
+    }
 
-        let afterAction = skipSpaces(position)
-        guard afterAction > position else { return nil }
-        position = afterAction
+    private func parseRules(
+        _ scalars: [Unicode.Scalar],
+        open: Int,
+        close: Int,
+        closing: [Int: Int]
+    ) -> [Rule]? {
+        guard let (action, actionEnd) = ruleAction(in: scalars, at: open + 1) else { return nil }
+        var position = skip(scalars, from: actionEnd, while: isSpace)
+        guard position > actionEnd else { return nil }
+        position = skipModifiers(scalars, from: position, closing: closing)
 
-        let operationStart = position
-        while position < scalars.count, isOperationScalar(scalars[position]) { position += 1 }
-        guard position > operationStart else { return nil }
-        let operation = String(String.UnicodeScalarView(scalars[operationStart..<position]))
-
-        var filter = ""
-        let afterOperation = skipSpaces(position)
-        if afterOperation > position {
-            position = afterOperation
-            let filterStart = position
-            guard let filterEnd = filterEndIndex(in: scalars, from: filterStart) else { return nil }
-            position = filterEnd
-            filter = String(String.UnicodeScalarView(scalars[filterStart..<position]))
+        var operations: [String] = []
+        while position < close {
+            let end = skip(scalars, from: position, while: isOperationScalar)
+            let word = String(String.UnicodeScalarView(scalars[position..<end]))
+            // A word that is no known operation filters all operations before it.
+            guard end > position, operations.isEmpty || Self.isOperation(word) else { break }
+            operations.append(word)
+            position = skip(scalars, from: end, while: isSpace)
+            guard Self.isOperation(word) else { break }
         }
+        guard !operations.isEmpty else { return nil }
 
-        guard position < scalars.count, scalars[position] == ")" else { return nil }
-        return (Rule(action: action, operation: operation, filter: filter), position + 1)
+        let filter = String(String.UnicodeScalarView(scalars[position..<close]))
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return operations.map { Rule(action: action, operation: $0, filter: filter) }
+    }
+
+    /// Past leading `(with ...)` groups, which say how a rule acts, not what it covers.
+    private func skipModifiers(_ scalars: [Unicode.Scalar], from start: Int, closing: [Int: Int]) -> Int {
+        var position = start
+        while let close = closing[position], scalars[position...].starts(with: "(with ".unicodeScalars) {
+            position = skip(scalars, from: close + 1, while: isSpace)
+        }
+        return position
+    }
+
+    /// Beginnings of the operation names in SBPL.
+    private static let operationFamilies = [
+        "file-", "mach-", "network", "iokit", "process", "sysctl", "signal", "system-", "ipc-",
+        "appleevent-", "user-preference", "file*", "hid-", "device-", "distributed-notification-",
+        "job-creation", "lsopen", "authorization-", "generic-issue-extension", "darwin-notification-",
+        "pseudo-tty", "nvram", "socket-", "syscall", "dynamic-code-generation", "boot-arg-", "fs-",
+        "storage-", "opendirectory-", "load-unsigned-code", "qtn-",
+    ]
+
+    private static func isOperation(_ word: String) -> Bool {
+        // Profiles name filter variables like operations (`mach-filter`).
+        word == "default" || !word.hasSuffix("-filter") && operationFamilies.contains(where: word.hasPrefix)
+    }
+
+    private func skip(
+        _ scalars: [Unicode.Scalar],
+        from start: Int,
+        while matches: (Unicode.Scalar) -> Bool
+    ) -> Int {
+        var position = start
+        while position < scalars.count, matches(scalars[position]) { position += 1 }
+        return position
+    }
+
+    private func isSpace(_ scalar: Unicode.Scalar) -> Bool { scalar.properties.isWhitespace }
+
+    private func isOperationScalar(_ scalar: Unicode.Scalar) -> Bool {
+        scalar == "_" || scalar == "-" || scalar == "*"
+            || scalar.properties.isAlphabetic
+            || scalar.properties.numericType != nil
     }
 
     private func ruleAction(in scalars: [Unicode.Scalar], at start: Int) -> (String, Int)? {
@@ -107,24 +181,6 @@ public struct SandboxProfileParser {
             if end <= scalars.count, String(String.UnicodeScalarView(scalars[start..<end])) == candidate {
                 return (candidate, end)
             }
-        }
-        return nil
-    }
-
-    /// Locate the closing directive parenthesis without consuming it.
-    private func filterEndIndex(in scalars: [Unicode.Scalar], from start: Int) -> Int? {
-        var position = start
-        var depth = 0
-        while position < scalars.count {
-            let scalar = scalars[position]
-            if scalar == "(" {
-                depth += 1
-                if depth > 2 { return nil }
-            } else if scalar == ")" {
-                if depth == 0 { return position }
-                depth -= 1
-            }
-            position += 1
         }
         return nil
     }

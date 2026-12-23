@@ -14,7 +14,7 @@ public struct ForensicsEngine: Sendable {
     }
 
     /// Parses and returns per-artifact read/parse failure notes alongside the events.
-    /// Failure notes come from the process-wide `ArtifactIO.failures` log, which is reset at the start of each run.
+    /// Each run records into its own log; its notes are then passed on to the caller's `ArtifactIO.failures`.
     public func parseCollectingFailures(
         source: ImageSource,
         plugins: [String]? = nil
@@ -26,13 +26,13 @@ public struct ForensicsEngine: Sendable {
         } else {
             selected = runtime.parsers
         }
-        ArtifactIO.failures.reset()
-        var all: [EventEnvelope] = []
-        for parser in selected {
-            let events = try parser.parse(source: source)
-            all.append(contentsOf: events)
+        let log = ArtifactFailureLog()
+        let callerLog = ArtifactIO.failures
+        defer { log.forward(to: callerLog) }
+        let all = try ArtifactIO.$failures.withValue(log) {
+            try ArtifactRoot.sharingWalk { try selected.flatMap { try $0.parse(source: source) } }
         }
-        return (TimelineMerger.merge(all), ArtifactIO.failures.snapshot())
+        return (TimelineMerger.merge(all), log.snapshot())
     }
 
     /// Emit parsed events through an application-provided sink.

@@ -12,11 +12,13 @@ MATCH (x:XPC_Service)
 WHERE coalesce(x.has_client_verification, false) = false
   AND size(x.mach_services) > 0
 OPTIONAL MATCH (a:Application)-[:COMMUNICATES_WITH]->(x)
-RETURN x.label                     AS xpc_label,
+WITH x, collect(DISTINCT a.name) AS connected_apps
+RETURN x.hostname                  AS hostname,
+       x.label                     AS xpc_label,
        x.program                   AS program,
        x.type                      AS service_type,
        x.user                      AS runs_as,
        x.mach_services             AS mach_services,
-       collect(DISTINCT a.name)    AS connected_apps,
+       connected_apps,
        size(x.entitlements)        AS entitlement_count
 ORDER BY x.type DESC, x.label ASC

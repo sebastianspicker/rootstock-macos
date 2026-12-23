@@ -44,7 +44,8 @@ public struct TCCCollector: Collector {
         var notes: [String] = [
             "Non-prompting FDA/TCC heuristics only - no UI, no Keychain, no TCC.db content read",
         ]
-        let databases = Self.tccDatabaseSignals(fileManager: fm, home: home, notes: &notes)
+        let databases = Self.tccDatabaseSignals(
+            fileManager: fm, home: home, systemDatabasePath: MacSecurityPaths.systemTCCDatabase, notes: &notes)
         let folders = Self.folderListability(fileManager: fm, home: home, notes: &notes)
         let fda = Self.fdaSensitivePaths(fileManager: fm, home: home, notes: &notes)
 
@@ -68,7 +69,7 @@ public struct TCCCollector: Collector {
         )
 
         let probeMethod =
-            "tcc_db_readable+desktop_docs_downloads_listability+fda_sensitive_paths(calendars,reminders,containers)+mditem_spotlight_attrs"
+            "tcc_db_readable+desktop_docs_downloads_listability+fda_protected_paths(safari,mail,messages,cookies)+mditem_spotlight_attrs"
 
         var state = CollectedState()
         state.tcc = TCCState(
@@ -92,10 +93,11 @@ public struct TCCCollector: Collector {
     private static func tccDatabaseSignals(
         fileManager: FileManager,
         home: URL,
+        systemDatabasePath: String,
         notes: inout [String]
     ) -> TCCDatabaseSignals {
         let userDatabase = MacSecurityPaths.userTCCDatabase(home: home)
-        let systemDatabase = URL(fileURLWithPath: MacSecurityPaths.systemTCCDatabase)
+        let systemDatabase = URL(fileURLWithPath: systemDatabasePath)
         let userExists = fileManager.fileExists(atPath: userDatabase.path)
         let userReadable = fileManager.isReadableFile(atPath: userDatabase.path)
         let systemExists = fileManager.fileExists(atPath: systemDatabase.path)
@@ -134,6 +136,21 @@ public struct TCCCollector: Collector {
         return FoldersProbe(listable: listable, unlistable: unlistable, paths: probes.map { $0.1.path })
     }
 
+    /// The likelihood over the given home and system database, without the rest of the probes.
+    static func fullDiskAccessLikely(home: URL, systemDatabasePath: String) -> Bool? {
+        var notes: [String] = []
+        let fm = FileManager.default
+        let databases = tccDatabaseSignals(
+            fileManager: fm, home: home, systemDatabasePath: systemDatabasePath, notes: &notes)
+        let fda = fdaSensitivePaths(fileManager: fm, home: home, notes: &notes)
+        return fullDiskAccessLikelihood(databases: databases, fda: fda, notes: &notes)
+    }
+
+    /// Only these need Full Disk Access; the other probes are listable without it on some Macs.
+    private static let protectedProbes: Set<String> = [
+        "Safari History.db", "Mail", "Messages chat.db", "Cookies",
+    ]
+
     private static func fdaSensitivePaths(
         fileManager: FileManager,
         home: URL,
@@ -153,19 +170,19 @@ public struct TCCCollector: Collector {
         var denied = 0
         var missing = 0
         for (label, url) in probes {
-            let result = fdaReadability(of: url, fileManager: fileManager)
-            switch result {
+            let counts = protectedProbes.contains(label) ? 1 : 0
+            switch fdaReadability(of: url, fileManager: fileManager) {
             case .readable:
-                readable += 1
+                readable += counts
                 notes.append("FDA-sensitive \(label): readable path=\(url.path)")
             case .listable:
-                readable += 1
+                readable += counts
                 notes.append("FDA-sensitive \(label): listable path=\(url.path)")
             case .denied(let reason):
-                denied += 1
+                denied += counts
                 notes.append("FDA-sensitive \(label): \(reason) path=\(url.path)")
             case .missing:
-                missing += 1
+                missing += counts
                 notes.append("FDA-sensitive \(label): missing path=\(url.path)")
             }
         }

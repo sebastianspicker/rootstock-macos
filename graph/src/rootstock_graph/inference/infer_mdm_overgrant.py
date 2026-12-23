@@ -12,16 +12,7 @@ from __future__ import annotations
 
 from neo4j import Session
 
-# Bundle IDs of common scripting interpreters that should not have FDA via MDM
-_SCRIPTING_INTERPRETERS = [
-    "com.apple.Terminal",
-    "org.python.python",
-    "com.apple.ScriptEditor2",
-    "com.apple.osascript",
-    "com.googlecode.iterm2",
-    "io.alacritty",
-    "com.github.wez.wezterm",
-]
+from ..constants import SCRIPTING_INTERPRETERS
 
 
 def infer(session: Session) -> int:
@@ -34,12 +25,13 @@ def infer(session: Session) -> int:
         MATCH (m:MDM_Profile)-[c:CONFIGURES]->(t:TCC_Permission)
         WHERE c.allowed = true
           AND c.bundle_id IN $interpreters
+          AND EXISTS { MATCH (m)-[:INSTALLED_ON]->(:Computer) }
         MERGE (m)-[r:MDM_OVERGRANT]->(t)
         SET r.inferred = true,
             r.flagged_bundle_id = c.bundle_id,
             r.reason = 'scripting_interpreter_with_tcc_grant'
         RETURN count(r) AS n
         """,
-        interpreters=_SCRIPTING_INTERPRETERS,
+        interpreters=list(SCRIPTING_INTERPRETERS),
     )
     return result.single()["n"]

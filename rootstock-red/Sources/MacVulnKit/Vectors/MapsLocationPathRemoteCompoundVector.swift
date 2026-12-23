@@ -12,7 +12,7 @@ public struct MapsLocationPathRemoteCompoundVector: Check {
         let b = s?.mapsCachePaths.count ?? 0
         guard a >= 1, b >= 1 || a >= 2 else { return [] }
         let compound = RemoteCompoundSignals(state: state)
-        guard admitsRemoteCompound(compound, primaryCount: a, secondaryCount: b) else { return [] }
+        guard compound.remote else { return [] }
         var evidence: [Evidence] = [
             Evidence(type: "maps_location_path_compound", detail: "a=\(a) b=\(b) remote=\(compound.remote) fda=\(compound.fullDiskAccess) sensorThin=\(compound.sensorThin)"),
         ]
@@ -22,9 +22,8 @@ public struct MapsLocationPathRemoteCompoundVector: Check {
             }
         }
         evidence.append(Evidence(type: "honesty", detail: "never dumps location history or spoofs CoreLocation positions."))
-        let severity = compound.severity
-        return [Finding(id: Self.id, title: compound.remote ? "Maps location residual × remote compound" : "Maps location residual × impact compound", severity: severity, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1011", "T1083", "T1005"], remediation: [
-                "Prioritize hosts co-locating Maps location residual with remote/FDA amplifiers",
+        return [Finding(id: Self.id, title: "Maps location residual × remote compound", severity: .info, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1011", "T1083", "T1005"], remediation: [
+                "Prioritize hosts co-locating Maps location residual with remote access",
                 "Use corresponding lab plans under ROE for purple validation",
                 "OPSEC: path-to-impact ranking only - not an auto-exploit chain",
             ], falsePositiveNotes: "Developer hosts may co-locate dual-use paths; rank production remote hosts first."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 27, esfExpected: ["OPEN", "EXEC", "READ"]))]

@@ -14,19 +14,19 @@ public struct SafariParser: ArtifactParser {
         for db in root.enumerate(matching: {
             $0.lastPathComponent == "History.db" && root.relativePath($0).contains("Safari")
         }) {
-            events.append(contentsOf: ArtifactIO.attempt(db) { try parseHistoryDB(db) })
+            events.append(contentsOf: ArtifactIO.attempt(db) { try parseHistoryDB(db, root: root) })
         }
 
         for plist in root.enumerate(matching: {
             $0.lastPathComponent == "Downloads.plist" && root.relativePath($0).contains("Safari")
         }) {
-            events.append(contentsOf: parseDownloadsPlist(plist))
+            events.append(contentsOf: parseDownloadsPlist(plist, root: root))
         }
 
         return events
     }
 
-    private func parseHistoryDB(_ url: URL) throws -> [EventEnvelope] {
+    private func parseHistoryDB(_ url: URL, root: ArtifactRoot) throws -> [EventEnvelope] {
         let reader = try SQLiteReader(url: url)
         guard try reader.tableExists("history_visits"),
               try reader.tableExists("history_items")
@@ -50,7 +50,7 @@ public struct SafariParser: ArtifactParser {
             let urlString = row["url"] ?? ""
             let title = row["title"] ?? ""
             let when = Epochs.dateFromMacAbsolute(row["visit_time"] ?? "")
-            return EventEnvelope(
+            return parsedEvent(
                 identity: EventEnvelope.Identity(
                     kind: "browser.visit",
                     label: "SAFARI"
@@ -70,7 +70,7 @@ public struct SafariParser: ArtifactParser {
                     "browser.visit_count": row["visit_count"] ?? "",
                     "browser.visit_id": row["visit_id"] ?? "",
                     FieldTaxonomy.eventType: "browser.visit",
-                    FieldTaxonomy.userName: inferUser(from: url) ?? "",
+                    FieldTaxonomy.userName: root.user(of: url) ?? "",
                 ],
                     provenance: ArtifactRoot.pathKey(url),
                     confidence: 0.95
@@ -79,21 +79,22 @@ public struct SafariParser: ArtifactParser {
         }
     }
 
-    private func parseDownloadsPlist(_ url: URL) -> [EventEnvelope] {
-        guard let data = ArtifactIO.data(contentsOf: url), let entries = downloadEntries(from: data) else { return [] }
-        return entries.compactMap { downloadEvent(from: $0, sourceURL: url) }
+    private func parseDownloadsPlist(_ url: URL, root: ArtifactRoot) -> [EventEnvelope] {
+        guard let object = ArtifactIO.plistObject(contentsOf: url) else { return [] }
+        let entries = ArtifactIO.requiredRecordList(in: object, keys: ["DownloadHistory"], of: url)
+        return entries.compactMap { downloadEvent(from: $0, sourceURL: url, root: root) }
     }
 
-    private func downloadEntries(from data: Data) -> [[String: Any]]? {
-        if let dict = ArtifactIO.plistDict(from: data) { return dict["DownloadHistory"] as? [[String: Any]] }
-        return ArtifactIO.plistArray(from: data)
-    }
-
-    private func downloadEvent(from entry: [String: Any], sourceURL: URL) -> EventEnvelope? {
+    private func downloadEvent(from entry: [String: Any], sourceURL: URL, root: ArtifactRoot) -> EventEnvelope? {
         let remote = stringValue(entry["DownloadEntryURL"]) ?? stringValue(entry["URL"]) ?? ""
         let path = stringValue(entry["DownloadEntryPath"]) ?? stringValue(entry["DownloadEntryPathRaw"]) ?? ""
         guard !remote.isEmpty || !path.isEmpty else { return nil }
-        return EventEnvelope(identity: EventEnvelope.Identity(kind: "browser.download", label: "SAFARI"), capture: EventEnvelope.Capture(source: .parser, eventTime: Date(timeIntervalSince1970: 0), collectedAt: Date()), payload: EventEnvelope.Payload(entityRefs: downloadReferences(path: path, remote: remote), properties: downloadFields(path: path, remote: remote, sourceURL: sourceURL), provenance: ArtifactRoot.pathKey(sourceURL), confidence: 0.9))
+        return parsedEvent(identity: EventEnvelope.Identity(kind: "browser.download", label: "SAFARI"), capture: EventEnvelope.Capture(source: .parser, eventTime: downloadTime(entry), collectedAt: Date()), payload: EventEnvelope.Payload(entityRefs: downloadReferences(path: path, remote: remote), properties: downloadFields(path: path, remote: remote, sourceURL: sourceURL, root: root), provenance: ArtifactRoot.pathKey(sourceURL), confidence: 0.9))
+    }
+
+    private func downloadTime(_ entry: [String: Any]) -> Date {
+        firstDate(entry["DownloadEntryDateAddedKey"], entry["DownloadEntryDateFinishedKey"])
+            ?? Date(timeIntervalSince1970: 0)
     }
 
     private func downloadReferences(path: String, remote: String) -> [EntityID] {
@@ -103,7 +104,7 @@ public struct SafariParser: ArtifactParser {
         return refs
     }
 
-    private func downloadFields(path: String, remote: String, sourceURL: URL) -> [String: String] {
-        ["browser.engine": "safari", "browser.download_url": remote, "browser.download_path": path, FieldTaxonomy.filePath: path, FieldTaxonomy.eventType: "browser.download", FieldTaxonomy.userName: inferUser(from: sourceURL) ?? ""]
+    private func downloadFields(path: String, remote: String, sourceURL: URL, root: ArtifactRoot) -> [String: String] {
+        ["browser.engine": "safari", "browser.download_url": remote, "browser.download_path": path, FieldTaxonomy.filePath: path, FieldTaxonomy.eventType: "browser.download", FieldTaxonomy.userName: root.user(of: sourceURL) ?? ""]
     }
 }

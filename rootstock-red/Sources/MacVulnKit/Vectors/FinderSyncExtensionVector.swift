@@ -12,8 +12,7 @@ public struct FinderSyncExtensionVector: Check {
         let b = s?.appScriptPaths.count ?? 0
         let c = s?.finderPrefPaths.count ?? 0
         let surface = s?.finderSyncSurfacePresent == true || a + b + c >= 2
-        let note = state.collectorNotes["collect.finder_sync_extension"] != nil
-        guard surface || note else { return [] }
+        guard surface else { return [] }
         guard a >= 1 || b >= 1 else { return [] }
         let compound = RemoteCompoundSignals(state: state)
         var evidence: [Evidence] = [
@@ -24,12 +23,11 @@ public struct FinderSyncExtensionVector: Check {
             evidence += VectorEvidence.notes(s.notes, type: "finder_sync_extension_note", limit: 4)
         }
         evidence.append(Evidence(type: "honesty", detail: "Assess never installs Finder Sync extensions or rewrites Finder preferences for abuse."))
-        let severity = compound.surfaceSeverity(pathPairCount: a + b)
-        return [Finding(id: Self.id, title: compound.remote ? "Finder Sync dual-use with remote amplifier" : "Finder Sync extension dual-use surface", severity: severity, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1546", "T1176", "T1059"], remediation: [
+        return [Finding(id: Self.id, title: compound.remote ? "Finder Sync dual-use with remote amplifier" : "Finder Sync extension dual-use surface", severity: .info, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1546", "T1176", "T1059"], remediation: [
                 "Inventory and baseline Finder Sync dual-use paths via MDM/EDR",
                 "Correlate unexpected co-presence with delivery timelines",
-                "Prioritize hosts with remote/FDA amplifiers",
+                "Prioritize hosts with remote access enabled",
                 "OPSEC: Rootstock Red never installs Finder Sync extensions or rewrites Finder preferences for abuse",
-            ], falsePositiveNotes: "Stock paths often exist. Elevate multi-path co-presence with remote/FDA."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 25, esfExpected: ["OPEN", "READ", "EXEC"]))]
+            ], falsePositiveNotes: "Stock paths often exist. Only remote access raises them."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 25, esfExpected: ["OPEN", "READ", "EXEC"]))]
     }
 }

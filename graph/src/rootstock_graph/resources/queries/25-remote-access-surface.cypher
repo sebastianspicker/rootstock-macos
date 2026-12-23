@@ -13,10 +13,12 @@ OPTIONAL MATCH (svc)-[:ACCESSIBLE_BY]->(u:User)
 WITH svc, collect(DISTINCT u.name) AS remote_users
 // Find injectable apps available to any user on this system
 OPTIONAL MATCH (:Application {bundle_id: 'attacker.payload'})-[inj:CAN_INJECT_INTO]->(app:Application)
+              -[:INSTALLED_ON]->(:Computer {host_key: svc.host_key})
 WITH svc, remote_users,
      collect(DISTINCT app.name)           AS injectable_apps,
      collect(DISTINCT inj.method)         AS injection_methods
-RETURN svc.service                        AS service,
+RETURN svc.hostname                       AS hostname,
+       svc.service                        AS service,
        svc.port                           AS port,
        remote_users,
        size(remote_users)                 AS remote_user_count,

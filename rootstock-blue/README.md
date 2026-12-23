@@ -10,7 +10,8 @@ evaluates local detection rules, and exports JSONL or Markdown.
 > certify where evidence came from. Parser compatibility varies by macOS and
 > artifact version. A write journal makes interrupted case updates
 > fail verification; it does not make a multi-file update atomic or durable
-> across power loss.
+> across power loss. `case unlock` clears only the lock of a write that was
+> stopped before it changed anything ([case format](docs/case-package-v0.md)).
 
 ## What it does
 
@@ -79,11 +80,25 @@ $BIN report markdown "$CASE" /tmp/rootstock-blue-report.md
 $BIN case verify "$CASE"
 ```
 
+`parse` and the `ir` commands list the artifacts they could not read or parse and
+exit non-zero after writing what they could.
+A store that is present and not read is printed as a `note:` and does not change
+the exit code. The source must be the top of the evidence tree (the folder that
+holds `Users`, `Library` or `private`); `parse` says so when it finds nothing. `security_posture.json` is a prepared
+input, not a macOS file: where a macOS file states the same control, the file
+wins and a different prepared value is reported as a conflict.
+
 The one-step offline path is:
 
 ```bash
 $BIN ir triage --case "$CASE" --source "$FIX" --offline
 ```
+
+No collection copies shell history unless you name it:
+`collect shell-history` copies the zsh, bash and fish histories and session
+folders of every user and of root. History can hold passwords and tokens typed on
+the command line. The triage and user-activity collections say that they left it
+out.
 
 Case packages and reports can contain sensitive host, identity, browser,
 software, and security-control metadata. Do not commit real output.
@@ -101,6 +116,19 @@ $BIN import findings-jsonl ../rootstock-red/Fixtures/sample_findings.jsonl \
 The Red findings importer expects one JSON object on each non-blank line. It
 validates the complete input before writing to the case, so a malformed line
 does not leave a partial import. Fix or remove the line and retry.
+
+`import scan-json` reads the scan's identity, `tcc_grants`, `launch_items` and
+`errors`. Other sections of a scan are not imported. Unusable elements and fields
+in those sections, and the scan's own errors, are printed as warnings and kept in
+the custody record.
+
+The family export holds one Host per imported scan. A hardening finding leaves it
+only when a later check of the same control reports `pass` (or `info`). The
+checks for SIP, the firewall, Gatekeeper, FileVault, remote access, accounts,
+software updates, Lockdown Mode and system extensions report `pass` when they
+read their evidence and found nothing wrong. Most other checks emit nothing when
+all is well, and nothing when their data is missing, so a problem that was fixed
+can stay in the export until such a `pass` exists.
 
 Export a family artifact for validation or import by the core graph:
 

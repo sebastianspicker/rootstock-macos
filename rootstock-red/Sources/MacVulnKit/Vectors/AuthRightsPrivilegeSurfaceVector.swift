@@ -13,14 +13,14 @@ public struct AuthRightsPrivilegeSurfaceVector: Check {
 
     public func evaluate(state: CollectedState, context: EvaluationContext) async throws -> [Finding] {
         guard let auth = eligibleAuth(in: state) else {
-            return state.collectorNotes["collect.auth_rights"] == nil ? [] : [Self.findingFromNotes(state: state)]
+            return []
         }
         let sipOff = state.protections?.sipEnabled == false
         let nonRoot = state.host?.isRoot == false
         return [Self.finding(
             auth: auth,
             evidence: evidence(for: auth, sipOff: sipOff, nonRoot: nonRoot),
-            severity: sipOff && auth.authDbPresent == true ? .medium : .low,
+            severity: .info,
             sipOff: sipOff
         )]
     }
@@ -71,15 +71,6 @@ private func eligibleAuth(in state: CollectedState) -> AuthRightsState? {
                 "Restrict who may run installer / PackageKit workflows on high-value hosts",
                 "OPSEC: Rootstock Red never edits auth.db or injects authorization rights",
             ], falsePositiveNotes: "auth.db and PackageKit exist on nearly all macOS installs; severity rises only with compounds (SIP off, custom rights hints)."), runtime: .init(confidence: .low, dryRunSafe: true, opsecScore: 18, esfExpected: ["OPEN", "WRITE"]))
-    }
-
-    private static func findingFromNotes(state: CollectedState) -> Finding {
-        Finding(id: id, title: "Authorization rights surface (collector note only)", severity: .info, category: .auth, resolution: .init(evidence: [
-                Evidence(
-                    type: "collector_note",
-                    detail: state.collectorNotes["collect.auth_rights"] ?? ""
-                ),
-            ], attackTechniques: ["T1548"], remediation: ["Re-run assess with auth rights collector for typed state"]), runtime: .init(confidence: .low, dryRunSafe: true, opsecScore: 10, esfExpected: ["OPEN"]))
     }
 
 }

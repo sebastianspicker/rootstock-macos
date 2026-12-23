@@ -24,7 +24,7 @@ public struct TCCESFVisibilityDepthCollector: Collector {
         "/usr/bin/sqlite3",
         "/usr/bin/fs_usage",
         "/usr/sbin/system_profiler",
-        "/System/Library/Frameworks/EndpointSecurity.framework",
+        ESFEndpointSecurityCollector.endpointSecurityDaemon,
         "/Library/Developer/CommandLineTools/usr/bin/eslogger",
     ]
 

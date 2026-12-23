@@ -1,7 +1,7 @@
 id: sample.finder_sync_extension
 title: Finder Sync extension dual-use surface surface present
-severity: high
-description: Finder Sync dual-use markers indicate IR surface.
+severity: low
+description: Finder Sync dual-use markers indicate IR surface. Presence marker: every finder.sync_ext record matches.
 attack_techniques:
   - T1546
   - T1176

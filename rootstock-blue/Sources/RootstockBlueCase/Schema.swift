@@ -1,8 +1,33 @@
 import Foundation
+import RootstockBlueCore
+import SQLite3
 
 /// SQLite schema v0 for `.rsbcase/case.sqlite`.
 public enum CaseSchema {
     public static let version = 0
+
+    /// Created for later versions; nothing fills them yet.
+    public static let reservedTables = [
+        "sources", "processes", "file_events", "findings", "persistence_items", "tcc_entries",
+    ]
+
+    /// The reserved tables that the first statement of `sql` reads, with the names resolved by
+    /// SQLite: without such a table the statement no longer prepares. It is only prepared,
+    /// against empty databases in memory.
+    public static func reservedTables(readBy sql: String) throws -> [String] {
+        guard try prepares(sql, without: nil) else { return [] }
+        return try reservedTables.filter { try !prepares(sql, without: $0) }
+    }
+
+    private static func prepares(_ sql: String, without table: String?) throws -> Bool {
+        let db = try SQLiteSupport.open(path: ":memory:", flags: SQLITE_OPEN_CREATE | SQLITE_OPEN_READWRITE)
+        defer { SQLiteSupport.close(db) }
+        for create in createStatements { try SQLiteSupport.exec(db, sql: create) }
+        if let table { try SQLiteSupport.exec(db, sql: "DROP TABLE \(table);") }
+        var statement: OpaquePointer?
+        defer { sqlite3_finalize(statement) }
+        return sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK
+    }
 
     public static let createStatements: [String] = [
         """

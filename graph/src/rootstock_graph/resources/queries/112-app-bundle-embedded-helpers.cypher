@@ -11,7 +11,8 @@ WHERE l.bundle_path IS NOT NULL
 OPTIONAL MATCH (a:Application)-[:PERSISTS_VIA]->(l)
 WHERE l.bundle_path = a.path OR l.bundle_path STARTS WITH a.path + '/'
 WITH l, collect(DISTINCT a.name) AS applications, collect(DISTINCT a.team_id) AS team_ids
-RETURN l.bundle_path        AS bundle_path,
+RETURN l.hostname           AS hostname,
+       l.bundle_path        AS bundle_path,
        applications,
        team_ids,
        l.label              AS label,

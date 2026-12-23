@@ -63,7 +63,7 @@ Which other tools feed the graph, and through which files:
 flowchart LR
     collector[Collector]
     scope[/scope file/] --> cve[cve-scan]
-    cve -->|export v7| rsgraph[Rootstock Graph]
+    cve -->|export v8| rsgraph[Rootstock Graph]
     red[Rootstock Red] -->|family export v1| rsgraph
     red -->|findings JSONL v1| blue[Rootstock Blue]
     artifacts[/copied artifact tree/] --> blue
@@ -253,7 +253,9 @@ Imported edges record observed facts from the scan; inferred edges such as
 proof. `AFFECTED_BY` is used only for fresh, complete NVD version matches;
 weaker NVD matches use `HAS_CVE_CANDIDATE`. Each label's unique key (for
 example `Application.app_key`, `TCC_Permission.service`,
-`Vulnerability.cve_id`) is defined in `setup_schema.py`.
+`Vulnerability.cve_id`) is defined in `setup_schema.py`. Accounts, launch
+items, files and other per-Mac nodes are keyed by `node_key`, which starts with
+the Mac's host key ([DD-015](design-docs/graph-host-identity.md)).
 
 Where in the code:
 [ingestion/setup_schema.py](../graph/src/rootstock_graph/ingestion/setup_schema.py) (`CONSTRAINTS`),
@@ -279,7 +281,7 @@ inputs, not Python command adapters. CLI commands are declared in
 | Artifact | Canonical contract | Producer | Consumers | Compatibility rule |
 | --- | --- | --- | --- | --- |
 | Collector scan | `contracts/collector-scan/legacy-unversioned.schema.json` | Collector | Graph, Blue | No in-place breaking change; introduce a new versioned artifact instead. Optional additions (such as the host inventory and settings collections) are additive and keep older scans valid. |
-| CVE graph export | `contracts/cve-scan-export/v7/schema.json` | cve-scan | Graph | Reject unsupported schema versions and vocabulary. |
+| CVE graph export | `contracts/cve-scan-export/v8/schema.json` | cve-scan | Graph | Reject unsupported schema versions and vocabulary. |
 | Family open export | `contracts/family-open-export/v1/schema.json` | Red, Blue | Graph | Additive v1 evolution only; reject unsupported versions and endpoints. |
 | Red findings JSONL | `contracts/red-findings-to-blue-jsonl/v1/` | Red | Blue | Preserve required finding fields; Blue may ignore additional fields. |
 
@@ -310,8 +312,9 @@ text agree.
   projection, checksum inventory, and interruption journal. Graph imports do
   not alter case custody.
 - cve-scan scope files and Blue detection/content files are trusted operator
-  inputs. A cve-scan credential command or configured Blue unified-log sidecar
-  can execute another program with the current process identity.
+  inputs. A configured Blue unified-log sidecar can execute another program with
+  the current process identity. cve-scan credential entries can name commands,
+  but this build refuses to run them.
 - Real scans, reports, cases, findings, tokens, database volumes, inventories,
   and screenshots are confidential local artifacts.
 
@@ -341,7 +344,7 @@ How a change is checked and how the public demo is published:
 
 ```mermaid
 flowchart LR
-    pr[PR to main] --> test[test.yml]
+    pr[Dependabot PR or manual start] --> test[test.yml]
     test -->|"scripts/verify release, quality, web"| static[Static lanes]
     test -->|"verify swift-core, swift-family"| swift[Swift builds]
     test -->|"verify graph, cve, shell"| py[Python and shell]
@@ -353,7 +356,9 @@ flowchart LR
 ```
 
 The test jobs call the same `scripts/verify <lane>` you run locally, so a
-green local lane predicts the CI job (Swift jobs skip when no Swift file changed). The Pages demo and `release-check.yml` (which
+green local lane predicts the CI job. They run for Dependabot pull requests and
+manual starts only; other pull requests skip them. The Swift jobs also skip when
+no file that they check changed. The Pages demo and `release-check.yml` (which
 refuses any ref other than `main`) are started by hand; CodeQL and Scorecard
 run as separate workflows. The demo is built from a fictional dataset and
 scans no host.

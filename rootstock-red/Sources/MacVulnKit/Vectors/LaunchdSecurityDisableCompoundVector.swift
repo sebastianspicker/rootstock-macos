@@ -13,22 +13,20 @@ public struct LaunchdSecurityDisableCompoundVector: Check {
         let overrides = lo?.overridePlistPaths.count ?? 0
         let security = lo?.securityDisabledHints.count ?? 0
         guard overrides >= 1 else { return [] }
-        // Compound: override surface + (security hints OR thin sensor OR products absent)
-        let productsAbsent = state.securityProducts.filter(\.present).isEmpty
-        let sensorThin = state.esf?.clientPaths.isEmpty == true
-        guard security >= 1 || productsAbsent || sensorThin else { return [] }
+        // LaunchdOverrideDepthVector rates the disabled labels; this adds the sensor picture.
+        guard security >= 1 else { return [] }
+        let sensorThin = sensorPresence(state) == .none
 
         let sipOff = state.protections?.sipEnabled == false
         let remote =
             state.network?.remoteLoginSSH == true
             || state.network?.screenSharingARD == true
-        let amplified = sipOff || remote || security >= 1
 
         var evidence: [Evidence] = [
             Evidence(
                 type: "launchd_security_disable_compound",
                 detail:
-                    "overrides=\(overrides) securityHints=\(security) productsAbsent=\(productsAbsent) "
+                    "overrides=\(overrides) securityHints=\(security) "
                     + "sensorThin=\(sensorThin) sipOff=\(sipOff) remote=\(remote)"
             ),
         ]
@@ -44,19 +42,8 @@ public struct LaunchdSecurityDisableCompoundVector: Check {
             Evidence(type: "honesty", detail: "Never disables launchd jobs or unloads EDR agents.")
         )
 
-        let severity: Severity
-        if security >= 1 && (sipOff || remote) {
-            severity = .high
-        } else if amplified {
-            severity = .medium
-        } else {
-            severity = .low
-        }
-
         return [
-            Finding(id: Self.id, title: security >= 1
-                    ? "Launchd override × security-product disable compound"
-                    : "Launchd override × sensor-gap compound", severity: severity, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1562.001", "T1489"], remediation: [
+            Finding(id: Self.id, title: "Launchd override × security-product disable compound", severity: .info, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1562.001", "T1489"], remediation: [
                     "IR: verify EDR/Santa/osquery labels not present in disabled.plist",
                     "Correlate launchctl disable events with attacker timeline",
                     "OPSEC: assessment narrative only - not a disable toolkit",

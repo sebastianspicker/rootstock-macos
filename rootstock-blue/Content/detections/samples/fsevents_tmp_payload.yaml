@@ -1,11 +1,11 @@
 id: sample.fsevents_tmp_payload
-title: FSEvents entry for payload under /tmp
+title: FSEvents entry under /tmp
 severity: low
-description: FSEvents export path contains payload.dmg
+description: An FSEvents export lists a path under a tmp directory.
 attack_techniques:
   - T1105
 match:
   event_type: fsevents.entry
   field_contains:
-    file.path: "payload"
+    file.path: "/tmp/"
 fixture: fsevents_tmp_payload.jsonl

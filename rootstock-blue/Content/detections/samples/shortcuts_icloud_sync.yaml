@@ -1,7 +1,7 @@
 id: sample.shortcuts_icloud_sync
 title: Shortcuts iCloud sync residual depth surface present
-severity: high
-description: Shortcuts iCloud sync markers indicate IR surface.
+severity: low
+description: Shortcuts iCloud sync markers indicate IR surface. Presence marker: every shortcuts.icloud record matches.
 attack_techniques:
   - T1059
   - T1530

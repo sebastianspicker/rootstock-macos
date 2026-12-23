@@ -33,12 +33,6 @@ public enum Preflight {
         PreflightReport(items: [
             fullDiskAccessItem(pack: pack, offlineFixtureMode: offlineFixtureMode),
             dataVolumeItem(),
-            PreflightItem(
-                name: "SIP intact",
-                ok: true,
-                detail: "RootstockBlue does not require disabling SIP for production use",
-                required: false
-            ),
         ])
     }
 

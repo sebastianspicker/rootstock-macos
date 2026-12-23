@@ -111,7 +111,8 @@ SHARED_CATEGORY_PREDICATES: dict[str, str] = {
     # profile the same account owns.
     "shell_hooks": """
         EXISTS {
-            MATCH (app)-[:PERSISTS_VIA]->(:LaunchItem)-[:RUNS_AS]->(:User)-[:CAN_INJECT_SHELL]->(:CriticalFile)
+            MATCH (app)-[:PERSISTS_VIA]->(:LaunchItem)-[:RUNS_AS]->(:User)-[i:CAN_INJECT_SHELL]->(:CriticalFile)
+            WHERE i.scan_id = app.scan_id
         }
     """,
     # A sandbox can only be escaped by a sandboxed app; infer_sandbox records the
@@ -142,6 +143,27 @@ SHARED_CATEGORY_PREDICATES: dict[str, str] = {
         }
         AND size(app.injection_methods) > 0
     """,
+    # Only files whose write access would escalate privilege count: a user who
+    # can write their own login keychain or shell profile has no new capability,
+    # a user who can write sudoers, a LaunchDaemon, or the system TCC store does.
+    "file_acl_escalation": f"""
+    EXISTS {{
+        MATCH (app)-[:INSTALLED_ON]->(c:Computer)<-[:LOCAL_TO]-(:User)-[w:CAN_WRITE]->(cf:CriticalFile)
+        WHERE w.scan_id = c.scan_id
+          AND (cf.category IN [{_PRIVILEGED_CRITICAL_FILE_CATEGORIES}]
+               OR EXISTS {{
+                   MATCH (cf)-[f:FOUND_ON]->(c)
+                   WHERE f.is_world_writable = true OR f.is_group_writable = true
+               }})
+    }}
+""",
+    "mdm_risk": """
+    EXISTS {
+        MATCH (m:MDM_Profile)-[:CONFIGURES {bundle_id: app.bundle_id, allowed: true}]->(t:TCC_Permission)
+        MATCH (m)-[:INSTALLED_ON]->(:Computer)<-[:INSTALLED_ON]-(app)
+        MATCH (app)-[:HAS_TCC_GRANT {allowed: true}]->(t)
+    }
+""",
 }
 
 
@@ -174,24 +196,9 @@ RISK_CATEGORY_PREDICATES: dict[str, str] = _category_predicates(
         }
     """,
         "shell_hooks": SHARED_CATEGORY_PREDICATES["shell_hooks"],
-        # Only files whose write access would escalate privilege count: a user who
-        # can write their own login keychain or shell profile has no new capability,
-        # a user who can write sudoers, a LaunchDaemon, or the system TCC store does.
-        "file_acl_escalation": f"""
-        EXISTS {{
-            MATCH (app)-[:INSTALLED_ON]->(:Computer)<-[:LOCAL_TO]-(:User)-[:CAN_WRITE]->(cf:CriticalFile)
-            WHERE cf.category IN [{_PRIVILEGED_CRITICAL_FILE_CATEGORIES}]
-               OR cf.is_world_writable = true
-               OR cf.is_group_writable = true
-        }}
-    """,
+        "file_acl_escalation": SHARED_CATEGORY_PREDICATES["file_acl_escalation"],
         "sandbox_escape": SHARED_CATEGORY_PREDICATES["sandbox_escape"],
-        "mdm_risk": """
-        EXISTS {
-            MATCH (:MDM_Profile)-[:CONFIGURES {bundle_id: app.bundle_id, allowed: true}]->(t:TCC_Permission)
-            MATCH (app)-[:HAS_TCC_GRANT {allowed: true}]->(t)
-        }
-    """,
+        "mdm_risk": SHARED_CATEGORY_PREDICATES["mdm_risk"],
         # launchd sets DYLD_* for the job, loading a library into the app's helper at
         # every start: injection that survives updates and needs no exploit.
         "launchd_env_injection": """
@@ -237,11 +244,7 @@ VULNERABILITY_CATEGORY_PREDICATES: dict[str, str] = _category_predicates(
     """,
         "certificate_hygiene": SHARED_CATEGORY_PREDICATES["certificate_hygiene"],
         "shell_hooks": SHARED_CATEGORY_PREDICATES["shell_hooks"],
-        "file_acl_escalation": """
-        EXISTS {
-            MATCH (app)-[:CAN_WRITE]->(:CriticalFile)
-        }
-    """,
+        "file_acl_escalation": SHARED_CATEGORY_PREDICATES["file_acl_escalation"],
         "esf_bypass": """
         EXISTS {
             MATCH (app)-[:HAS_ENTITLEMENT]->(:Entitlement {name: 'com.apple.developer.endpoint-security.client'})
@@ -254,10 +257,6 @@ VULNERABILITY_CATEGORY_PREDICATES: dict[str, str] = _category_predicates(
         }
     """,
         "sandbox_escape": SHARED_CATEGORY_PREDICATES["sandbox_escape"],
-        "mdm_risk": """
-        EXISTS {
-            MATCH (app)-[:MDM_OVERGRANT]->()
-        }
-    """,
+        "mdm_risk": SHARED_CATEGORY_PREDICATES["mdm_risk"],
     }
 )

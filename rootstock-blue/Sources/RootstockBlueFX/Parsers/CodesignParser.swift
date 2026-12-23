@@ -24,7 +24,7 @@ public struct CodesignParser: ArtifactParser {
             if let url = root.firstExisting([rel]),
                let json = ArtifactIO.jsonObject(contentsOf: url),
                seen.insert(url) {
-                events.append(contentsOf: parseJSONInventory(json, rawRef: ArtifactRoot.pathKey(url)))
+                events.append(contentsOf: parseJSONInventory(json, url: url))
             }
         }
 
@@ -36,25 +36,21 @@ public struct CodesignParser: ArtifactParser {
         }) {
             guard seen.insert(url) else { continue }
             if let json = ArtifactIO.jsonObject(contentsOf: url) {
-                events.append(contentsOf: parseJSONInventory(json, rawRef: ArtifactRoot.pathKey(url)))
+                events.append(contentsOf: parseJSONInventory(json, url: url))
             }
         }
 
         return events
     }
 
-    private func parseJSONInventory(_ json: Any, rawRef: String) -> [EventEnvelope] {
-        var items = ArtifactIO.dictionaryEntries(
+    private func parseJSONInventory(_ json: Any, url: URL) -> [EventEnvelope] {
+        let rawRef = ArtifactRoot.pathKey(url)
+        return ArtifactIO.dictionaryEntries(
             from: json,
             nestedKeys: ["assessments", "items", "binaries", "entries"],
-            identityKeys: ["path", "signed"]
-        )
-        // Preserve prior fallback: bare dict without identity keys still yields one item
-        // when nested keys miss (dictionaryEntries with identityKeys already covers path/signed).
-        if items.isEmpty, let dict = json as? [String: Any], dict["path"] != nil || dict["signed"] != nil {
-            items = [dict]
-        }
-        return items.compactMap { makeEvent(from: $0, rawRef: rawRef) }
+            identityKeys: ["path", "signed"],
+            of: url
+        ).compactMap { makeEvent(from: $0, rawRef: rawRef) }
     }
 
     private struct CodesignFacts {
@@ -70,7 +66,7 @@ public struct CodesignParser: ArtifactParser {
     private func makeEvent(from item: [String: Any], rawRef: String) -> EventEnvelope? {
         guard let facts = codesignFacts(from: item) else { return nil }
         let risk = codesignRiskTags(item: item, facts: facts)
-        return EventEnvelope(
+        return parsedEvent(
             identity: EventEnvelope.Identity(
                 kind: "codesign.assessment",
                 label: "CODESIGN"
@@ -123,8 +119,8 @@ public struct CodesignParser: ArtifactParser {
 
     private func needsUnknownTeamTag(_ facts: CodesignFacts) -> Bool {
         let unknownTeam = facts.teamID.isEmpty || facts.teamID.uppercased() == "UNKNOWN"
-        let suspiciousPath = facts.path.lowercased().contains("evil")
-        let suspiciousID = facts.signingID.lowercased().contains("evil")
+        let suspiciousPath = namesSuspectWord(facts.path, ["evil"])
+        let suspiciousID = namesSuspectWord(facts.signingID, ["evil"])
         return (unknownTeam || suspiciousPath || suspiciousID) && (facts.signed == false || unknownTeam || suspiciousPath)
     }
 

@@ -1,7 +1,7 @@
 id: sample.notification_center_depth
 title: Notification Center residual depth surface present
-severity: high
-description: Notification Center depth markers indicate IR surface.
+severity: low
+description: Notification Center depth markers indicate IR surface. Presence marker: every notification.center record matches.
 attack_techniques:
   - T1518
   - T1083

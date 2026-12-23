@@ -20,19 +20,21 @@ Query metadata is parsed from the comment header in each .cypher file:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import csv
 import io
 import json
-import re
 import sys
 from typing import Any
 
 from tabulate import tabulate
 
-from ..constants import DEFAULT_PARAMS
+from ..constants import DEFAULT_PARAMS, terminal_safe
 from ..paths import package_resource_dir
 from ..cypher import first_cypher_statement, run_query
-from .value_format import list_or_str
+from .query_console import print_empty_query_result, print_query_header, print_row_count
+from .query_header import parse_header, row_limit
+from .value_format import csv_cell, list_or_str
 
 try:
     from neo4j.exceptions import Neo4jError
@@ -45,27 +47,6 @@ except ImportError:
 # ── Query Discovery ───────────────────────────────────────────────────────────
 
 QUERIES_DIR = package_resource_dir("queries")
-
-_HEADER_RE = re.compile(
-    r"^//\s*(?P<key>Name|Purpose|Category|Severity|Parameters|Attack|Use case|CVE|ATT&CK)\s*:\s*(?P<value>.+)$",
-    re.IGNORECASE,
-)
-
-
-def _parse_header(cypher: str) -> dict[str, str]:
-    """Extract metadata from the comment header of a .cypher file."""
-    meta: dict[str, str] = {}
-    for line in cypher.splitlines():
-        line = line.strip()
-        if not line.startswith("//"):
-            if line:  # non-empty, non-comment → stop parsing header
-                break
-            continue  # blank line → skip
-        m = _HEADER_RE.match(line)
-        if m:
-            key = m.group("key").lower().replace(" ", "_")
-            meta[key] = m.group("value").strip()
-    return meta
 
 
 def discover_queries() -> list[dict]:
@@ -80,7 +61,7 @@ def discover_queries() -> list[dict]:
         stem = path.stem  # e.g., "01-injectable-fda-apps"
         qid = stem.split("-")[0]  # e.g., "01"
         cypher = path.read_text(encoding="utf-8")
-        meta = _parse_header(cypher)
+        meta = parse_header(cypher)
         queries.append(
             {
                 "id": qid,
@@ -94,6 +75,9 @@ def discover_queries() -> list[dict]:
                 "parameters": meta.get("parameters", "none"),
                 "cve": meta.get("cve", ""),
                 "mitre_attack": meta.get("att&ck", ""),
+                "prerequisites": meta.get("prerequisites", ""),
+                "data_gap": meta.get("data_gap", ""),
+                "row_limit": row_limit(cypher),
             }
         )
     return queries
@@ -111,31 +95,29 @@ def find_query(queries: list[dict], query_id: str) -> dict | None:
 # ── Query Execution ───────────────────────────────────────────────────────────
 
 
-def _coerce_param_value(value: str) -> int | float | str:
-    """Convert parameter values to numbers when possible."""
-    for converter in (int, float):
-        try:
-            return converter(value)
-        except ValueError:
-            continue
-    return value
+def _coerce_param_value(value: str, default: object) -> int | float | str:
+    """Convert only where the default is a number; names and ids stay text."""
+    if not isinstance(default, int | float):
+        return value
+    return type(default)(value)
 
 
 def _parse_params(param_args: list[str]) -> dict[str, Any]:
     """
     Parse --param key=value arguments into a dict suitable for neo4j driver.
-    Attempts type coercion: integers and floats are converted automatically.
+    Raises ValueError for malformed, unknown or non-numeric values.
     """
     params: dict[str, Any] = {}
     for arg in param_args:
-        if "=" not in arg:
-            print(
-                f"Warning: ignoring malformed --param '{arg}' (expected key=value)",
-                file=sys.stderr,
-            )
-            continue
-        key, _, value = arg.partition("=")
-        params[key] = _coerce_param_value(value)
+        key, separator, value = arg.partition("=")
+        if not separator:
+            raise ValueError(f"malformed --param '{arg}' (expected key=value)")
+        if key not in DEFAULT_PARAMS:
+            raise ValueError(f"unknown --param '{key}' (known: {', '.join(DEFAULT_PARAMS)})")
+        try:
+            params[key] = _coerce_param_value(value, DEFAULT_PARAMS[key])
+        except ValueError:
+            raise ValueError(f"--param {key} needs a whole number, got '{value}'") from None
     return params
 
 
@@ -145,18 +127,22 @@ def _parse_params(param_args: list[str]) -> dict[str, Any]:
 def format_table(rows: list[dict]) -> str:
     if not rows:
         return "(no results)"
-    headers = list(rows[0].keys())
-    table_rows = [[list_or_str(row.get(h), "") for h in headers] for row in rows]
-    return tabulate(table_rows, headers=headers, tablefmt="simple")
+    keys = list(rows[0].keys())
+    table_rows = [[terminal_safe(list_or_str(row.get(key), "")) for key in keys] for row in rows]
+    headers = [terminal_safe(key) for key in keys]
+    return tabulate(table_rows, headers=headers, tablefmt="simple", disable_numparse=True)
 
 
 def format_json(rows: list[dict]) -> str:
+    return json.dumps(_json_rows(rows), indent=2, default=str)
+
+
+def _json_rows(rows: list[dict]) -> list[dict]:
     # Convert lists to strings for JSON serialisation consistency
-    serialisable = [
+    return [
         {k: (list(v) if isinstance(v, (list, tuple)) else v) for k, v in row.items()}
         for row in rows
     ]
-    return json.dumps(serialisable, indent=2, default=str)
 
 
 def format_csv(rows: list[dict]) -> str:
@@ -167,7 +153,7 @@ def format_csv(rows: list[dict]) -> str:
     writer = csv.DictWriter(buf, fieldnames=headers, extrasaction="ignore")
     writer.writeheader()
     for row in rows:
-        writer.writerow({k: list_or_str(v, "") for k, v in row.items()})
+        writer.writerow({k: csv_cell(v) for k, v in row.items()})
     return buf.getvalue()
 
 
@@ -281,6 +267,7 @@ def cmd_list(queries: list[dict], use_colour: bool = True) -> None:
             rows,
             headers=["ID", "Name", "Category", "Severity", "Parameters"],
             tablefmt="simple",
+            disable_numparse=True,
         )
     )
     print(f"\n{len(queries)} queries in {QUERIES_DIR}")
@@ -307,6 +294,11 @@ def cmd_run(
     exit_code = 0
     formatter = FORMATTERS.get(output_format, format_table)
 
+    # Several results need one document, so they are printed together at the end.
+    collected: dict[str, list[dict]] | None = (
+        {} if len(targets) > 1 and formatter in (format_json, format_csv) else None
+    )
+
     with driver.session() as session:
         completeness_verified, completeness_reason = graph_completeness(session)
         for q in targets:
@@ -317,10 +309,22 @@ def cmd_run(
                 formatter,
                 completeness_verified,
                 completeness_reason,
+                collected=collected,
             ):
                 exit_code = 1
 
+    if collected is not None:
+        _print_collected(collected, formatter)
     return exit_code
+
+
+def _print_collected(collected: dict[str, list[dict]], formatter) -> None:
+    """One JSON object keyed by query id, or CSV tables separated by an empty line."""
+    if formatter is format_json:
+        document = {query_id: _json_rows(rows) for query_id, rows in collected.items()}
+        print(json.dumps(document, indent=2, default=str))
+    else:
+        print("\n".join(format_csv(rows) for rows in collected.values() if rows), end="")
 
 
 def _run_targets(queries: list[dict], query_id: str) -> list[dict] | None:
@@ -334,39 +338,6 @@ def _run_targets(queries: list[dict], query_id: str) -> list[dict] | None:
     return [query]
 
 
-def _print_query_header(query: dict) -> None:
-    print(f"\n{'─' * 60}")
-    print(f"[{query['id']}] {query['name']}")
-    print(f"    Category: {query['category']}  |  Severity: {query['severity']}")
-    if query["purpose"]:
-        print(f"    {query['purpose']}")
-    if query.get("cve"):
-        print(f"    CVE: {query['cve']}")
-    if query.get("mitre_attack"):
-        print(f"    ATT&CK: {query['mitre_attack']}")
-    print(f"{'─' * 60}")
-
-
-def _print_query_rows(rows: list[dict], formatter) -> None:
-    print(formatter(rows))
-    row_word = "row" if len(rows) == 1 else "rows"
-    print(f"\n    {len(rows)} {row_word} returned.")
-
-
-def _print_empty_query_result(
-    query: dict,
-    completeness_verified: bool,
-    completeness_reason: str,
-) -> None:
-    print("    (no results)")
-    if query["severity"] not in ("Critical", "High"):
-        return
-    if completeness_verified:
-        print("    ✓ No findings - this is a positive security result.")
-    else:
-        print(f"    No rows returned; graph completeness not verified ({completeness_reason}).")
-
-
 def _run_one_query(
     session,
     query: dict,
@@ -374,19 +345,40 @@ def _run_one_query(
     formatter,
     completeness_verified: bool,
     completeness_reason: str,
+    collected: dict[str, list[dict]] | None = None,
 ) -> bool:
-    _print_query_header(query)
+    # CSV and JSON are redirected to files, so only the data goes to stdout.
+    data_only = formatter in (format_json, format_csv)
+    with _chatter(data_only):
+        print_query_header(query)
     stmt = first_cypher_statement(query["cypher"])
     try:
         rows = run_query(session, stmt, params)
     except Neo4jError as exc:
         print(f"    ERROR: {exc}", file=sys.stderr)
         return False
-    if rows:
-        _print_query_rows(rows, formatter)
+    if collected is not None:
+        collected[query["id"]] = rows
     else:
-        _print_empty_query_result(query, completeness_verified, completeness_reason)
+        _print_rows(rows, formatter)
+    with _chatter(data_only):
+        if rows:
+            print_row_count(query, rows)
+        else:
+            print_empty_query_result(query, completeness_verified, completeness_reason)
     return True
+
+
+def _print_rows(rows: list[dict], formatter) -> None:
+    if formatter is format_csv:
+        print(formatter(rows), end="")
+    elif formatter is format_json or rows:
+        print(formatter(rows))
+
+
+def _chatter(data_only: bool):
+    """Send banners and counts to stderr when stdout carries data."""
+    return contextlib.redirect_stdout(sys.stderr) if data_only else contextlib.nullcontext()
 
 
 # ── CLI Entry Point ───────────────────────────────────────────────────────────
@@ -434,7 +426,12 @@ examples:
         "--format",
         choices=["table", "json", "csv"],
         default="table",
-        help="Output format (default: table)",
+        help=(
+            "Output format (default: table). csv puts an apostrophe before cells that "
+            "start with = + - @ unless they are plain numbers. With several queries, json "
+            "prints one object keyed by query id and csv one table per query with rows, "
+            "separated by an empty line"
+        ),
     )
     parser.add_argument("--no-color", action="store_true", help="Disable ANSI colour output")
     return parser
@@ -458,9 +455,12 @@ def _run_cli_command(args: argparse.Namespace, parser: argparse.ArgumentParser) 
     if args.run:
         from ..neo4j import connect_from_args
 
-        driver = connect_from_args(args)
+        try:
+            params = {**DEFAULT_PARAMS, **_parse_params(args.param)}
+        except ValueError as exc:
+            parser.error(terminal_safe(exc))
 
-        params = {**DEFAULT_PARAMS, **_parse_params(args.param)}
+        driver = connect_from_args(args)
         exit_code = cmd_run(driver, queries, args.run, params, args.format)
         driver.close()
         return exit_code

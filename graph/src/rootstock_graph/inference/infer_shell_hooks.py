@@ -14,26 +14,19 @@ from __future__ import annotations
 
 from neo4j import Session
 
-from .infer_common_local import LINK_USER_TO_SOLE_COMPUTER
-
 
 def infer(session: Session) -> int:
     """
     Infer shell hook injection paths. Returns edges created.
+
+    Follows the CAN_WRITE edges, so infer_file_acl must have run first.
     Idempotent: uses MERGE, safe to re-run.
     """
     result = session.run(
         """
-        MATCH (cf:CriticalFile)
-        WHERE cf.category = 'shell_hook'
-          AND cf.is_writable_by_non_root = true
-        MERGE (u:User {name: cf.owner})
-        WITH cf, u
-        """
-        + LINK_USER_TO_SOLE_COMPUTER
-        + """
-        WITH cf, u
-        MERGE (u)-[r:CAN_INJECT_SHELL]->(cf)
+        MATCH (u:User)-[w:CAN_WRITE]->(cf:CriticalFile {category: 'shell_hook'})
+        WHERE w.scan_id IS NOT NULL
+        MERGE (u)-[r:CAN_INJECT_SHELL {scan_id: w.scan_id}]->(cf)
         SET r.inferred = true,
             r.reason = 'writable_shell_hook'
         RETURN count(r) AS n

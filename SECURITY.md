@@ -67,16 +67,20 @@ The following are out of scope:
 - Rootstock Red and Rootstock Blue have separate executables, artifacts, and
   component policies. Their optional family bridges are explicit and are not
   enabled by default.
-- cve-scan scope files are trusted executable configuration: credential entries
-  can select commands used for local WinRM helpers or remote SSH collection.
+- Treat cve-scan scope files as trusted executable configuration: credential
+  entries can name commands for local WinRM helpers or remote SSH collection.
+  This build refuses to run them, but the file still selects targets. With
+  `cve-scan scan --allow-local-inventory` the file also selects which fixed
+  local Homebrew, pip, npm and Docker inventory commands run.
   Do not run scope files from unreviewed pull requests or downloads.
 - `ROOTSTOCK_BLUE_ULS_BINARY` selects an external executable that runs with the
   Blue process identity. Use only a locally verified binary that other users cannot replace from the intended upstream project.
 - Red Lab consent flags record an acknowledgement. They do not authenticate
   the operator or prove that someone else authorized the work.
 - Except where a component explicitly enforces owner-only output, local file
-  confidentiality depends on the parent directory and process umask. Use
-  private directories for all real evidence.
+  confidentiality depends on the parent directory and process umask. cve-scan
+  writes its report files with mode 0600; its run directory follows the umask.
+  Use private directories for all real evidence.
 
 ## Research conduct
 

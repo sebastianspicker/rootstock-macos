@@ -141,12 +141,15 @@ class TCCGrantData(BaseModel):
 
     @property
     def auth_reason_label(self) -> str:
+        # Apple does not document these codes; the names come from public research.
         labels = {
-            1: "user_prompt",
-            2: "system_settings",
-            3: "entitlement",
-            4: "mdm",
-            5: "system",
+            1: "error",
+            2: "user_consent",
+            3: "user_set",
+            4: "system_set",
+            5: "service_policy",
+            6: "mdm",
+            11: "entitled",
         }
         return labels.get(self.auth_reason, f"unknown_{self.auth_reason}")
 
@@ -288,6 +291,8 @@ class SudoersRuleData(BaseModel):
     host: str = "ALL"
     command: str = Field(min_length=1)
     nopasswd: bool
+    # Users the command may run as, in sudo's order; None in scans that did not record it.
+    run_as: list[str] | None = None
 
 
 class RunningProcessData(BaseModel):
@@ -376,6 +381,8 @@ class CollectionErrorData(BaseModel):
     source: str = Field(min_length=1)
     message: str = Field(min_length=1)
     recoverable: bool
+    # Explains a value or a limit of the method; nothing failed in the scan.
+    note: bool = False
 
 
 class ComputerData(BaseModel):
@@ -446,6 +453,11 @@ class ScanResult(BaseModel):
     icloud_drive_enabled: PostureFlag = None
     icloud_keychain_enabled: PostureFlag = None
     errors: list[CollectionErrorData] = Field(default_factory=list)
+
+    @property
+    def problems(self) -> list[CollectionErrorData]:
+        """The errors without the notes."""
+        return [error for error in self.errors if not error.note]
 
     @model_validator(mode="after")
     def check_unique_applications(self) -> ScanResult:

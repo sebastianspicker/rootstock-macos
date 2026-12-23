@@ -18,52 +18,27 @@ public struct NotesParser: ArtifactParser {
 
     public init() {}
 
+    private static let exportPaths = [
+        "Library/Preferences/notes_metadata.json",
+        "Library/Preferences/notes_export.json",
+        "Library/Logs/notes_metadata.jsonl"
+    ]
+
+    private static let exportNames: Set<String> = [
+        "notes_metadata.json",
+        "notes_export.json",
+        "notes_metadata.jsonl"
+    ]
+
     public func parse(source: ImageSource) throws -> [EventEnvelope] {
         let root = ArtifactRoot(source: source)
-        var events: [EventEnvelope] = []
-        var seen = PathDeduper()
-
-        for rel in [
-            "Library/Preferences/notes_metadata.json",
-            "Library/Preferences/notes_export.json",
-            "Library/Logs/notes_metadata.jsonl",
-        ] {
-            if let url = root.firstExisting([rel]) {
-                if seen.insert(url) {
-                    events.append(contentsOf: parseFile(at: url))
-                }
-            }
+        return root.artifacts(at: Self.exportPaths, named: Self.exportNames).flatMap { url in
+            ArtifactIO.exportEntries(contentsOf: url, nestedKeys: ["notes", "items"], identityKeys: ["title", "title_marker"])
+                .compactMap { makeEvent(from: $0, sourceURL: url, root: root) }
         }
-
-        for url in root.enumerate(matching: { url in
-            let name = url.lastPathComponent
-            return name == "notes_metadata.json"
-                || name == "notes_export.json"
-                || name == "notes_metadata.jsonl"
-        }) where seen.insert(url) {
-                events.append(contentsOf: parseFile(at: url))
-        }
-
-        return events
     }
 
-    private func parseFile(at url: URL) -> [EventEnvelope] {
-        if url.pathExtension == "jsonl" {
-            return parseJSONL(at: url)
-        }
-        return ArtifactIO.jsonDictionaryEntries(
-            contentsOf: url,
-            nestedKeys: ["notes", "items"],
-            identityKeys: ["title", "title_marker"]
-        ).compactMap { makeEvent(from: $0, sourceURL: url) }
-    }
-
-    private func parseJSONL(at url: URL) -> [EventEnvelope] {
-        ArtifactIO.jsonlDictionaries(contentsOf: url)
-            .compactMap { makeEvent(from: $0, sourceURL: url) }
-    }
-
-    private func makeEvent(from item: [String: Any], sourceURL: URL) -> EventEnvelope? {
+    private func makeEvent(from item: [String: Any], sourceURL: URL, root: ArtifactRoot) -> EventEnvelope? {
         let titleMarker = noteValue(item, keys: ["title_marker", "title", "name"])
         let folder = noteValue(item, keys: ["folder", "account"])
         let cappedTitle = String(titleMarker.prefix(120))
@@ -72,19 +47,19 @@ public struct NotesParser: ArtifactParser {
 
         let risk = riskTags(for: item, title: cappedTitle)
 
-        let user = stringish(item["user"]) ?? inferUser(from: sourceURL.path) ?? ""
+        let user = stringish(item["user"]) ?? root.user(of: sourceURL) ?? ""
         let bodyExported = boolish(item["body_exported"]) == true
         let details = NoteDetails(title: cappedTitle, folder: folder, bodyExported: bodyExported, user: user, risk: risk)
         let fields = noteFields(item, details: details)
 
-        return EventEnvelope(
+        return parsedEvent(
             identity: EventEnvelope.Identity(
                 kind: "notes.metadata",
                 label: "NOTES"
             ),
             capture: EventEnvelope.Capture(
                 source: .parser,
-                eventTime: parseDate(item["modified_at"] ?? item["timestamp"] ?? item["created_at"])
+                eventTime: firstDate(item["modified_at"], item["timestamp"], item["created_at"])
                 ?? Date(timeIntervalSince1970: 0),
                 collectedAt: Date()
             ),
@@ -109,7 +84,7 @@ public struct NotesParser: ArtifactParser {
         } ?? []
         let lower = title.lowercased()
         append("sensitive_title", when: ["password", "credential", "secret", "api key", "private key", "ssn", "wifi password"].contains { lower.contains($0) }, to: &tags)
-        append("suspicious_title", when: ["evil", "c2", "implant"].contains { lower.contains($0) }, to: &tags)
+        append("suspicious_title", when: namesSuspectWord(lower, ["evil", "c2", "implant"]), to: &tags)
         return tags
     }
 

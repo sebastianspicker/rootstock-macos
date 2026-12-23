@@ -5,7 +5,10 @@ description: Gatekeeper user override of assessment policy (not a normal deny/un
 attack_techniques:
   - T1553.001
 match:
-  event_type: gatekeeper.assessment
   field_equals:
     gatekeeper.override: "true"
+  field_in:
+    event.type:
+      - gatekeeper.assessment
+      - ir.posture.gatekeeper_assessment
 fixture: gatekeeper_override.jsonl

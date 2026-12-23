@@ -1,19 +1,18 @@
-import { renderScope } from "./folio-scope";
-import { renderResults } from "./folio-results";
+import { renderScope, type LoadState } from "./folio-scope";
+import { renderResults, shortestPathFigure } from "./folio-results";
 import { renderEvidenceAside } from "./folio-aside";
 import { renderReport, prepareReport, validFilename } from "./folio-report";
 /** Primary scope → evidence → report flow; graph tools remain a separate complete workspace. */
 import type { Controller } from "./runtime";
 import type { QueryResult, ViewerNode } from "./types";
-import { apiFetch, errorMessage } from "./live";
+import { apiFetch, errorMessage, liveRefresh } from "./live";
 import { parseQueryResult } from "./protocol";
 import {
   scopeMetadata,
-  questions,
+  questionLead,
   value,
   nodeName,
   localResult,
-  shortestFdaPath,
   recommendations,
   matchApplication,
   isPartialCollection,
@@ -29,17 +28,12 @@ import {
   intro,
   evidenceTable,
   modeledPath,
-  pathFigure,
   recommendationList,
   themeControl,
   openGraphTools,
 } from "./folio-ui";
 
 type Stage = "scope" | "evidence" | "report" | "complete";
-function questionLead(id: string): string {
-  const question = questions.find((candidate) => candidate.id === id);
-  return question ? `${question.text} ${question.answers}` : "Review the analysis results.";
-}
 const instances = new WeakMap<Controller, EvidenceFolio>();
 export function mountFolio(controller: Controller): void {
   const root = document.getElementById("evidence-folio");
@@ -52,6 +46,9 @@ export function mountFolio(controller: Controller): void {
 export function refreshFolio(controller: Controller): void {
   instances.get(controller)?.reset();
 }
+export function showLoadFailure(controller: Controller, message: string): void {
+  instances.get(controller)?.loadFailed(message);
+}
 
 class EvidenceFolio {
   private stage: Stage = "scope";
@@ -62,6 +59,7 @@ class EvidenceFolio {
   private adviceError = "";
   private busy = false;
   private error = "";
+  private load: LoadState = { message: "", announce: false, retrying: false };
   private generation = 0;
   private format: "markdown" | "html" = "markdown";
   private filename = "rootstock-assessment.md";
@@ -79,12 +77,29 @@ class EvidenceFolio {
   reset(): void {
     this.generation++;
     this.stage = "scope";
-    this.selected = undefined;
-    this.result = undefined;
-    this.advice = undefined;
+    this.clearResult();
     this.busy = false;
     this.error = "";
+    this.load = { message: "", announce: false, retrying: false };
     this.render();
+  }
+  loadFailed(message: string): void {
+    this.load = { message, announce: true, retrying: false };
+    this.render();
+    // Later renders show the same message without announcing it again.
+    this.load.announce = false;
+  }
+  private retryLoad(): void {
+    this.load.retrying = true;
+    this.render();
+    void liveRefresh(this.controller);
+  }
+  /** A result belongs to the question and run that produced it. */
+  private clearResult(): void {
+    this.result = undefined;
+    this.selected = undefined;
+    this.advice = undefined;
+    this.adviceError = "";
   }
   private go(stage: Stage): void {
     this.stage = stage;
@@ -172,11 +187,18 @@ class EvidenceFolio {
       live: this.live,
       busy: this.busy,
       question: this.question,
-      selectQuestion: (value) => {
-        this.question = value;
-      },
+      selectQuestion: (value) => this.selectQuestion(value),
       run: () => void this.run(),
+      load: this.load,
+      retryLoad: () => this.retryLoad(),
     });
+  }
+  private selectQuestion(id: string): void {
+    if (id === this.question) return;
+    this.question = id;
+    this.clearResult();
+    this.error = "";
+    this.render();
   }
   private async query(id: string, params: Record<string, string> = {}): Promise<QueryResult> {
     const response = await apiFetch(this.controller, `/api/queries/${id}/run`, {
@@ -191,9 +213,7 @@ class EvidenceFolio {
     const generation = ++this.generation;
     this.busy = true;
     this.error = "";
-    this.selected = undefined;
-    this.advice = undefined;
-    this.adviceError = "";
+    this.clearResult();
     this.render();
     try {
       const result = this.live
@@ -250,7 +270,12 @@ class EvidenceFolio {
           }),
         );
     } else {
-      this.shortestPathFigure(left);
+      shortestPathFigure(left, {
+        graph: this.graph,
+        live: this.live,
+        question: this.question,
+        result: this.result,
+      });
       this.results(left);
     }
     left.append(warning(this.graph));
@@ -280,19 +305,6 @@ class EvidenceFolio {
       adviceError: this.adviceError,
       retryAdvice: () => void this.loadAdvice(),
     });
-  }
-  /** Question 02 shows the path itself above its one-row result. */
-  private shortestPathFigure(parent: HTMLElement): void {
-    if (this.question !== "02") return;
-    const path = shortestFdaPath(this.graph);
-    if (path.length > 0)
-      parent.append(
-        pathFigure(
-          this.graph,
-          path.map((node) => node.id),
-          "Shortest modeled path to Full Disk Access",
-        ),
-      );
   }
   private results(parent: HTMLElement): void {
     renderResults(parent, {

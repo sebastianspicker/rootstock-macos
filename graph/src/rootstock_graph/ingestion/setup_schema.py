@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import sys
 
+from ..host_identity import HOST_LOCAL_LABELS, NATURAL_KEY_PROPERTY
 from ..neo4j import add_neo4j_args, connect_from_args
 
 # ── Schema definitions ───────────────────────────────────────────────────────
@@ -25,22 +26,10 @@ CONSTRAINTS = [
     ("app_key_unique", "Application", "a.app_key"),
     ("tcc_service_unique", "TCC_Permission", "t.service"),
     ("ent_name_unique", "Entitlement", "e.name"),
-    ("xpc_path_unique", "XPC_Service", "x.path"),
-    ("launch_item_key_unique", "LaunchItem", "l.item_key"),
     ("mdm_id_unique", "MDM_Profile", "m.identifier"),
-    ("user_name_unique", "User", "u.name"),
-    ("group_name_unique", "LocalGroup", "g.name"),
-    ("remote_svc_unique", "RemoteAccessService", "r.service"),
-    ("firewall_name_unique", "FirewallPolicy", "f.name"),
-    ("auth_right_unique", "AuthorizationRight", "ar.name"),
-    ("auth_plugin_unique", "AuthorizationPlugin", "ap.name"),
-    ("sysext_id_unique", "SystemExtension", "se.identifier"),
-    ("sudoers_key_unique", "SudoersRule", "sr.key"),
-    ("critfile_path_unique", "CriticalFile", "cf.path"),
     ("computer_key_unique", "Computer", "c.computer_key"),
     ("ca_sha256_unique", "CertificateAuthority", "ca.sha256"),
     ("bt_device_addr_unique", "BluetoothDevice", "bt.address"),
-    ("kerberos_path_unique", "KerberosArtifact", "ka.path"),
     ("adgroup_name_unique", "ADGroup", "ag.name"),
     ("vuln_cve_unique", "Vulnerability", "v.cve_id"),
     ("technique_id_unique", "AttackTechnique", "t.technique_id"),
@@ -54,6 +43,7 @@ CONSTRAINTS = [
     ("cve_scan_asset_context_id_unique", "AssetContext", "ac.id"),
     ("cve_scan_certificate_id_unique", "Certificate", "cert.id"),
     ("cve_scan_coverage_gap_id_unique", "CoverageGap", "cg.id"),
+    ("cve_scan_export_scope_unique", "CveScanExport", "e.scope_name"),
     ("cve_scan_data_context_id_unique", "DataContext", "dc.id"),
     ("cve_scan_finding_id_unique", "Finding", "f.id"),
     ("cve_scan_host_id_unique", "Host", "h.id"),
@@ -71,12 +61,7 @@ CONSTRAINTS = [
     ("trusted_cert_key_unique", "TrustedCertificate", "tc.certificate_key"),
     ("browser_ext_key_unique", "BrowserExtension", "be.extension_key"),
     ("installed_pkg_key_unique", "InstalledPackage", "ip.package_key"),
-]
-
-# Composite uniqueness constraint (Keychain items keyed by label + kind)
-COMPOSITE_CONSTRAINTS = [
-    ("keychain_label_kind_unique", "Keychain_Item", "k.label", "k.kind"),
-    ("session_terminal_hostname_unique", "LoginSession", "s.terminal", "s.hostname"),
+    *((f"{label.lower()}_node_key_unique", label, "n.node_key") for label in HOST_LOCAL_LABELS),
 ]
 
 LEGACY_CONSTRAINTS = [
@@ -89,6 +74,22 @@ LEGACY_CONSTRAINTS = [
     # LaunchItem / XPC_Service identity moved off `label` (two plists may share one).
     "launch_label_unique",
     "xpc_label_unique",
+    # What exists once per Mac was keyed without the Mac: a second Mac's `root`
+    # could not be created while these stand.
+    "xpc_path_unique",
+    "launch_item_key_unique",
+    "user_name_unique",
+    "group_name_unique",
+    "remote_svc_unique",
+    "firewall_name_unique",
+    "auth_right_unique",
+    "auth_plugin_unique",
+    "sysext_id_unique",
+    "sudoers_key_unique",
+    "critfile_path_unique",
+    "kerberos_path_unique",
+    "keychain_label_kind_unique",
+    "session_terminal_hostname_unique",
 ]
 
 # Additional indexes for query performance (beyond what constraints provide)
@@ -109,6 +110,10 @@ INDEXES = [
     ("app_risk_score", "Application", "a.risk_score"),
     ("computer_hostname", "Computer", "c.hostname"),
     ("sandbox_bundle_id", "SandboxProfile", "sp.bundle_id"),
+    *(
+        (f"{label.lower()}_{prop}", label, f"n.{prop}")
+        for label, prop in NATURAL_KEY_PROPERTY.items()
+    ),
     ("launch_item_label", "LaunchItem", "l.label"),
     ("xpc_service_label", "XPC_Service", "x.label"),
     ("process_scan_id", "Process", "p.scan_id"),
@@ -133,15 +138,6 @@ def apply_schema(session) -> None:
         )
         session.run(stmt)
 
-    for name, label, *props in COMPOSITE_CONSTRAINTS:
-        var = props[0].split(".")[0]
-        prop_list = ", ".join(props)
-        stmt = (
-            f"CREATE CONSTRAINT {name} IF NOT EXISTS "
-            f"FOR ({var}:{label}) REQUIRE ({prop_list}) IS UNIQUE"
-        )
-        session.run(stmt)
-
     for name, label, prop in INDEXES:
         var = prop.split(".")[0]
         prop_name = prop.split(".")[1]
@@ -163,9 +159,6 @@ def main() -> int:
         apply_schema(session)
         for _name, label, prop in CONSTRAINTS:
             print(f"  ✓ UNIQUE {label}.{prop.split('.')[1]}")
-        for _name, label, *props in COMPOSITE_CONSTRAINTS:
-            prop_names = ", ".join(p.split(".")[1] for p in props)
-            print(f"  ✓ UNIQUE {label}.({prop_names})")
         for _name, label, prop in INDEXES:
             print(f"  ✓ INDEX  {label}.{prop.split('.')[1]}")
 

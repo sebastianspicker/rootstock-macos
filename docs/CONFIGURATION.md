@@ -14,6 +14,7 @@ component README for command examples.
 | `NEO4J_READ_USER` | `rootstock-graph-api` and `scripts/verify neo4j` | Required | Separate database account for API reads. On Neo4j Community (the bundled Docker Compose file) every account can write, so this separation is organisational and ad-hoc Cypher is protected by the statement validator. On Enterprise grant it the built-in `reader` role. At startup the API runs a rolled-back `CREATE` as this account and warns when it is not denied. Create the account once as described in the [graph README](../graph/README.md#api-and-viewer). |
 | `ROOTSTOCK_REQUIRE_READONLY_PRINCIPAL` | `rootstock-graph-api` and `scripts/verify neo4j` | Unset | Set to `1` on Neo4j Enterprise to refuse startup (and fail the Neo4j check) unless the read account is denied writes. Leave unset on Community, which has no role-based access control. |
 | `NEO4J_READ_PASSWORD` | `rootstock-graph-api` and `scripts/verify neo4j` | Required | Reader password. Keep it separate from `NEO4J_PASSWORD`; the API and Neo4j check refuse to start without it. |
+| `NVD_API_KEY` | `rootstock-graph-cve-enrichment --fetch` and `graph/pipeline.sh --refresh-cve` | Unset | Optional; raises the NVD rate limit. Sent as a request header, never logged or cached. |
 | `NEO4J_AUTH` | Docker Compose and general graph CLI auth toggle | Compose expects `neo4j/<password>` | `none` disables Neo4j authentication and is unsuitable for real data. |
 | `ROOTSTOCK_API_TOKEN` | `rootstock-graph-api` | Required; at least 32 bytes | One bearer token authorizes all `/api/*` reads and graph-state actions. Store it only in the live viewer session and rotate it if exposed. |
 | `ROOTSTOCK_VERIFY_API_PORT` | `scripts/verify neo4j` | `18080` | Changes only the temporary loopback verification port. |
@@ -35,7 +36,7 @@ for real data.
 | Input | Owner and behavior | Trust requirement |
 | --- | --- | --- |
 | Collector `--modules` and output path | Selects local read-only collectors and one JSON destination | Review destination ownership; `--force` replaces only a regular file and symlinks are refused. |
-| cve-scan scope YAML | Selects local paths, hosts, web targets, credentials, and budgets | Review it as executable configuration. Credential entries can name commands used for local WinRM helpers or remote SSH collection. Run only reviewed scope files from a trusted source. |
+| cve-scan scope YAML | Selects local paths, hosts, web targets, credentials, and budgets | Review it as executable configuration. Credential entries can name commands for local WinRM helpers or remote SSH collection; this build refuses to run them. Local Homebrew, pip, npm and Docker inventory runs fixed commands only with `scan --allow-local-inventory`. Run only reviewed scope files from a trusted source. |
 | cve-scan feed cache or mirror | Supplies vulnerability records and package coordinates | Use operator-controlled directories and review provenance; scan results inherit feed quality. |
 | Red CLI flags | Select assessment profile, output, network opt-in, and lab self-attestation | `--i-am-authorized` is operator acknowledgement, not authentication or proof of authorization. Written authorization remains external. |
 | Blue artifact tree and `.rsbcase` | Supplies evidence and owns custody/integrity state | Use trusted local copies. A valid checksum inventory proves internal consistency, not source authenticity. |
@@ -55,9 +56,10 @@ service settings.
 ## Store real evidence privately
 
 The collector and Blue export commands write owner-only files and check for
-unsafe symlinks or replacement, as described in their READMEs. Other
-reports, Red project directories, cve-scan runs, Neo4j volumes, and Blue case
-files can inherit permissions from the creating process and parent directory.
+unsafe symlinks or replacement, as described in their READMEs. cve-scan writes
+its report files with mode 0600. Other reports, Red project directories,
+cve-scan run directories, Neo4j volumes, and Blue case files can inherit
+permissions from the creating process and parent directory.
 Create them in a private directory with a restrictive umask, avoid shared
 volumes, and protect backups and disposal as confidential evidence.
 
@@ -75,7 +77,8 @@ rules are not an access-control mechanism.
 - `graph/pipeline.sh --refresh-cve` and
   `rootstock-graph-cve-enrichment --fetch` perform explicit feed refreshes.
 - cve-scan network targets, web probes, online feed refresh, and local inventory
-  are controlled by its CLI and reviewed scope file.
+  are controlled by its CLI and reviewed scope file. Local inventory also needs
+  `scan --allow-local-inventory`.
 - Red has no current network client. `--allow-network` is an explicit policy
   input for any future or registered network-capable module, not a
   substitute for code review.

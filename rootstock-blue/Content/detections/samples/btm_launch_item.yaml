@@ -1,7 +1,7 @@
 id: sample.btm_launch_item
-title: BTM launch item add (ES notify)
+title: BTM launch item add (ES notify) (demonstration)
 severity: medium
-description: Live ES NOTIFY_BTM_LAUNCH_ITEM_ADD (agent/daemon login item). Pair with offline BTM parser rule sample.btm_tmp_executable for artifact-root cases.
+description: Demonstration rule. Needs NOTIFY_BTM_LAUNCH_ITEM_ADD events, which only synthetic injection produces; see sample.btm_tmp_executable for artifact trees.
 attack_techniques:
   - T1543.001
   - T1547.015

@@ -1,7 +1,7 @@
 id: sample.url_scheme_handler
 title: URL scheme / document-handler surface present
-severity: high
-description: URL scheme or document-handler markers indicate delivery IR surface (LaunchServices / custom schemes).
+severity: low
+description: URL scheme or document-handler markers indicate delivery IR surface (LaunchServices / custom schemes). Presence marker: every url_scheme.handler record matches.
 attack_techniques:
   - T1204
   - T1546

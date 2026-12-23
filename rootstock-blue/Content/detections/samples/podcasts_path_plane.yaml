@@ -1,7 +1,7 @@
 id: sample.podcasts_path_plane
 title: Podcasts library path residual surface present
-severity: high
-description: Podcasts path plane markers indicate IR surface.
+severity: low
+description: Podcasts path plane markers indicate IR surface. Presence marker: every podcasts.path record matches.
 attack_techniques:
   - T1005
   - T1083

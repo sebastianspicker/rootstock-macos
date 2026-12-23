@@ -23,6 +23,8 @@ class InjectionDiff:
     new_injectable: list[dict] = field(default_factory=list)
     no_longer_injectable: list[dict] = field(default_factory=list)
     methods_changed: list[dict] = field(default_factory=list)
+    # Apps whose signature check failed; they count as neither new nor fixed.
+    not_assessed: list[dict] = field(default_factory=list)
 
 
 @dataclass
@@ -67,6 +69,7 @@ class VulnerabilityDiff:
     new_cve_associations: list[dict] = field(default_factory=list)
     resolved_cve_associations: list[dict] = field(default_factory=list)
     new_kev_entries: list[dict] = field(default_factory=list)
+    kev_status_unknown: bool = False
 
 
 @dataclass
@@ -75,6 +78,15 @@ class FDAExposureDiff:
 
     new_exposure: list[dict] = field(default_factory=list)
     closed_exposure: list[dict] = field(default_factory=list)
+
+
+@dataclass
+class AreaDiff:
+    """Changes in the other durable areas: ``{"area", "item", "fields"}`` rows."""
+
+    added: list[dict] = field(default_factory=list)
+    removed: list[dict] = field(default_factory=list)
+    changed: list[dict] = field(default_factory=list)
 
 
 @dataclass
@@ -95,3 +107,11 @@ class PostureDiff:
     icloud_posture: ICloudPostureDiff = field(default_factory=ICloudPostureDiff)
     vulnerability: VulnerabilityDiff = field(default_factory=VulnerabilityDiff)
     fda_exposure: FDAExposureDiff = field(default_factory=FDAExposureDiff)
+    areas: AreaDiff = field(default_factory=AreaDiff)
+    coverage_warnings: list[str] = field(default_factory=list)
+    # Areas where a removal only means "no longer observed".
+    unobserved_areas: list[str] = field(default_factory=list)
+    # Areas where an addition may only be newly visible.
+    newly_visible_areas: list[str] = field(default_factory=list)
+    # Areas only one scan records, so nothing is said about them.
+    not_comparable_areas: list[str] = field(default_factory=list)

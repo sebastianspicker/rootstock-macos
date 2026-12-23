@@ -12,13 +12,14 @@ WHERE l.launchd_dyld_injection = true
 OPTIONAL MATCH (a:Application)-[:PERSISTS_VIA]->(l)
 OPTIONAL MATCH (l)-[:RUNS_AS]->(u:User)
 WITH l, collect(DISTINCT a.name) AS applications, head(collect(DISTINCT u.name)) AS user_name
-RETURN l.label                       AS label,
+RETURN l.hostname                    AS hostname,
+       l.label                       AS label,
        l.type                        AS type,
        l.path                        AS plist_path,
        l.program                     AS program,
        l.dyld_environment            AS dyld_environment,
        l.environment_variable_names  AS environment_variable_names,
-       coalesce(user_name, CASE WHEN l.type = 'daemon' THEN 'root' END) AS runs_as,
+       coalesce(user_name, l.user, CASE WHEN l.type = 'daemon' THEN 'root' END) AS runs_as,
        l.loaded                      AS loaded,
        l.run_at_load                 AS run_at_load,
        l.plist_writable_by_non_root  AS plist_writable_by_non_root,

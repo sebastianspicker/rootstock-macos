@@ -9,6 +9,8 @@ import HostCommand
 /// `/usr/bin/profiles -L -o stdout-xml` (user-level).
 /// Neither command requires root privileges for listing.
 struct MDMProfileScanner {
+    var invokingUser = SudoSession.invokingUser()
+    var run: ShellCommand = ShellCommandRunner.run
 
     func scan() -> (profiles: [MDMProfile], errors: [String]) {
         var profiles: [MDMProfile] = []
@@ -20,9 +22,13 @@ struct MDMProfileScanner {
         errors.append(contentsOf: computerErrors)
 
         // User-level profiles (typically empty unless user profiles are installed)
-        let (userProfiles, userErrors) = runProfiles(args: ["-L", "-o", "stdout-xml"])
-        profiles.append(contentsOf: userProfiles)
-        errors.append(contentsOf: userErrors)
+        if let invokingUser {
+            errors.append(SudoSession.notCollected("User configuration profiles", for: invokingUser))
+        } else {
+            let (userProfiles, userErrors) = runProfiles(args: ["-L", "-o", "stdout-xml"])
+            profiles.append(contentsOf: userProfiles)
+            errors.append(contentsOf: userErrors)
+        }
 
         return (profiles, errors)
     }
@@ -35,7 +41,7 @@ struct MDMProfileScanner {
             return ([], ["profiles command not available at \(profilesPath)"])
         }
 
-        let outcome = Shell.execute(profilesPath, args, timeoutSeconds: 15)
+        let outcome = run(profilesPath, args, 15)
         guard case .success(let result) = outcome else {
             return (
                 [],
@@ -61,15 +67,12 @@ struct MDMProfileScanner {
             return ([], ["Failed to parse profiles plist output"])
         }
 
-        var profiles: [MDMProfile] = []
-
-        for scopeKey in ["_computerlevel", "_user"] {
-            guard let profileArray = dict[scopeKey] as? [[String: Any]] else { continue }
-            for profileDict in profileArray {
-                if let profile = parseProfile(from: profileDict) {
-                    profiles.append(profile)
-                }
-            }
+        // `_computerlevel` holds the computer profiles; user profiles are keyed by account name.
+        let entries = dict.keys.sorted().flatMap { dict[$0] as? [[String: Any]] ?? [] }
+        let profiles = entries.compactMap(parseProfile)
+        let empty = dict.values.allSatisfy { ($0 as? [Any])?.isEmpty == true }
+        if profiles.isEmpty, !empty {
+            return ([], ["No configuration profile recognized in profiles plist output"])
         }
 
         return (profiles, [])
@@ -81,7 +84,7 @@ struct MDMProfileScanner {
         guard let identifier = dict["ProfileIdentifier"] as? String,
               !identifier.isEmpty else { return nil }
 
-        let displayName  = dict["ProfileDisplayName"] as? String ?? identifier
+        let displayName  = (dict["ProfileDisplayName"] as? String)?.nonBlank ?? identifier
         let organization = dict["ProfileOrganization"] as? String
         let installDate  = dict["ProfileInstallDate"] as? String
 
@@ -129,7 +132,8 @@ struct MDMProfileScanner {
     /// determined are skipped, because `TCCPolicy.allowed` has no unknown state
     /// and defaulting to "denied" would misreport the profile.
     private func policy(service: String, entry: [String: Any]) -> TCCPolicy? {
-        guard let identifier = entry["Identifier"] as? String,
+        guard service.nonBlank != nil,
+              let identifier = (entry["Identifier"] as? String)?.nonBlank,
               let identifierType = entry["IdentifierType"] as? String,
               identifierType == "bundleID" || identifierType == "path",
               let allowed = allowedDecision(from: entry) else {

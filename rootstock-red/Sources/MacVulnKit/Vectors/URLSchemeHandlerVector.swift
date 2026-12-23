@@ -22,8 +22,7 @@ public struct URLSchemeHandlerVector: Check {
         let urlTypes = uh?.urlTypePlistPaths.count ?? 0
         let openers = uh?.openerBinaryPaths.count ?? 0
         let surface = uh?.handlerSurfacePresent == true || ls + urlTypes + openers >= 3
-        let note = state.collectorNotes["collect.url_scheme_handler"] != nil
-        return surface || note
+        return surface
     }
 
     private func hasInventory(_ state: CollectedState) -> Bool {
@@ -74,22 +73,11 @@ public struct URLSchemeHandlerVector: Check {
     }
 
     private static func finding(for state: CollectedState, evidence: [Evidence]) -> Finding {
-        let ls = state.urlSchemeHandler?.launchServicesPaths.count ?? 0
-        let openers = state.urlSchemeHandler?.openerBinaryPaths.count ?? 0
         let remote = state.network?.remoteLoginSSH == true || state.network?.screenSharingARD == true
-        let gkOff = state.protections?.gatekeeperEnabled == false
-        let severity: Severity
-        if remote && (gkOff || openers >= 3) && ls >= 1 {
-            severity = .high
-        } else if remote || gkOff || (ls >= 1 && openers >= 2) {
-            severity = .medium
-        } else {
-            severity = .low
-        }
 
         return Finding(id: Self.id, title: remote
                     ? "URL scheme / document-handler surface with remote access amplifier"
-                    : "Custom URL scheme / document-handler delivery surface", severity: severity, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1204", "T1546", "T1559"], remediation: [
+                    : "Custom URL scheme / document-handler delivery surface", severity: .info, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1204", "T1546", "T1559"], remediation: [
                     "Inventory non-default CFBundleURLTypes / document handlers via MDM compliance checks",
                     "Monitor LaunchServices handler changes after software installs",
                     "Restrict untrusted apps that register custom URL schemes",

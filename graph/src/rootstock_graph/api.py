@@ -187,8 +187,16 @@ def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Rootstock REST API server")
     parser.add_argument("--port", type=int, default=8000, help="Port to listen on (default: 8000)")
     parser.add_argument("--host", default="127.0.0.1", help="Host to bind to (default: 127.0.0.1)")
-    parser.add_argument("--neo4j", default="bolt://localhost:7687", help="Neo4j bolt URI")
-    parser.add_argument("--neo4j-user", default="neo4j", help="Neo4j username")
+    parser.add_argument(
+        "--neo4j",
+        default=os.environ.get("NEO4J_URI") or "bolt://localhost:7687",
+        help="Neo4j bolt URI (default: NEO4J_URI or bolt://localhost:7687)",
+    )
+    parser.add_argument(
+        "--neo4j-user",
+        default=os.environ.get("NEO4J_USER") or "neo4j",
+        help="Neo4j username (default: NEO4J_USER or neo4j)",
+    )
     return parser
 
 
@@ -252,8 +260,9 @@ def _read_principal_credentials(writer_user: str) -> tuple[str, str, str] | None
 def _run_server(args: argparse.Namespace) -> None:
     import uvicorn
 
-    print(f"Starting Rootstock API server on {args.host}:{args.port}")
-    print(f"  Viewer:  http://{args.host}:{args.port}/")
+    host = f"[{args.host}]" if ":" in args.host else args.host
+    print(f"Starting Rootstock API server on {host}:{args.port}")
+    print(f"  Viewer:  http://{host}:{args.port}/")
     uvicorn.run(app, host=args.host, port=args.port, log_level="info")
 
 

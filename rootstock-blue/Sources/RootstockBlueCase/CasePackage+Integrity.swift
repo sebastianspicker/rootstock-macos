@@ -191,36 +191,55 @@ extension CasePackage {
         CasePackageVerification.isSafeRelativePath(path)
     }
 
-    /// The case stays fail-closed after an interrupted write. Recovery is a new case
-    /// re-imported from the original sources; Blue never reseals possibly partial evidence.
-    func unfinishedWriteJournalError(lead: String) -> RootstockBlueError {
-        RootstockBlueError.invalidCasePackage(
-            "\(lead) (\(writeLockURL.lastPathComponent)/journal.json names the operation). "
-                + "If no other rootstock-blue process is using this case, an earlier write was interrupted "
-                + "and the case can no longer be verified: create a new case and repeat the imports "
-                + "from the original sources"
+    /// Anything that may hold partial evidence stays fail-closed: recovery is a new case
+    /// re-imported from the original sources, and Blue never reseals it. Only a lock whose
+    /// journal says that nothing was written yet can be cleared with `unlock`.
+    func unfinishedWriteJournalError(lead: String, offerUnlock: Bool = true) -> RootstockBlueError {
+        if let completed = CaseWriteLock.leftByCompletedWrite(at: writeLockURL) { return completed }
+        let subject = "\(lead) (\(writeLockURL.lastPathComponent)/journal.json names the operation). "
+            + "If no other rootstock-blue process is using this case, "
+        if offerUnlock, CaseWriteLock.saysNothingWasWritten(at: writeLockURL) {
+            return RootstockBlueError.invalidCasePackage(
+                subject + "a write was stopped while it was still checking the case and had written nothing: "
+                    + "run `rootstock-blue case unlock <path.rsbcase>`, which verifies the whole case before "
+                    + "it clears the lock"
+            )
+        }
+        return RootstockBlueError.invalidCasePackage(
+            subject + "an earlier write was interrupted and the case can no longer be verified: "
+                + "create a new case and repeat the imports from the original sources"
         )
     }
 
-    func beginWriteJournal(operation: String, target: String, eventID: String?) throws {
-        let fm = FileManager.default
-        do {
-            try fm.createDirectory(at: writeLockURL, withIntermediateDirectories: false)
-        } catch where fm.fileExists(atPath: writeLockURL.path) {
+    /// The returned lock is held until it is released; `clearWriteJournal` removes it.
+    func beginWriteJournal(operation: String, target: String, eventID: String?) throws -> CaseWriteLock {
+        guard let lock = try CaseWriteLock.create(at: writeLockURL, fullSync: fullSync) else {
             throw unfinishedWriteJournalError(lead: "case package is busy or has an unfinished write journal")
         }
-        let journal = CaseWriteJournal(operation: operation, target: target, eventID: eventID)
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys]
         do {
-            try encoder.encode(journal).write(to: writeJournalURL, options: .atomic)
+            try writeStep(.lockCreated)
+            try lock.hold()
+            try writeStep(.lockHeld)
+            var journal = CaseWriteJournal(operation: operation, target: target, eventID: eventID)
+            if continuesEarlierWrite { journal.phase = CaseWriteJournal.mutating }
+            try lock.write(journal)
+            try writeStep(.journalWritten)
         } catch {
-            try? fm.removeItem(at: writeLockURL)
+            try? clearWriteJournal(lock)
             throw error
         }
+        return lock
     }
 
-    func clearWriteJournal() throws {
-        try FileManager.default.removeItem(at: writeLockURL)
+    /// Every write calls this before its first change to the case. If it throws, change nothing.
+    func startMutation(_ lock: CaseWriteLock) throws {
+        try writeStep(.mutationNext)
+        try lock.markMutating()
+        try writeStep(.mutationMarked)
+    }
+
+    func clearWriteJournal(_ lock: CaseWriteLock) throws {
+        try writeStep(.clearNext)
+        try lock.clear { try writeStep(.journalRemoved) }
     }
 }

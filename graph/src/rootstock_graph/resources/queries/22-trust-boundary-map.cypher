@@ -19,8 +19,9 @@ MATCH (a:Application)-[r]->(b)
 WHERE type(r) IN ['SIGNED_BY_SAME_TEAM', 'CAN_SEND_APPLE_EVENT', 'COMMUNICATES_WITH', 'CAN_INJECT_INTO']
   AND (coalesce($app_name, a.name) = a.name OR $app_name IS NULL)
   AND a.bundle_id <> 'attacker.payload'
+OPTIONAL MATCH (a)-[:INSTALLED_ON]->(c:Computer)
 
-WITH a, type(r) AS trust_type, b,
+WITH a, c, type(r) AS trust_type, b,
      CASE type(r)
        WHEN 'SIGNED_BY_SAME_TEAM' THEN 'code_identity'
        WHEN 'CAN_SEND_APPLE_EVENT' THEN 'automation'
@@ -29,7 +30,8 @@ WITH a, type(r) AS trust_type, b,
        ELSE 'other'
      END AS trust_category
 
-RETURN a.name                  AS source_app,
+RETURN c.hostname              AS hostname,
+       a.name                  AS source_app,
        a.bundle_id             AS source_bundle_id,
        trust_type,
        trust_category,

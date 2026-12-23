@@ -1,7 +1,7 @@
 id: sample.tv_app_path_plane
 title: TV.app residual path plane surface present
-severity: high
-description: TV.app path plane markers indicate IR surface.
+severity: low
+description: TV.app path plane markers indicate IR surface. Presence marker: every tv.path record matches.
 attack_techniques:
   - T1005
   - T1083

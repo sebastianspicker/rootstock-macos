@@ -1,7 +1,7 @@
 id: sample.font_validation_dualuse
 title: Font validation / ATS dual-use surface surface present
-severity: high
-description: Font validation dual-use markers indicate IR surface for purple operators.
+severity: low
+description: Font validation dual-use markers indicate IR surface for purple operators. Presence marker: every font.validation record matches.
 attack_techniques:
   - T1204
   - T1189

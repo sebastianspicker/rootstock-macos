@@ -1,7 +1,7 @@
 id: sample.biome_suspicious_app
-title: Biome app launch for suspicious bundle
+title: Biome app launch for suspicious bundle (demonstration)
 severity: low
-description: Pattern-of-life Biome stream shows launch of known-suspicious bundle id.
+description: Demonstration rule. Matches only the placeholder bundle prefix com.evil; replace it with your own indicators.
 attack_techniques:
   - T1204
 match:

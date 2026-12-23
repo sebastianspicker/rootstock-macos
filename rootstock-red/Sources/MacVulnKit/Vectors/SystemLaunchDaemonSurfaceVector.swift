@@ -37,7 +37,7 @@ public struct SystemLaunchDaemonSurfaceVector: Check {
 
     private static func finding(agents: [LaunchAgentEntry], daemons: [LaunchAgentEntry], combined: [LaunchAgentEntry], surfaces: LaunchSurfaces, sipOff: Bool) -> Finding {
         let presentation = Self.presentation(combined: combined, writable: surfaces.writable, sipOff: sipOff)
-        return Finding(id: Self.id, title: presentation.title, severity: presentation.severity, category: .persist, resolution: .init(evidence: evidence(agents: agents, daemons: daemons, combined: combined, surfaces: surfaces, sipOff: sipOff), attackTechniques: ["T1543.001", "T1543.004", "T1068", "T1053.004"], remediation: ["Audit /Library/LaunchDaemons and /Library/LaunchAgents for unexpected Labels", "Enforce root:wheel ownership and non-user-writable modes on system launchd plists", "Re-enable SIP if disabled; manage daemons via signed packages / MDM", "OPSEC: reading system launchd dirs is low noise; writing them requires root and is lab-gated"], falsePositiveNotes: "Vendor system daemons are normal. Writable hits under temp/lab trees may be synthetic. Inventory-only hosts with locked plists may still fire at medium when surface is large."), runtime: .init(confidence: surfaces.writable.isEmpty ? .medium : .high, dryRunSafe: true, opsecScore: 24, esfExpected: ["OPEN", "WRITE"]))
+        return Finding(id: Self.id, title: presentation.title, severity: presentation.severity, category: .persist, resolution: .init(evidence: evidence(agents: agents, daemons: daemons, combined: combined, surfaces: surfaces, sipOff: sipOff), attackTechniques: ["T1543.001", "T1543.004", "T1068", "T1053.004"], remediation: ["Audit /Library/LaunchDaemons and /Library/LaunchAgents for unexpected Labels", "Enforce root:wheel ownership and non-user-writable modes on system launchd plists", "Re-enable SIP if disabled; manage daemons via signed packages / MDM", "OPSEC: reading system launchd dirs is low noise; writing them requires root and is lab-gated"], falsePositiveNotes: "Vendor system daemons are normal. Writable hits under temp/lab trees may be synthetic. A large surface of locked plists is inventory only."), runtime: .init(confidence: surfaces.writable.isEmpty ? .medium : .high, dryRunSafe: true, opsecScore: 24, esfExpected: ["OPEN", "WRITE"]))
     }
 
     private static func evidence(agents: [LaunchAgentEntry], daemons: [LaunchAgentEntry], combined: [LaunchAgentEntry], surfaces: LaunchSurfaces, sipOff: Bool) -> [Evidence] {
@@ -53,7 +53,7 @@ public struct SystemLaunchDaemonSurfaceVector: Check {
     private static func presentation(combined: [LaunchAgentEntry], writable: [LaunchAgentEntry], sipOff: Bool) -> (severity: Severity, title: String) {
         if !writable.isEmpty && sipOff { return (.critical, "System launchd vector: writable daemons/agents with SIP off (\(writable.count))") }
         if !writable.isEmpty { return (.high, "System launchd vector: user-writable system agents/daemons (\(writable.count))") }
-        if sipOff { return (.medium, "System launchd surface (\(combined.count)) with SIP disabled") }
-        return (.medium, "System LaunchDaemon / system LaunchAgent attack surface (\(combined.count))")
+        if sipOff { return (.info, "System launchd surface (\(combined.count)) with SIP disabled") }
+        return (.info, "System LaunchDaemon / system LaunchAgent attack surface (\(combined.count))")
     }
 }

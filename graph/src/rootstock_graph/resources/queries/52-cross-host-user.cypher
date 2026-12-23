@@ -7,14 +7,17 @@
 // Prerequisites: rootstock-graph-merge-scans must have been used to import scans from multiple hosts
 // ATT&CK: T1021.004
 
+// Joins across Macs on purpose: each Mac has its own account node, matched by name.
 MATCH (u:User)-[:LOCAL_TO]->(c:Computer)
-WITH u, collect(DISTINCT c.hostname) AS hosts, count(DISTINCT c) AS host_count
+WITH u.name AS username, collect(DISTINCT c.hostname) AS hosts,
+     count(DISTINCT u.host_key) AS host_count, collect(DISTINCT u) AS accounts
 WHERE host_count > 1
-OPTIONAL MATCH (u)-[:MEMBER_OF]->(g:LocalGroup)
-OPTIONAL MATCH (u)-[:SUDO_NOPASSWD]->(sr:SudoersRule)
-RETURN u.name                              AS username,
+UNWIND accounts AS account
+OPTIONAL MATCH (account)-[:MEMBER_OF]->(g:LocalGroup)
+OPTIONAL MATCH (account)-[:SUDO_NOPASSWD]->(sr:SudoersRule)
+RETURN username,
        hosts,
        host_count,
        collect(DISTINCT g.name)            AS groups,
        count(DISTINCT sr)                  AS sudo_rules
-ORDER BY host_count DESC, u.name
+ORDER BY host_count DESC, username

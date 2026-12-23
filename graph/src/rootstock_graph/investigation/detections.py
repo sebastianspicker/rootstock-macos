@@ -164,11 +164,18 @@ def _host(node: dict) -> list[dict]:
     ]
 
 
+def _runs_as_root(facts: dict) -> bool:
+    """Login hooks run as root; a daemon or cron job does when no other user is set."""
+    if facts["type"] == "login_hook":
+        return True
+    return facts["type"] in ("daemon", "cron") and facts["user"] in (None, "root")
+
+
 def _persistence(node: dict) -> list[dict]:
     facts = node["facts"]
     result = []
     active = facts["loaded"] is True
-    root_job = facts["type"] == "daemon" and facts["user"] in (None, "root")
+    root_job = _runs_as_root(facts)
     if facts["program_writable_by_non_root"] or facts["plist_writable_by_non_root"]:
         result.append(
             finding(
@@ -178,7 +185,7 @@ def _persistence(node: dict) -> list[dict]:
                 "Persistence configuration or program is writable",
                 "Recorded file permissions permit non-root changes. "
                 + (
-                    "This is a system daemon with root or default execution identity."
+                    "This job runs with root or default execution identity."
                     if root_job
                     else "Review the job's execution identity."
                 ),

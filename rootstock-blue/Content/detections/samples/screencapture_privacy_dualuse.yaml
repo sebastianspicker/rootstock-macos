@@ -1,7 +1,7 @@
 id: sample.screencapture_privacy_dualuse
 title: ScreenCapture / screenshot privacy dual-use depth surface present
-severity: high
-description: ScreenCapture privacy dual-use markers indicate IR surface for purple operators.
+severity: low
+description: ScreenCapture privacy dual-use markers indicate IR surface for purple operators. Presence marker: every screencapture.privacy record matches.
 attack_techniques:
   - T1113
   - T1125

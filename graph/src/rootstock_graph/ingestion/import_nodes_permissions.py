@@ -35,22 +35,31 @@ def import_tcc_grants(
 
 
 def _tcc_grant_records(grants: list[TCCGrantData], scan_id: str) -> list[dict[str, object]]:
-    return [
-        {
+    """One record per (client, service, scope); any allowed row wins.
+
+    TCC.db also keys Apple Events rows by target app, which the scan does not
+    carry, so a denial for one target must not hide the grant for another.
+    """
+    records: dict[str, dict[str, object]] = {}
+    for grant in grants:
+        record = {
             "service": grant.service,
             "display_name": grant.display_name,
             "client": grant.client,
             "client_type": grant.client_type,
             "allowed": grant.allowed,
             "auth_reason": grant.auth_reason_label,
+            "auth_reason_code": grant.auth_reason,
             "auth_value": grant.auth_value,
             "scope": grant.scope,
             "last_modified": grant.last_modified,
             "scan_id": scan_id,
             "grant_key": f"{scan_id}:{grant.client}:{grant.service}:{grant.scope}",
         }
-        for grant in grants
-    ]
+        key = str(record["grant_key"])
+        if grant.allowed or not records.get(key, {}).get("allowed"):
+            records[key] = record
+    return list(records.values())
 
 
 def _merge_tcc_permission_nodes(session: Session, records: list[dict[str, object]]) -> None:
@@ -74,6 +83,7 @@ def _link_tcc_grants(session: Session, records: list[dict[str, object]]) -> tupl
         MERGE (a)-[rel:HAS_TCC_GRANT {scope: r.scope}]->(t)
         SET rel.allowed       = r.allowed,
             rel.auth_reason   = r.auth_reason,
+            rel.auth_reason_code = r.auth_reason_code,
             rel.auth_value    = r.auth_value,
             rel.client_type   = r.client_type,
             rel.last_modified = r.last_modified,
@@ -101,6 +111,7 @@ def _record_unresolved_tcc_grants(session: Session, records: list[dict[str, obje
             u.client_type   = r.client_type,
             u.allowed       = r.allowed,
             u.auth_reason   = r.auth_reason,
+            u.auth_reason_code = r.auth_reason_code,
             u.auth_value    = r.auth_value,
             u.scope         = r.scope,
             u.last_modified = r.last_modified,

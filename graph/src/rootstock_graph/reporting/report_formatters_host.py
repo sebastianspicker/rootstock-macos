@@ -9,8 +9,7 @@ from __future__ import annotations
 
 import re
 
-from tabulate import tabulate
-
+from .markdown_text import markdown_table
 from .report_formatters import ColumnSpec, escape_report_value, escape_table_cell
 from .report_query_results import query_rows
 
@@ -72,15 +71,34 @@ def _match_basis(row: dict) -> str:
     return "NVD CPE " + ", ".join(names) if names else "NVD CPE"
 
 
+def _kev_cell(row: dict) -> object:
+    """The KEV column, naming CVEs whose KEV status is not known."""
+    unknown = _int(row.get("kev_unknown_count"))
+    count = row.get("kev_count", 0)
+    if not unknown:
+        return count
+    return f"{count}, unknown for {unknown}" if count else f"unknown for {unknown}"
+
+
+def _kev_phrase(kev: int, unknown: int) -> str:
+    if not unknown:
+        return f"{kev} in KEV"
+    rest = f"KEV status unknown for {unknown}"
+    return f"{kev} in KEV, {rest}" if kev else rest
+
+
 def format_cve_match_table(rows: list[dict], columns: ColumnSpec) -> str:
     """CVE rows with their match basis as the last column."""
     table_rows = [
-        [escape_table_cell(row.get(key, default)) for _, key, default in columns]
+        [
+            escape_table_cell({**row, "kev_count": _kev_cell(row)}.get(key, default))
+            for _, key, default in columns
+        ]
         + [escape_table_cell(_match_basis(row))]
         for row in rows
     ]
     headers = [header for header, _, _ in columns] + ["Match basis"]
-    return tabulate(table_rows, headers=headers, tablefmt="github")
+    return markdown_table(headers, table_rows)
 
 
 def host_inventory_metadata_rows(metadata: dict) -> list[list[str]]:
@@ -107,16 +125,18 @@ def _installed_cve_line(rows: list[dict]) -> str | None:
         return None
     cves = sum(_int(row.get("cve_count")) for row in rows)
     kev = sum(_int(row.get("kev_count")) for row in rows)
+    unknown = sum(_int(row.get("kev_unknown_count")) for row in rows)
     return (
         f"Installed software with NVD-matched CVEs: {len(rows)} app(s), "
-        f"{cves} CVE match(es) ({kev} in KEV)"
+        f"{cves} CVE match(es) ({_kev_phrase(kev, unknown)})"
     )
 
 
 def _macos_cve_lines(rows: list[dict]) -> list[str]:
     return [
         f"macOS {escape_report_value(row.get('macos_version') or 'unknown')}: "
-        f"{_int(row.get('cve_count'))} CVE(s) ({_int(row.get('kev_count'))} in KEV)"
+        f"{_int(row.get('cve_count'))} CVE(s) "
+        f"({_kev_phrase(_int(row.get('kev_count')), _int(row.get('kev_unknown_count')))})"
         for row in rows
     ]
 

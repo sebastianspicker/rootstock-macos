@@ -15,30 +15,23 @@ public struct LoginItemsParser: ArtifactParser {
         var urls: [URL] = []
         var seen = PathDeduper()
 
-        for found in root.enumerate(matching: loginItemPathMatch) {
+        let owned = ["LoginItems.json", "backgrounditems.btm"]
+        for found in root.enumerate(matching: { loginItemPathMatch($0, root: root) }) {
+            if ArtifactIO.isEmptyGuess(found, owned: { owned.contains($0) || $0.hasPrefix("com.apple.LSSharedFileList.") }) { continue }
             if !seen.insert(found) { continue }
             ArtifactRoot.appendUnique(&urls, found)
         }
 
-        // Explicit fixture path
-        if let explicit = root.firstExisting([
-            "Users/alice/Library/Application Support/com.apple.sharedfilelist/com.apple.LSSharedFileList.LoginItems.json",
-        ]) {
-            if seen.insert(explicit) {
-                ArtifactRoot.appendUnique(&urls, explicit)
-            }
-        }
-
         var events: [EventEnvelope] = []
         for url in urls {
-            events.append(contentsOf: parseLoginItemsFile(at: url))
+            events.append(contentsOf: parseLoginItemsFile(at: url, root: root))
         }
-        return events
+        return root.inEvidence(events)
     }
 
-    private func loginItemPathMatch(_ url: URL) -> Bool {
+    private func loginItemPathMatch(_ url: URL, root: ArtifactRoot) -> Bool {
         let name = url.lastPathComponent
-        let path = url.path
+        let path = root.relativePath(url)
         if name == "com.apple.LSSharedFileList.LoginItems.json"
             || name == "com.apple.LSSharedFileList.LoginItems.sfl2.json"
             || name == "LoginItems.json" { return true }
@@ -51,73 +44,35 @@ public struct LoginItemsParser: ArtifactParser {
         return name.hasSuffix(".json") || name.hasSuffix(".plist") || name.hasSuffix(".btm")
     }
 
-    private func parseLoginItemsFile(at url: URL) -> [EventEnvelope] {
-        guard let data = ArtifactIO.data(contentsOf: url) else { return [] }
-        let user = inferUser(from: url)
+    private func parseLoginItemsFile(at url: URL, root: ArtifactRoot) -> [EventEnvelope] {
+        let user = root.user(of: url)
 
-        // JSON first (fixtures)
-        if url.pathExtension == "json" || url.lastPathComponent.hasSuffix(".json") {
-            if let items = parseJSONItems(data) {
-                return items.enumerated().compactMap { idx, item in
-                    makeEvent(item: item, sourceURL: url, user: user, index: idx)
-                }
-            }
+        guard let object = ArtifactIO.structuredObject(contentsOf: url) else { return [] }
+        let items = KeyedArchive.items(in: object, of: url)
+            ?? ArtifactIO.requiredRecordList(in: object, keys: ["items", "Items", "login_items"], of: url)
+        return items.enumerated().compactMap { idx, item in
+            makeEvent(item: item, sourceURL: url, user: user, index: idx)
         }
-
-        // Plist (rare simplified export)
-        if let dict = ArtifactIO.plistDict(from: data),
-           let items = extractItems(from: dict) {
-            return items.enumerated().compactMap { idx, item in
-                makeEvent(item: item, sourceURL: url, user: user, index: idx)
-            }
-        }
-
-        // Last-chance JSON without extension
-        if let items = parseJSONItems(data) {
-            return items.enumerated().compactMap { idx, item in
-                makeEvent(item: item, sourceURL: url, user: user, index: idx)
-            }
-        }
-
-        return []
-    }
-
-    private func parseJSONItems(_ data: Data) -> [[String: Any]]? {
-        guard let obj = ArtifactIO.jsonObject(from: data) else { return nil }
-        return extractItems(from: obj)
-    }
-
-    private func extractItems(from obj: Any) -> [[String: Any]]? {
-        if let arr = obj as? [[String: Any]] {
-            return arr
-        }
-        if let arr = obj as? [Any] {
-            return arr.compactMap { $0 as? [String: Any] }
-        }
-        if let dict = obj as? [String: Any] {
-            if let items = dict["items"] as? [[String: Any]] { return items }
-            if let items = dict["Items"] as? [[String: Any]] { return items }
-            if let items = dict["login_items"] as? [[String: Any]] { return items }
-        }
-        return nil
     }
 
     private func makeEvent(item: [String: Any], sourceURL: URL, user: String?, index: Int) -> EventEnvelope? {
         let name = stringValue(item["name"]) ?? stringValue(item["Name"]) ?? stringValue(item["label"]) ?? ""
-        let path = stringValue(item["path"])
+        let stated = stringValue(item["path"])
             ?? stringValue(item["Path"])
             ?? stringValue(item["URL"])
             ?? stringValue(item["url"])
             ?? ""
-        let hidden = boolString(item["hidden"] ?? item["Hidden"])
+        let path = filePath(fromURLString: stated)
+        let hidden = boolish(item["hidden"] ?? item["Hidden"])
 
-        guard !name.isEmpty || !path.isEmpty else { return nil }
+        let bundleID = stringValue(item["bundle_id"]) ?? ""
+        let identifier = stringValue(item["identifier"]) ?? ""
+        guard [name, path, bundleID, identifier].contains(where: { !$0.isEmpty }) else { return nil }
 
         var fields: [String: String] = [
             "persistence.kind": "login_item",
             "persistence.label": name,
             "persistence.path": path.isEmpty ? ArtifactRoot.pathKey(sourceURL) : path,
-            "persistence.hidden": hidden,
             "persistence.index": String(index),
             FieldTaxonomy.filePath: path.isEmpty ? ArtifactRoot.pathKey(sourceURL) : path,
             FieldTaxonomy.btmItemPath: path.isEmpty ? ArtifactRoot.pathKey(sourceURL) : path,
@@ -127,6 +82,9 @@ public struct LoginItemsParser: ArtifactParser {
         if let user, !user.isEmpty {
             fields[FieldTaxonomy.userName] = user
         }
+        if let hidden { fields["persistence.hidden"] = hidden ? "true" : "false" }
+        if !bundleID.isEmpty { fields["persistence.bundle_id"] = bundleID }
+        if !identifier.isEmpty { fields["persistence.identifier"] = identifier }
         if !path.isEmpty {
             fields[FieldTaxonomy.processPath] = path
             fields["persistence.program"] = path
@@ -134,7 +92,7 @@ public struct LoginItemsParser: ArtifactParser {
 
         let entities = makeEntities(name: name, path: path, sourceURL: sourceURL, user: user)
 
-        return EventEnvelope(
+        return parsedEvent(
             identity: EventEnvelope.Identity(
                 kind: "persistence.item",
                 label: "LOGINITEMS"
@@ -149,7 +107,8 @@ public struct LoginItemsParser: ArtifactParser {
                 properties: fields,
                 provenance: ArtifactRoot.pathKey(sourceURL),
                 confidence: 0.94
-            )
+            ),
+            fromFileTime: true
         )
     }
 
@@ -159,11 +118,6 @@ public struct LoginItemsParser: ArtifactParser {
         entities.append(.file(path: ArtifactRoot.pathKey(sourceURL)))
         if let user, !user.isEmpty { entities.append(.user(name: user)) }
         return entities
-    }
-
-    private func boolString(_ any: Any?) -> String {
-        if let b = boolish(any) { return b ? "true" : "false" }
-        return "false"
     }
 
     private func fileMTime(_ url: URL) -> Date {

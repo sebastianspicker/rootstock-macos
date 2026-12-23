@@ -23,9 +23,9 @@ public struct GatekeeperHistoryParser: ArtifactParser {
         var urls: [URL] = []
         var seen = PathDeduper()
 
-        appendURLs(root.enumerate(matching: { Self.isHistoryFile($0) }), to: &urls, seen: &seen)
+        appendURLs(root.enumerate(matching: { Self.isHistoryFile($0, root: root) }), to: &urls, seen: &seen)
         appendURLs(standardURLs(in: root), to: &urls, seen: &seen)
-        return urls.flatMap(parseFile)
+        return root.inEvidence(urls.flatMap(parseFile))
     }
 
     private func standardURLs(in root: ArtifactRoot) -> [URL] {
@@ -35,11 +35,11 @@ public struct GatekeeperHistoryParser: ArtifactParser {
         ].compactMap { root.firstExisting([$0]) }
     }
 
-    private static func isHistoryFile(_ url: URL) -> Bool {
+    private static func isHistoryFile(_ url: URL, root: ArtifactRoot) -> Bool {
         let name = url.lastPathComponent
         if ["com.apple.security.gk.json", "gk.json", "gatekeeper.json"].contains(name) { return true }
         guard name == "assessments.jsonl" || name == "assessments.json" else { return false }
-        return ["Gatekeeper", "gatekeeper", "security"].contains { url.path.contains($0) }
+        return ["Gatekeeper", "gatekeeper", "security"].contains { root.relativePath(url).contains($0) }
     }
 
     private func appendURLs(_ candidates: [URL], to urls: inout [URL], seen: inout PathDeduper) {
@@ -49,23 +49,8 @@ public struct GatekeeperHistoryParser: ArtifactParser {
     }
 
     private func parseFile(_ url: URL) -> [EventEnvelope] {
-        url.pathExtension == "jsonl" || url.lastPathComponent.hasSuffix(".jsonl")
-            ? parseJSONL(at: url)
-            : parseJSON(at: url)
-    }
-
-    private func parseJSONL(at url: URL) -> [EventEnvelope] {
-        ArtifactIO.jsonlDictionaries(contentsOf: url).compactMap { makeEvent(from: $0, sourceURL: url) }
-    }
-
-    private func parseJSON(at url: URL) -> [EventEnvelope] {
-        guard let obj = ArtifactIO.jsonObject(contentsOf: url) else { return [] }
-        let entries = ArtifactIO.dictionaryEntries(
-            from: obj,
-            nestedKeys: ["assessments", "items", "history"],
-            identityKeys: ["path", "result"]
-        )
-        return entries.compactMap { makeEvent(from: $0, sourceURL: url) }
+        ArtifactIO.exportEntries(contentsOf: url, nestedKeys: ["assessments", "items", "history"], identityKeys: ["path", "result"])
+            .compactMap { makeEvent(from: $0, sourceURL: url) }
     }
 
     private func makeEvent(from item: [String: Any], sourceURL: URL) -> EventEnvelope? {
@@ -85,17 +70,16 @@ public struct GatekeeperHistoryParser: ArtifactParser {
         let fields = assessmentFields(item, details: details)
         let entities = assessmentEntities(path: details.path, result: details.result)
 
-        let eventTime = parseDate(item["timestamp"] ?? item["time"] ?? item["assessed_at"])
-            ?? fileMTime(sourceURL)
+        let recorded = firstDate(item["timestamp"], item["time"], item["assessed_at"])
 
-        return EventEnvelope(
+        return parsedEvent(
             identity: EventEnvelope.Identity(
                 kind: "gatekeeper.assessment",
                 label: "GATEKEEPER"
             ),
             capture: EventEnvelope.Capture(
                 source: .parser,
-                eventTime: eventTime,
+                eventTime: recorded ?? fileMTime(sourceURL),
                 collectedAt: Date()
             ),
             payload: EventEnvelope.Payload(
@@ -103,7 +87,8 @@ public struct GatekeeperHistoryParser: ArtifactParser {
                 properties: fields,
                 provenance: ArtifactRoot.pathKey(sourceURL),
                 confidence: 0.9
-            )
+            ),
+            fromFileTime: recorded == nil
         )
     }
 

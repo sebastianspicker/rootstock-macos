@@ -12,8 +12,7 @@ public struct QuicklookCacheDepthVector: Check {
         let b = s?.thumbnailCachePaths.count ?? 0
         let c = s?.qlmanagePaths.count ?? 0
         let surface = s?.quicklookSurfacePresent == true || a + b + c >= 2
-        let note = state.collectorNotes["collect.quicklook_cache_depth"] != nil
-        guard surface || note else { return [] }
+        guard surface else { return [] }
         guard a >= 1 || b >= 1 else { return [] }
         let compound = RemoteCompoundSignals(state: state)
         var evidence: [Evidence] = [
@@ -24,12 +23,11 @@ public struct QuicklookCacheDepthVector: Check {
             evidence += VectorEvidence.notes(s.notes, type: "quicklook_cache_depth_note", limit: 5)
         }
         evidence.append(Evidence(type: "honesty", detail: "Assess never dumps QuickLook thumbnail bitmap contents as secret material."))
-        let severity = compound.surfaceSeverity(pathPairCount: a + b)
-        return [Finding(id: Self.id, title: compound.remote ? "QuickLook cache depth with remote amplifier" : "QuickLook thumbnail cache residual depth", severity: severity, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1005", "T1083", "T1552"], remediation: [
+        return [Finding(id: Self.id, title: compound.remote ? "QuickLook cache depth with remote amplifier" : "QuickLook thumbnail cache residual depth", severity: .info, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1005", "T1083", "T1552"], remediation: [
                 "Inventory and baseline QuickLook cache depth paths via MDM/EDR",
                 "Correlate unexpected co-presence with delivery timelines",
-                "Prioritize hosts with remote/FDA amplifiers",
+                "Prioritize hosts with remote access enabled",
                 "OPSEC: Rootstock Red never dumps QuickLook thumbnail bitmap contents as secret material",
-            ], falsePositiveNotes: "Stock paths often exist. Elevate multi-path co-presence with remote/FDA."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 25, esfExpected: ["OPEN", "READ", "EXEC"]))]
+            ], falsePositiveNotes: "Stock paths often exist. Only remote access raises them."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 25, esfExpected: ["OPEN", "READ", "EXEC"]))]
     }
 }

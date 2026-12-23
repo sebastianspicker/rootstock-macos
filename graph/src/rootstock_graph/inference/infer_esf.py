@@ -64,9 +64,11 @@ def infer(session: Session) -> int:
         WHERE size(a.injection_methods) > 0
           AND a.bundle_id <> $attacker_id
         WITH DISTINCT a
+        MATCH (a)-[:INSTALLED_ON]->(c:Computer)
         MATCH (se:SystemExtension {extension_type: 'endpoint_security', enabled: true})
-        WHERE se.identifier = a.bundle_id
-           OR se.identifier STARTS WITH a.bundle_id + '.'
+              -[found:FOUND_ON]->(c)
+        WHERE found.scan_id = c.scan_id AND se.host_key = c.host_key
+          AND (se.identifier = a.bundle_id OR se.identifier STARTS WITH a.bundle_id + '.')
         MERGE (a)-[r:CAN_BLIND_MONITORING]->(se)
         SET r.inferred = true,
             r.reason = 'injectable_esf_client'
@@ -77,12 +79,20 @@ def infer(session: Session) -> int:
     )
     n_blind = result.single()["n"]
 
-    # Detect monitoring gaps: set has_monitoring_gap on ESF extensions
-    # that don't cover all critical events
+    # Detect monitoring gaps: set has_monitoring_gap on ESF extensions that don't
+    # cover all critical events. An empty event list means the scan could not read
+    # the subscriptions, so it says nothing about gaps.
+    session.run(
+        """
+        MATCH (se:SystemExtension {extension_type: 'endpoint_security'})
+        WHERE size(coalesce(se.subscribed_events, [])) = 0
+        REMOVE se.monitoring_gap_count, se.has_monitoring_gap
+        """
+    )
     session.run(
         """
         MATCH (se:SystemExtension {extension_type: 'endpoint_security', enabled: true})
-        WHERE se.subscribed_events IS NOT NULL
+        WHERE size(se.subscribed_events) > 0
         WITH se,
              size([e IN $critical_events WHERE NOT e IN se.subscribed_events]) AS gap_count
         SET se.monitoring_gap_count = gap_count,

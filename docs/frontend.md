@@ -30,8 +30,9 @@ path, and query workspace.
   launch items whose program is missing (110) or user-writable (111), and host
   security settings (117). Each question names what it answers. Live mode
   executes the packaged query with the same id; offline mode answers from the
-  nodes, relationships and properties in the loaded snapshot and returns the
-  same columns. Rows that describe a listener, certificate, extension, launch
+  nodes, relationships and properties in the loaded snapshot. The host-evidence
+  questions (104 to 120) return the columns of their query; questions 01, 02 and
+  100 return fewer columns offline. Rows that describe a listener, certificate, extension, launch
   item or host open that node in Graph tools.
 - Inspect application evidence, distinguish observed grants from inferred paths,
   and review recommendations before preparing a Markdown or HTML download.

@@ -183,7 +183,7 @@ extension HardeningAssessment {
             let bid = ($0.fields["savedstate.bundle_id"] ?? "").lowercased()
             let app = ($0.fields["savedstate.app_path"] ?? "").lowercased()
             return tags.contains("suspicious") || tags.contains("tmp_path")
-                || bid.contains("evil") || bid.contains("implant")
+                || bid.contains("implant")
                 || app.contains("/tmp/")
         }
         guard !risky.isEmpty else { return [] }
@@ -206,14 +206,14 @@ extension HardeningAssessment {
     private static func isRiskyTrashItem(_ event: EventEnvelope) -> Bool {
         let fields = event.fields
         return containsAny((fields["trash.risk_tags"] ?? "").lowercased(), terms: ["credential", "sensitive", "executable", "suspicious"])
-            || containsAny((fields["trash.filename"] ?? "").lowercased(), terms: ["id_rsa", "evil", "payload"])
+            || containsAny((fields["trash.filename"] ?? "").lowercased(), terms: ["id_rsa", "payload"])
             || containsAny((fields["trash.original_path"] ?? "").lowercased(), terms: [".ssh/", "password"])
     }
 
     private static func isRiskySpotlightItem(_ event: EventEnvelope) -> Bool {
         let fields = event.fields
         return containsAny((fields["spotlight.risk_tags"] ?? "").lowercased(), terms: ["sensitive", "credential", "suspicious"])
-            || containsAny((fields["spotlight.path"] ?? "").lowercased(), terms: ["password", "evil"])
+            || containsAny((fields["spotlight.path"] ?? "").lowercased(), terms: ["password"])
             || containsAny((fields["spotlight.display_name"] ?? "").lowercased(), terms: ["password", "payload"])
     }
 
@@ -221,28 +221,28 @@ extension HardeningAssessment {
         let fields = event.fields
         let path = (fields["browser.download_path"] ?? "").lowercased()
         return containsAny((fields["browser.risk_tags"] ?? "").lowercased(), terms: ["evil", "script_download", "tmp_path"])
-            || containsAny((fields["browser.url"] ?? "").lowercased(), terms: ["evil"])
-            || containsAny(path, terms: ["payload", "evil"])
+            || namesSuspectHost(fields["browser.url"] ?? "")
+            || containsAny(path, terms: ["payload"])
             || [".sh", ".command"].contains(where: path.hasSuffix)
     }
 
     private static func isRiskyNotification(_ event: EventEnvelope) -> Bool {
         let fields = event.fields
         return containsAny((fields["notif.risk_tags"] ?? "").lowercased(), terms: ["suspicious", "security_sensitive"])
-            || containsAny((fields["notif.app_id"] ?? "").lowercased(), terms: ["evil", "implant"])
+            || containsAny((fields["notif.app_id"] ?? "").lowercased(), terms: ["implant"])
             || containsAny((fields["notif.title_marker"] ?? "").lowercased(), terms: ["remote access", "password"])
     }
 
     private static func isRiskyQuickLookItem(_ event: EventEnvelope) -> Bool {
         let fields = event.fields
         return containsAny((fields["ql.risk_tags"] ?? "").lowercased(), terms: ["sensitive", "credential", "suspicious"])
-            || containsAny((fields["ql.path"] ?? "").lowercased(), terms: ["password", "secret", "evil"])
+            || containsAny((fields["ql.path"] ?? "").lowercased(), terms: ["password", "secret"])
     }
 
     private static func isRiskyScreenTimeItem(_ event: EventEnvelope) -> Bool {
         let fields = event.fields
         return containsAny((fields["screentime.risk_tags"] ?? "").lowercased(), terms: ["suspicious", "tmp_path"])
-            || containsAny((fields["screentime.app_id"] ?? "").lowercased(), terms: ["evil", "implant"])
+            || containsAny((fields["screentime.app_id"] ?? "").lowercased(), terms: ["implant"])
             || containsAny((fields["screentime.bundle_path"] ?? "").lowercased(), terms: ["/tmp/"])
     }
 }

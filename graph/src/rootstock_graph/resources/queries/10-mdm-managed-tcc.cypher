@@ -17,14 +17,17 @@
 // ATT&CK: T1548.004
 
 MATCH (m:MDM_Profile)-[c:CONFIGURES]->(t:TCC_Permission)
+// A profile applies only on the Macs that have it.
+MATCH (m)-[:INSTALLED_ON]->(mac:Computer)
 
 // Check if the target app is also known and injectable
-OPTIONAL MATCH (a:Application {bundle_id: c.bundle_id})
+OPTIONAL MATCH (a:Application {bundle_id: c.bundle_id})-[:INSTALLED_ON]->(mac)
 
-WITH m, c, t, a,
+WITH m, c, t, a, mac,
      a IS NOT NULL AND size(a.injection_methods) > 0 AS app_is_injectable
 
 RETURN
+    mac.hostname        AS hostname,
     m.identifier        AS profile_identifier,
     m.display_name      AS profile_name,
     m.organization      AS organization,
@@ -34,5 +37,5 @@ RETURN
     c.allowed           AS mdm_allowed,
     app_is_injectable
 
-ORDER BY app_is_injectable DESC, m.identifier, c.bundle_id
+ORDER BY app_is_injectable DESC, m.identifier, c.bundle_id, hostname
 LIMIT 100

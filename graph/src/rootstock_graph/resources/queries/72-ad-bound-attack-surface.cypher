@@ -10,10 +10,11 @@ MATCH (a:Application)-[:INSTALLED_ON]->(c)
 WHERE size(a.injection_methods) > 0
   AND NOT coalesce(a.is_sip_protected, false)
 OPTIONAL MATCH (a)-[r:CAN_READ_KERBEROS]->(ka:KerberosArtifact)
+WITH c, a, collect(DISTINCT ka.path) AS accessible_kerberos_artifacts
 RETURN c.hostname           AS host,
        c.ad_realm           AS ad_realm,
        a.name               AS app,
        a.bundle_id          AS bundle_id,
        a.injection_methods  AS injection_methods,
-       collect(DISTINCT ka.path) AS accessible_kerberos_artifacts
-ORDER BY size(collect(DISTINCT ka.path)) DESC, a.name
+       accessible_kerberos_artifacts
+ORDER BY size(accessible_kerberos_artifacts) DESC, a.name

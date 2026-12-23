@@ -27,23 +27,20 @@ public struct FolderActionsParser: ArtifactParser {
     public func parse(source: ImageSource) throws -> [EventEnvelope] {
         let root = ArtifactRoot(source: source)
         var seen = PathDeduper()
-        return collectKnownJSONActions(root, seen: &seen)
+        return root.inEvidence(collectKnownJSONActions(root, seen: &seen)
             + collectDiscoveredJSONActions(root, seen: &seen)
-            + collectScriptActions(root, seen: &seen)
+            + collectScriptActions(root, seen: &seen))
     }
 
     private func collectKnownJSONActions(_ root: ArtifactRoot, seen: inout PathDeduper) -> [EventEnvelope] {
         var events: [EventEnvelope] = []
         for rel in [
             "Library/Preferences/folder_actions.json",
-            "Users/alice/Library/Workflows/folder_actions.json",
-            "Users/alice/Library/Preferences/com.apple.FolderActionsDispatcher.json",
         ] {
             if let url = root.firstExisting([rel]),
                let json = ArtifactIO.jsonObject(contentsOf: url),
                seen.insert(url) {
-                let key = ArtifactRoot.pathKey(url)
-                events.append(contentsOf: parseJSONInventory(json, rawRef: key, defaultUser: inferUser(from: key)))
+                events.append(contentsOf: parseJSONInventory(json, url: url, defaultUser: root.user(of: url)))
             }
         }
         return events
@@ -51,37 +48,36 @@ public struct FolderActionsParser: ArtifactParser {
 
     private func collectDiscoveredJSONActions(_ root: ArtifactRoot, seen: inout PathDeduper) -> [EventEnvelope] {
         var events: [EventEnvelope] = []
-        for url in root.enumerate(matching: isFolderActionJSON) {
-            guard seen.insert(url) else { continue }
-            let key = ArtifactRoot.pathKey(url)
+        for url in root.enumerate(matching: { isFolderActionJSON($0, root: root) }) {
+            guard !ArtifactIO.isEmptyGuess(url, owned: { $0 == "folder_actions.json" }), seen.insert(url) else { continue }
             if let json = ArtifactIO.jsonObject(contentsOf: url) {
                 events.append(contentsOf: parseJSONInventory(
                     json,
-                    rawRef: key,
-                    defaultUser: inferUser(from: key)
+                    url: url,
+                    defaultUser: root.user(of: url)
                 ))
             }
         }
         return events
     }
 
-    private func isFolderActionJSON(_ url: URL) -> Bool {
+    private func isFolderActionJSON(_ url: URL, root: ArtifactRoot) -> Bool {
         guard !url.hasDirectoryPath else { return false }
         let name = url.lastPathComponent
         return name == "folder_actions.json"
             || name == "com.apple.FolderActionsDispatcher.json"
-            || (url.path.contains("/FolderActions") && name.hasSuffix(".json"))
+            || (root.relativePath(url).contains("/FolderActions") && name.hasSuffix(".json"))
     }
 
     private func collectScriptActions(_ root: ArtifactRoot, seen: inout PathDeduper) -> [EventEnvelope] {
         var events: [EventEnvelope] = []
-        for url in root.enumerate(matching: isFolderActionScript) {
+        for url in root.enumerate(matching: { isFolderActionScript($0, root: root) }) {
             guard seen.insert(url) else { continue }
             let key = ArtifactRoot.pathKey(url)
             let name = url.deletingPathExtension().lastPathComponent
-            let user = inferUser(from: key)
+            let user = root.user(of: url)
             let textSample = loadTextSample(url) ?? ""
-            var risk = riskTags(forScriptPath: key, watched: "", scriptText: textSample)
+            var risk = riskTags(forScriptPath: root.relativePath(url), watched: "", scriptText: textSample)
             risk = Array(Set(risk)).sorted()
             events.append(makeEvent(ActionDetails(
                 name: name, scriptPath: key, watchedPath: "", enabled: "true",
@@ -91,9 +87,9 @@ public struct FolderActionsParser: ArtifactParser {
         return events
     }
 
-    private func isFolderActionScript(_ url: URL) -> Bool {
+    private func isFolderActionScript(_ url: URL, root: ArtifactRoot) -> Bool {
         guard !url.hasDirectoryPath, !url.lastPathComponent.hasPrefix(".") else { return false }
-        let path = url.path
+        let path = root.relativePath(url)
         if path.contains("Folder Action Scripts") || path.contains("/Workflows/Applications/Folder Actions/") {
             return true
         }
@@ -107,17 +103,12 @@ public struct FolderActionsParser: ArtifactParser {
             || name.hasSuffix(".applescript") || name.hasSuffix(".sh")
     }
 
-    private func parseJSONInventory(_ json: Any, rawRef: String, defaultUser: String?) -> [EventEnvelope] {
-        actionItems(json).compactMap { item in
+    private func parseJSONInventory(_ json: Any, url: URL, defaultUser: String?) -> [EventEnvelope] {
+        let rawRef = ArtifactRoot.pathKey(url)
+        let keys = ["actions", "folder_actions", "folderActions"]
+        return ArtifactIO.recordsOrSingle(in: json, keys: keys, of: url).compactMap { item in
             actionDetails(item, rawRef: rawRef, defaultUser: defaultUser).map(makeEvent)
         }
-    }
-
-    private func actionItems(_ json: Any) -> [[String: Any]] {
-        let items = ArtifactIO.dictionaryEntries(from: json, nestedKeys: ["actions", "folder_actions", "folderActions"])
-        if !items.isEmpty { return items }
-        if let dict = json as? [String: Any] { return [dict] }
-        return json as? [[String: Any]] ?? []
     }
 
     private func actionDetails(_ item: [String: Any], rawRef: String, defaultUser: String?) -> ActionDetails? {
@@ -154,7 +145,7 @@ public struct FolderActionsParser: ArtifactParser {
     }
 
     private func makeEvent(_ details: ActionDetails) -> EventEnvelope {
-        EventEnvelope(
+        parsedEvent(
             identity: EventEnvelope.Identity(
                 kind: "persistence.item",
                 label: "FOLDERACTIONS"
@@ -248,7 +239,7 @@ public struct FolderActionsParser: ArtifactParser {
     }
 
     private func suspiciousRisk(_ script: String, text: String) -> [String] {
-        (script.lowercased().contains("evil") || text.lowercased().contains("evil")) ? ["suspicious_name"] : []
+        (namesSuspectWord(script, ["evil"]) || namesSuspectWord(text, ["evil"])) ? ["suspicious_name"] : []
     }
 
     private func loadTextSample(_ url: URL) -> String? {

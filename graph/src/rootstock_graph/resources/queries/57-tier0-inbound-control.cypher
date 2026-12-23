@@ -12,8 +12,10 @@ WHERE src <> target
   AND (src.owned = true OR coalesce(size(src.injection_methods), 0) > 0)
   AND all(r IN relationships(p) WHERE type(r) <> 'HAS_TCC_GRANT' OR r.allowed)
 WITH target,
-     count(DISTINCT p) AS path_count,
-     collect(DISTINCT coalesce(src.name, src.bundle_id, '?'))[..10] AS sample_sources,
+     // Rights stored once per scan must not count a path twice.
+     count(DISTINCT CASE WHEN p IS NOT NULL THEN
+         [n IN nodes(p) | elementId(n)] + [x IN relationships(p) | type(x)] END) AS path_count,
+     collect(DISTINCT CASE WHEN p IS NOT NULL THEN coalesce(src.name, src.bundle_id, '?') END)[..10] AS sample_sources,
      collect(DISTINCT labels(src)[0])[..5] AS source_types
 RETURN target.name                         AS tier0_asset,
        target.bundle_id                    AS bundle_id,

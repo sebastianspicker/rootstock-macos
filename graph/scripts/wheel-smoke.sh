@@ -25,7 +25,7 @@ uv pip install --python "$VENV_DIR/bin/python" "$WHEEL_PATH" >/dev/null
 cd "$WHEEL_DIR"
 cp "$GRAPH_DIR/../contracts/family-open-export/v1/fixtures/valid-minimal-red.json" \
     "$WHEEL_DIR/family.json"
-cp "$GRAPH_DIR/../contracts/cve-scan-export/v7/fixtures/valid-minimal.json" \
+cp "$GRAPH_DIR/../contracts/cve-scan-export/v8/fixtures/valid-minimal.json" \
     "$WHEEL_DIR/cve-scan.json"
 cp "$GRAPH_DIR/../contracts/collector-scan/fixtures/valid-minimal.json" \
     "$WHEEL_DIR/scan.json"

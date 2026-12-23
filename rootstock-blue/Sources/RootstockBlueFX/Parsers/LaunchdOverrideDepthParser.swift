@@ -10,50 +10,29 @@ public struct LaunchdOverrideDepthParser: ArtifactParser {
 
     public init() {}
 
+    private static let exportPaths = [
+        "Library/Preferences/launchd_override_depth.json",
+        "Library/Logs/launchd_override_depth.jsonl",
+        "private/var/db/com.apple.xpc.launchd/disabled_inventory.json"
+    ]
+
+    private static let exportNames: Set<String> = [
+        "launchd_override_depth.json",
+        "launchd_override_depth.jsonl",
+        "disabled_inventory.json"
+    ]
+
     public func parse(source: ImageSource) throws -> [EventEnvelope] {
         let root = ArtifactRoot(source: source)
-        var events: [EventEnvelope] = []
-        var seen = PathDeduper()
-
-        for rel in [
-            "Library/Preferences/launchd_override_depth.json",
-            "Library/Logs/launchd_override_depth.jsonl",
-            "private/var/db/com.apple.xpc.launchd/disabled_inventory.json",
-        ] {
-            if let url = root.firstExisting([rel]) {
-                if seen.insert(url) {
-                    events.append(contentsOf: parseFile(at: url))
-                }
-            }
+        return root.artifacts(at: Self.exportPaths, named: Self.exportNames).flatMap { url in
+            ArtifactIO.exportEntries(contentsOf: url, nestedKeys: ["items", "overrides", "entries", "disabled"], identityKeys: ["label", "override_path", "path", "security_product"])
+                .compactMap { makeEvent(from: $0, sourceURL: url, root: root) }
         }
-
-        for url in root.enumerate(matching: { url in
-            let name = url.lastPathComponent
-            return name == "launchd_override_depth.json"
-                || name == "launchd_override_depth.jsonl"
-                || name == "disabled_inventory.json"
-        }) where seen.insert(url) {
-                events.append(contentsOf: parseFile(at: url))
-        }
-
-        return events
     }
 
-    private func parseFile(at url: URL) -> [EventEnvelope] {
-        if url.pathExtension == "jsonl" {
-            return ArtifactIO.jsonlDictionaries(contentsOf: url)
-                .compactMap { makeEvent(from: $0, sourceURL: url) }
-        }
-        return ArtifactIO.jsonDictionaryEntries(
-            contentsOf: url,
-            nestedKeys: ["items", "overrides", "entries", "disabled"],
-            identityKeys: ["label", "override_path", "path", "security_product"]
-        ).compactMap { makeEvent(from: $0, sourceURL: url) }
-    }
-
-    private func makeEvent(from item: [String: Any], sourceURL: URL) -> EventEnvelope? {
+    private func makeEvent(from item: [String: Any], sourceURL: URL, root: ArtifactRoot) -> EventEnvelope? {
         guard let details = overrideDetails(from: item) else { return nil }
-        let fields = overrideFields(item: item, details: details, sourceURL: sourceURL)
+        let fields = overrideFields(item: item, details: details, sourceURL: sourceURL, root: root)
         return overrideEnvelope(item: item, sourceURL: sourceURL, details: details, fields: fields)
     }
 
@@ -87,14 +66,14 @@ public struct LaunchdOverrideDepthParser: ArtifactParser {
         if !risk.contains(tag) { risk.append(tag) }
     }
 
-    private func overrideFields(item: [String: Any], details: OverrideDetails, sourceURL: URL) -> [String: String] {
-        let user = stringish(item["user"]) ?? inferUser(from: details.path) ?? inferUser(from: sourceURL.path) ?? ""
+    private func overrideFields(item: [String: Any], details: OverrideDetails, sourceURL: URL, root: ArtifactRoot) -> [String: String] {
+        let user = stringish(item["user"]) ?? inferUser(from: details.path) ?? root.user(of: sourceURL) ?? ""
         var fields = ["launchd_depth.label": details.label, "launchd_depth.override_path": details.path, "launchd_depth.security_product_hint": details.securityHint ? "true" : "false", "launchd_depth.notes": stringish(item["notes"]) ?? "Launchd override depth marker - never disables jobs", FieldTaxonomy.eventType: "launchd.override_depth", FieldTaxonomy.userName: user]
         if !details.risk.isEmpty { fields["launchd_depth.risk_tags"] = details.risk.joined(separator: ",") }
         return fields
     }
 
     private func overrideEnvelope(item: [String: Any], sourceURL: URL, details: OverrideDetails, fields: [String: String]) -> EventEnvelope {
-        recordEvent(at: item["timestamp"] ?? item["seen_at"]) { time in EventEnvelope(identity: EventEnvelope.Identity(kind: "launchd.override_depth", label: "LAUNCHDOVERRIDEDEPTH"), capture: EventEnvelope.Capture(source: .parser, eventTime: time, collectedAt: Date()), payload: EventEnvelope.Payload(entityRefs: [EntityID(kind: .persistence, value: "launchd_depth|\(details.label.isEmpty ? details.path : details.label)")], properties: fields, provenance: ArtifactRoot.pathKey(sourceURL), confidence: 0.9)) }
+        recordEvent(at: firstDate(item["timestamp"], item["seen_at"])) { time in parsedEvent(identity: EventEnvelope.Identity(kind: "launchd.override_depth", label: "LAUNCHDOVERRIDEDEPTH"), capture: EventEnvelope.Capture(source: .parser, eventTime: time, collectedAt: Date()), payload: EventEnvelope.Payload(entityRefs: [EntityID(kind: .persistence, value: "launchd_depth|\(details.label.isEmpty ? details.path : details.label)")], properties: fields, provenance: ArtifactRoot.pathKey(sourceURL), confidence: 0.9)) }
     }
 }

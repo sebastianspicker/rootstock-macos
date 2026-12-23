@@ -20,12 +20,11 @@ public struct ScreenAccessibilitySurfaceVector: Check {
     public init() {}
 
     public func evaluate(state: CollectedState, context: EvaluationContext) async throws -> [Finding] {
-        let forcedSignals = collectorForcedSignals(in: state)
         let matchedNotes = matchingTCCNotes(in: state)
         let impactPlans = impactedPlans(in: state)
         let screencapture = screenCaptureLOOBin(in: state)
-        var evidence = forcedSignals.evidence
-        var signals = forcedSignals.isPresent ? ["collector_force"] : []
+        var evidence: [Evidence] = []
+        var signals: [String] = []
 
         if !matchedNotes.isEmpty {
             signals.append("tcc_notes")
@@ -51,40 +50,21 @@ public struct ScreenAccessibilitySurfaceVector: Check {
         guard !signals.isEmpty else { return [] }
 
         evidence.append(contentsOf: quieterAlternativeEvidence(from: state))
-        return [makeFinding(ScreenAccessibilityEvaluation(
+        return [makeFinding(severity: .info, ScreenAccessibilityEvaluation(
             evidence: evidence,
             signals: signals,
-            forcedNotes: forcedSignals.notes,
             matchedNotes: matchedNotes,
             impactPlans: impactPlans,
             screencapturePresent: screencapture != nil
         ))]
     }
 
-    private struct ScreenAccessibilityForcedSignals {
-        let isPresent: Bool
-        let notes: [String]
-        let evidence: [Evidence]
-    }
-
     private struct ScreenAccessibilityEvaluation {
         let evidence: [Evidence]
         let signals: [String]
-        let forcedNotes: [String]
         let matchedNotes: [String]
         let impactPlans: [LOLPlanEntry]
         let screencapturePresent: Bool
-    }
-
-    private func collectorForcedSignals(in state: CollectedState) -> ScreenAccessibilityForcedSignals {
-        guard let note = state.collectorNotes["tcc.screen_accessibility"] else {
-            return ScreenAccessibilityForcedSignals(isPresent: false, notes: [], evidence: [])
-        }
-        let notes = note.split(separator: "|").map {
-            String($0).trimmingCharacters(in: .whitespaces)
-        }.filter { !$0.isEmpty }
-        let evidence = notes.prefix(12).map { Evidence(type: "collector_note", detail: $0) }
-        return ScreenAccessibilityForcedSignals(isPresent: true, notes: notes, evidence: evidence)
     }
 
     private func matchingTCCNotes(in state: CollectedState) -> [String] {
@@ -135,16 +115,15 @@ public struct ScreenAccessibilitySurfaceVector: Check {
             }
     }
 
-    private func makeFinding(_ evaluation: ScreenAccessibilityEvaluation) -> Finding {
+    private func makeFinding(severity: Severity, _ evaluation: ScreenAccessibilityEvaluation) -> Finding {
         let multi = evaluation.signals.count >= 2
-            || (!evaluation.forcedNotes.isEmpty && evaluation.screencapturePresent)
         var findingsEvidence = evaluation.evidence
         findingsEvidence.insert(
             Evidence(
                 type: "summary",
                 detail: "signals=\(evaluation.signals.joined(separator: ",")) "
                     + "tccNoteHits=\(evaluation.matchedNotes.count) impactPlans=\(evaluation.impactPlans.count) "
-                    + "screencapture=\(evaluation.screencapturePresent) forced=\(!evaluation.forcedNotes.isEmpty) "
+                    + "screencapture=\(evaluation.screencapturePresent) "
                     + "(non-prompting - no TCC dialogs forced)"
             ),
             at: 0
@@ -154,11 +133,10 @@ public struct ScreenAccessibilitySurfaceVector: Check {
             id: Self.id,
             title: title(
                 screencapturePresent: evaluation.screencapturePresent,
-                forcedNotes: evaluation.forcedNotes,
                 matchedNotes: evaluation.matchedNotes,
                 impactPlans: evaluation.impactPlans
             ),
-            severity: multi ? .medium : .low,
+            severity: severity,
             category: .tcc,
             resolution: .init(
                 evidence: findingsEvidence,
@@ -188,7 +166,6 @@ public struct ScreenAccessibilitySurfaceVector: Check {
 
     private func title(
         screencapturePresent: Bool,
-        forcedNotes: [String],
         matchedNotes: [String],
         impactPlans: [LOLPlanEntry]
     ) -> String {
@@ -197,9 +174,6 @@ public struct ScreenAccessibilitySurfaceVector: Check {
         }
         if screencapturePresent {
             return "Screen capture dual-use surface: screencapture present (TCC-honest)"
-        }
-        if !forcedNotes.isEmpty {
-            return "Screen/Accessibility surface: collector-forced TCC signals"
         }
         return "Screen Recording / Accessibility TCC surface signals present"
     }

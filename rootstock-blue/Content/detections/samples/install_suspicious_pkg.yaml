@@ -1,7 +1,7 @@
 id: sample.install_suspicious_pkg
-title: Suspicious software package install
+title: Suspicious software package install (demonstration)
 severity: high
-description: InstallHistory entry for package identifier under com.evil.*
+description: Demonstration rule. Matches only the placeholder package prefix com.evil; replace it with your own indicators.
 attack_techniques:
   - T1553.001
 match:

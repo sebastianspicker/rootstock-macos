@@ -9,6 +9,7 @@
 // Prerequisites: rootstock-graph-import-scan must have run
 
 MATCH (app:Application {is_electron: true})-[:HAS_TCC_GRANT {allowed: true}]->(perm:TCC_Permission)
+WHERE coalesce(app.electron_run_as_node, true)
 WITH app, collect(DISTINCT perm.display_name) AS inherited_permissions
 RETURN app.name              AS app_name,
        app.bundle_id         AS bundle_id,

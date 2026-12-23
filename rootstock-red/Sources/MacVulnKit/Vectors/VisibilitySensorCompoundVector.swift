@@ -30,9 +30,7 @@ public struct VisibilitySensorCompoundVector: Check {
     }
 
     private static func hasSensorGap(_ state: CollectedState) -> Bool {
-        state.esf?.clientPaths.isEmpty == true
-            || (state.esf == nil && state.collectorNotes["collect.esf_endpoint_security"] != nil)
-            || state.securityProducts.filter(\.present).isEmpty
+        sensorPresence(state) == .none
     }
 
     private static func remoteAccess(_ state: CollectedState) -> Bool {
@@ -41,7 +39,7 @@ public struct VisibilitySensorCompoundVector: Check {
 
     private func evidence(for state: CollectedState) -> [Evidence] {
         let depth = state.tccEsfVisibilityDepth, tcc = depth?.tccDbPathHits.count ?? 0, tools = depth?.visibilityToolPaths.count ?? 0, prefs = depth?.privacyPrefPaths.count ?? 0
-        let label = depth?.visibilityDepth ?? "unknown", esfEmpty = state.esf?.clientPaths.isEmpty == true || (state.esf == nil && state.collectorNotes["collect.esf_endpoint_security"] != nil), productsAbsent = state.securityProducts.filter(\.present).isEmpty
+        let label = depth?.visibilityDepth ?? "unknown", esfEmpty = state.esf?.clientPaths.isEmpty == true, productsAbsent = state.securityProducts.filter(\.present).isEmpty
         let fda = state.tcc?.fullDiskAccessLikely == true, remote = Self.remoteAccess(state)
         var evidence: [Evidence] = [Evidence(type: "visibility_sensor_compound_summary", detail: "depth=\(label) tccPaths=\(tcc) tools=\(tools) prefs=\(prefs) " + "esfEmpty=\(esfEmpty) productsAbsent=\(productsAbsent) " + "fda=\(fda) remote=\(remote)")]
         if let depth {
@@ -54,9 +52,8 @@ public struct VisibilitySensorCompoundVector: Check {
     }
 
     private static func finding(for state: CollectedState, evidence: [Evidence]) -> Finding {
-        let depth = state.tccEsfVisibilityDepth, label = depth?.visibilityDepth ?? "unknown", thin = label == "thin" || label == "partial", esfEmpty = state.esf?.clientPaths.isEmpty == true || (state.esf == nil && state.collectorNotes["collect.esf_endpoint_security"] != nil)
-        let sensorGap = hasSensorGap(state), remote = remoteAccess(state)
-        let severity: Severity = thin && esfEmpty && remote ? .high : (thin && sensorGap ? .medium : .low)
-        return Finding(id: Self.id, title: thin ? "TCC/ESF visibility depth \(label) compounds with sensor gap" : "Thin visibility tooling compounds with missing ESF/security products", severity: severity, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1562.001", "T1083", "T1005"], remediation: ["Deploy Endpoint Security clients and ensure TCC/FDA grants for security products", "Enable eslogger / Unified Logging pipelines under ROE for purple validation", "Treat unreadable TCC paths as expected without FDA - do not dump rows", "OPSEC: Rootstock Red does not dump TCC.db or unload sensors"], falsePositiveNotes: "TCC.db is often unreadable without FDA. Prefer thin/partial depth + empty ESF clients " + "or absent security products over single path misses on hardened hosts."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 24, esfExpected: ["OPEN", "READ"]))
+        let depth = state.tccEsfVisibilityDepth, label = depth?.visibilityDepth ?? "unknown", thin = label == "thin" || label == "partial"
+        // ESFSensorGapVector rates the missing sensor; this only adds the thin visibility.
+        return Finding(id: Self.id, title: thin ? "TCC/ESF visibility depth \(label) compounds with sensor gap" : "Thin visibility tooling compounds with missing ESF/security products", severity: .info, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1562.001", "T1083", "T1005"], remediation: ["Deploy Endpoint Security clients and ensure TCC/FDA grants for security products", "Enable eslogger / Unified Logging pipelines under ROE for purple validation", "Treat unreadable TCC paths as expected without FDA - do not dump rows", "OPSEC: Rootstock Red does not dump TCC.db or unload sensors"], falsePositiveNotes: "TCC.db is often unreadable without FDA. Prefer thin/partial depth + empty ESF clients " + "or absent security products over single path misses on hardened hosts."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 24, esfExpected: ["OPEN", "READ"]))
     }
 }

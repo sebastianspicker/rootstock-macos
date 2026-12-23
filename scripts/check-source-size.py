@@ -246,6 +246,24 @@ def _scan_sources(
     return checked, violations
 
 
+def _stale_ceilings(new_file_max_lines: int | None, ceilings: dict[str, int]) -> list[str]:
+    """Ceilings no file needs any more; kept, they would let the file grow back."""
+    stale = []
+    for name in sorted(ceilings):
+        path = ROOT / name
+        if not path.is_file():
+            stale.append(f"{name}: recorded ceiling for a file that does not exist")
+        elif physical_line_count(path) <= (new_file_max_lines or 0):
+            stale.append(f"{name}: recorded ceiling is no longer needed")
+    return stale
+
+
+def _report_stale(stale: list[str]) -> int:
+    print("\n".join(stale))
+    print(f"Source size check failed: remove {len(stale)} stale ceiling(s) from the ratchet.")
+    return 1
+
+
 def _report_violations(
     violations: list[tuple[PurePosixPath, int, int, str]],
 ) -> int:
@@ -279,6 +297,8 @@ def main() -> int:
 
     if violations:
         return _report_violations(violations)
+    if stale := _stale_ceilings(new_file_max_lines, ratchet_ceilings):
+        return _report_stale(stale)
     return _report_success(checked, args.max_lines, new_file_max_lines)
 
 

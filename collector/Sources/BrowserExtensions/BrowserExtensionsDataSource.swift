@@ -17,6 +17,7 @@ public struct BrowserExtensionsDataSource: DataSource {
     private let applicationSupport: String
     private let access: BrowserFileAccess
     private let runCommand: ShellCommand
+    private let invokingUser: String?
 
     public init() {
         let home = AssessedUser.homePath
@@ -25,6 +26,14 @@ public struct BrowserExtensionsDataSource: DataSource {
         self.runCommand = { path, arguments, timeout in
             ShellCommandRunner.run(path, arguments, timeout)
         }
+        self.invokingUser = SudoSession.invokingUser()
+    }
+
+    init(applicationSupport: String, access: BrowserFileAccess, invokingUser: String?, runCommand: @escaping ShellCommand) {
+        self.applicationSupport = applicationSupport
+        self.access = access
+        self.invokingUser = invokingUser
+        self.runCommand = runCommand
     }
 
     public func collect() async -> DataSourceResult {
@@ -53,6 +62,10 @@ public struct BrowserExtensionsDataSource: DataSource {
 
     private func readSafari() -> BrowserReadResult {
         var result = BrowserReadResult()
+        if let invokingUser {
+            result.errors.append(SudoSession.notCollected("Safari extensions", for: invokingUser))
+            return result
+        }
         var seen = Set<String>()
         for protocolName in SafariExtensionReader.protocols {
             let outcome = runCommand(Self.pluginkitPath, ["-mAvvv", "-p", protocolName], Shell.defaultTimeoutSeconds)

@@ -47,8 +47,8 @@ public struct KeychainPathSurfaceVector: Check {
     ) -> Finding {
         let dbHits = databasePaths(in: paths)
         let credCompound = state.credPaths.contains(where: \.exists)
-        let presentation = Self.presentation(dbHits: dbHits, credCompound: credCompound)
-        return Finding(id: Self.id, title: presentation.title, severity: presentation.severity, category: .auth, resolution: .init(evidence: evidence(
+        let title = Self.title(dbHits: dbHits, credCompound: credCompound)
+        return Finding(id: Self.id, title: title, severity: .info, category: .auth, resolution: .init(evidence: evidence(
                 paths: paths, databasePaths: dbHits, credCompound: credCompound), attackTechniques: ["T1555.001", "T1555", "T1003"], remediation: [
                 "Protect user sessions; require device unlock for keychain access where policy allows",
                 "Prefer hardware-backed credentials / SSO over long-lived keychain secrets when possible",
@@ -97,20 +97,10 @@ public struct KeychainPathSurfaceVector: Check {
         return evidence
     }
 
-    private static func presentation(dbHits: [KeychainPath], credCompound: Bool) -> (
-        severity: Severity, title: String
-    ) {
-        if !dbHits.isEmpty && credCompound {
-            return (
-                .medium, "Keychain path surface: DB files + credential-path pivot (\(dbHits.count))"
-            )
-        }
-        if !dbHits.isEmpty {
-            return (
-                .low,
-                "Keychain path surface: login/system keychain DB paths present (\(dbHits.count))"
-            )
-        }
-        return (.low, "Keychain directory surface present (path inventory only)")
+    private static func title(dbHits: [KeychainPath], credCompound: Bool) -> String {
+        guard !dbHits.isEmpty else { return "Keychain directory surface present (path inventory only)" }
+        return credCompound
+            ? "Keychain path surface: DB files + credential-path pivot (\(dbHits.count))"
+            : "Keychain path surface: login/system keychain DB paths present (\(dbHits.count))"
     }
 }

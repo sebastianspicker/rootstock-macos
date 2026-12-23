@@ -47,3 +47,6 @@ an existing database next to the new ones. Import into a fresh database after
 running setup-schema, or delete the old nodes first (`MATCH (l:LaunchItem)
 WHERE l.item_key IS NULL DETACH DELETE l`, and the same for `XPC_Service`
 nodes without a `path`).
+
+[DD-015](graph-host-identity.md) replaces the sharing of these nodes across scans:
+they are now kept per Mac.

@@ -1,4 +1,4 @@
-"""import_nodes_services.py - XPC, launch items, MDM, and keychain imports."""
+"""import_nodes_services.py - XPC, launch items and MDM imports."""
 
 from __future__ import annotations
 
@@ -8,10 +8,10 @@ from neo4j import Session
 
 from ..models import (
     XPCServiceData,
-    KeychainItemData,
     MDMProfileData,
     LaunchItemData,
 )
+from ..host_identity import Host
 from .path_classification import program_in_user_writable_location
 
 from .launch_item_facts import dyld_environment_entries, dyld_injection, launch_item_key
@@ -19,7 +19,21 @@ from .launch_item_facts import dyld_environment_entries, dyld_injection, launch_
 logger = logging.getLogger(__name__)
 
 
-def import_xpc_services(session: Session, services: list[XPCServiceData]) -> tuple[int, int]:
+_LINK_XPC_TO_HOST = """
+    MATCH (c:Computer {scan_id: $scan_id})
+    UNWIND $records AS r
+    MATCH (x:XPC_Service {node_key: r.node_key})
+    MERGE (x)-[:FOUND_ON {scan_id: $scan_id}]->(c)
+    """
+
+
+def import_xpc_services(
+    session: Session,
+    services: list[XPCServiceData],
+    scan_id: str | None = None,
+    *,
+    host: Host,
+) -> tuple[int, int]:
     """
     MERGE XPC_Service nodes (keyed by plist path) and COMMUNICATES_WITH edges.
 
@@ -32,14 +46,17 @@ def import_xpc_services(session: Session, services: list[XPCServiceData]) -> tup
     if not services:
         return 0, 0
 
-    records = _xpc_service_records(services)
+    records = _xpc_service_records(services, host)
     _merge_xpc_service_nodes(session, records)
-    comm_edges = _link_xpc_communicates_with_edges(session, records)
+    if scan_id is not None:
+        # One node per Mac; the edge says which of its scans had the service.
+        session.run(_LINK_XPC_TO_HOST, records=records, scan_id=scan_id)
+    comm_edges = _link_xpc_communicates_with_edges(session, records, scan_id)
     return len(services), comm_edges
 
 
-def _xpc_service_records(services: list[XPCServiceData]) -> list[dict[str, object]]:
-    return [
+def _xpc_service_records(services: list[XPCServiceData], host: Host) -> list[dict[str, object]]:
+    records = [
         {
             "label": service.label,
             "path": service.path,
@@ -54,6 +71,7 @@ def _xpc_service_records(services: list[XPCServiceData]) -> list[dict[str, objec
         }
         for service in services
     ]
+    return [host.stamp(record, str(record["path"])) for record in records]
 
 
 def _merge_xpc_service_nodes(
@@ -63,8 +81,11 @@ def _merge_xpc_service_nodes(
     session.run(
         """
         UNWIND $records AS r
-        MERGE (x:XPC_Service {path: r.path})
-        SET x.label         = r.label,
+        MERGE (x:XPC_Service {node_key: r.node_key})
+        SET x.host_key      = r.host_key,
+            x.hostname      = r.hostname,
+            x.path          = r.path,
+            x.label         = r.label,
             x.program       = r.program,
             x.type          = r.type,
             x.user          = r.user,
@@ -81,24 +102,31 @@ def _merge_xpc_service_nodes(
 def _link_xpc_communicates_with_edges(
     session: Session,
     records: list[dict[str, object]],
+    scan_id: str | None,
 ) -> int:
     result = session.run(
         """
         UNWIND $records AS r
         WITH r WHERE size(r.mach_services) > 0
         UNWIND r.mach_services AS svc_name
-        MATCH (x:XPC_Service {path: r.path})
+        MATCH (x:XPC_Service {node_key: r.node_key})
         MATCH (a:Application)-[:HAS_ENTITLEMENT]->(e:Entitlement {name: svc_name})
+        WHERE $scan_id IS NULL OR a.scan_id = $scan_id
         MERGE (a)-[rel:COMMUNICATES_WITH {mach_service: svc_name}]->(x)
         RETURN count(rel) AS n
         """,
         records=records,
+        scan_id=scan_id,
     )
     return result.single()["n"]
 
 
 def import_launch_items(
-    session: Session, items: list[LaunchItemData], scan_id: str | None = None
+    session: Session,
+    items: list[LaunchItemData],
+    scan_id: str | None = None,
+    *,
+    host: Host,
 ) -> tuple[int, int, int, int]:
     """
     MERGE LaunchItem nodes, User nodes (for RUNS_AS), and infer graph edges.
@@ -113,24 +141,25 @@ def import_launch_items(
         item label is namespaced under the app's bundle id (``match: 'label'``), or
         when the item is embedded in the app bundle (``match: 'bundle_path'``)
       - (LaunchItem)-[:RUNS_AS]->(User): when the item has a user field
-      - (User)-[:CAN_HIJACK]->(LaunchItem): when a daemon binary is writable by non-root
+      - (User)-[:CAN_HIJACK]->(LaunchItem): when the binary of a daemon, login hook or
+        root cron job is writable by non-root
 
     Returns (launch_item_nodes, persists_via_edges, runs_as_edges, can_hijack_edges).
     """
     if not items:
         return 0, 0, 0, 0
 
-    records = _launch_item_records(items)
+    records = _launch_item_records(items, host)
     _merge_launch_item_nodes(session, records)
     persists_count = _link_persistence_edges(session, records, scan_id)
-    runs_count = _link_runs_as_edges(session, records)
-    hijack_count = _link_launch_hijack_edges(session, records, scan_id)
+    runs_count = _link_runs_as_edges(session, records, scan_id)
+    hijack_count = _link_launch_hijack_edges(session, records, scan_id, host)
 
     return len(items), persists_count, runs_count, hijack_count
 
 
-def _launch_item_records(items: list[LaunchItemData]) -> list[dict[str, object]]:
-    return [
+def _launch_item_records(items: list[LaunchItemData], host: Host) -> list[dict[str, object]]:
+    records = [
         {
             "item_key": launch_item_key(i.type, i.path, i.label),
             "label": i.label,
@@ -162,6 +191,13 @@ def _launch_item_records(items: list[LaunchItemData]) -> list[dict[str, object]]
         }
         for i in items
     ]
+    return [
+        {
+            **host.stamp(record, str(record["item_key"])),
+            "user_node_key": host.node_key(str(record["user"])),
+        }
+        for record in records
+    ]
 
 
 def _merge_launch_item_nodes(
@@ -171,8 +207,11 @@ def _merge_launch_item_nodes(
     session.run(
         """
         UNWIND $records AS r
-        MERGE (l:LaunchItem {item_key: r.item_key})
-        SET l.label      = r.label,
+        MERGE (l:LaunchItem {node_key: r.node_key})
+        SET l.host_key   = r.host_key,
+            l.hostname   = r.hostname,
+            l.item_key   = r.item_key,
+            l.label      = r.label,
             l.path       = r.path,
             l.type       = r.type,
             l.program    = r.program,
@@ -208,7 +247,7 @@ _PERSISTENCE_LINK_RULES: tuple[tuple[str, str], ...] = (
         "program_path",
         """
         WITH r WHERE r.program IS NOT NULL
-        MATCH (l:LaunchItem {item_key: r.item_key})
+        MATCH (l:LaunchItem {node_key: r.node_key})
         MATCH (a:Application {scan_id: $scan_id})
         WHERE r.program STARTS WITH a.path + '/'
         """,
@@ -219,7 +258,7 @@ _PERSISTENCE_LINK_RULES: tuple[tuple[str, str], ...] = (
         "team_id",
         """
         WITH r WHERE r.program_team_id IS NOT NULL
-        MATCH (l:LaunchItem {item_key: r.item_key})
+        MATCH (l:LaunchItem {node_key: r.node_key})
         MATCH (a:Application {scan_id: $scan_id, team_id: r.program_team_id})
         WHERE NOT coalesce(a.is_system, false)
         """,
@@ -232,7 +271,7 @@ _PERSISTENCE_LINK_RULES: tuple[tuple[str, str], ...] = (
         "label",
         """
         WITH r WHERE NOT r.label STARTS WITH 'com.apple.'
-        MATCH (l:LaunchItem {item_key: r.item_key})
+        MATCH (l:LaunchItem {node_key: r.node_key})
         MATCH (a:Application {scan_id: $scan_id})
         WHERE NOT coalesce(a.is_system, false)
           AND NOT a.bundle_id STARTS WITH 'com.apple.'
@@ -246,7 +285,7 @@ _PERSISTENCE_LINK_RULES: tuple[tuple[str, str], ...] = (
         "bundle_path",
         """
         WITH r WHERE r.bundle_path IS NOT NULL
-        MATCH (l:LaunchItem {item_key: r.item_key})
+        MATCH (l:LaunchItem {node_key: r.node_key})
         MATCH (a:Application {scan_id: $scan_id})
         WHERE r.bundle_path = a.path OR r.bundle_path STARTS WITH a.path + '/'
         """,
@@ -285,36 +324,18 @@ def _link_persistence_edges(
     return total
 
 
-def _link_runs_as_edges(session: Session, records: list[dict[str, object]]) -> int:
-    result = session.run(
-        """
-        UNWIND $records AS r
-        WITH r WHERE r.user IS NOT NULL
-        MATCH (l:LaunchItem {item_key: r.item_key})
-        MERGE (u:User {name: r.user})
-        MERGE (l)-[rel:RUNS_AS]->(u)
-        RETURN count(rel) AS n
-        """,
-        records=records,
-    )
-    return result.single()["n"]
-
-
-def _link_launch_hijack_edges(
-    session: Session,
-    records: list[dict[str, object]],
-    scan_id: str | None,
+def _link_runs_as_edges(
+    session: Session, records: list[dict[str, object]], scan_id: str | None
 ) -> int:
     result = session.run(
         """
         UNWIND $records AS r
-        WITH r WHERE r.type = 'daemon'
-          AND r.program_writable_by_non_root = true
-        MATCH (l:LaunchItem {item_key: r.item_key})
-        MATCH (u:User)-[m:MEMBER_OF]->(:LocalGroup {name: 'admin'})
-        WHERE $scan_id IS NULL OR m.scan_id = $scan_id
-        MERGE (u)-[rel:CAN_HIJACK]->(l)
-        SET rel.reason = 'program_writable_by_non_root'
+        WITH r WHERE r.user IS NOT NULL
+        MATCH (l:LaunchItem {node_key: r.node_key})
+        MERGE (u:User {node_key: r.user_node_key})
+        SET u.name = r.user, u.host_key = r.host_key, u.hostname = r.hostname
+        MERGE (l)-[rel:RUNS_AS]->(u)
+        SET rel.scan_id = $scan_id
         RETURN count(rel) AS n
         """,
         records=records,
@@ -323,7 +344,35 @@ def _link_launch_hijack_edges(
     return result.single()["n"]
 
 
-def import_mdm_profiles(session: Session, profiles: list[MDMProfileData]) -> tuple[int, int]:
+def _link_launch_hijack_edges(
+    session: Session,
+    records: list[dict[str, object]],
+    scan_id: str | None,
+    host: Host,
+) -> int:
+    result = session.run(
+        """
+        UNWIND $records AS r
+        WITH r WHERE (r.type IN ['daemon', 'login_hook']
+            OR (r.type = 'cron' AND r.user = 'root'))
+          AND r.program_writable_by_non_root = true
+        MATCH (l:LaunchItem {node_key: r.node_key})
+        MATCH (u:User)-[m:MEMBER_OF]->(:LocalGroup {node_key: $admin_node_key})
+        WHERE $scan_id IS NULL OR m.scan_id = $scan_id
+        MERGE (u)-[rel:CAN_HIJACK]->(l)
+        SET rel.reason = 'program_writable_by_non_root', rel.scan_id = $scan_id
+        RETURN count(rel) AS n
+        """,
+        records=records,
+        scan_id=scan_id,
+        admin_node_key=host.node_key("admin"),
+    )
+    return result.single()["n"]
+
+
+def import_mdm_profiles(
+    session: Session, profiles: list[MDMProfileData], scan_id: str | None = None
+) -> tuple[int, int]:
     """
     MERGE MDM_Profile nodes and CONFIGURES relationships to TCC_Permission nodes.
 
@@ -338,6 +387,8 @@ def import_mdm_profiles(session: Session, profiles: list[MDMProfileData]) -> tup
 
     profile_records = _mdm_profile_records(profiles)
     _merge_mdm_profile_nodes(session, profile_records)
+    if scan_id is not None:
+        _link_mdm_profiles_to_host(session, profile_records, scan_id)
 
     policy_records = _mdm_policy_records(profiles)
     if not policy_records:
@@ -368,23 +419,46 @@ def _merge_mdm_profile_nodes(
         UNWIND $records AS r
         MERGE (m:MDM_Profile {identifier: r.identifier})
         SET m.display_name = r.display_name,
-            m.organization = r.organization,
-            m.install_date = r.install_date
+            m.organization = r.organization
         """,
         records=records,
     )
 
 
+def _link_mdm_profiles_to_host(
+    session: Session,
+    records: list[dict[str, object]],
+    scan_id: str,
+) -> None:
+    # A profile is one node for every Mac, so what one Mac records about it is on the edge.
+    session.run(
+        """
+        UNWIND $records AS r
+        MATCH (m:MDM_Profile {identifier: r.identifier})
+        MATCH (c:Computer {scan_id: $scan_id})
+        MERGE (m)-[rel:INSTALLED_ON {scan_id: $scan_id}]->(c)
+        SET rel.install_date = r.install_date
+        """,
+        records=records,
+        scan_id=scan_id,
+    )
+
+
 def _mdm_policy_records(profiles: list[MDMProfileData]) -> list[dict[str, object]]:
+    """One record per (profile, service, client): an Apple Events receiver that allows wins."""
+    allowed: dict[tuple[str, str, str], bool] = {}
+    for profile in profiles:
+        for policy in profile.tcc_policies:
+            key = (profile.identifier, policy.service, policy.client_bundle_id)
+            allowed[key] = policy.allowed or allowed.get(key, False)
     return [
         {
-            "profile_identifier": profile.identifier,
-            "service": policy.service,
-            "bundle_id": policy.client_bundle_id,
-            "allowed": policy.allowed,
+            "profile_identifier": identifier,
+            "service": service,
+            "bundle_id": bundle_id,
+            "allowed": value,
         }
-        for profile in profiles
-        for policy in profile.tcc_policies
+        for (identifier, service, bundle_id), value in allowed.items()
     ]
 
 
@@ -403,92 +477,5 @@ def _link_mdm_configures_edges(
         RETURN count(rel) AS n
         """,
         records=records,
-    )
-    return result.single()["n"]
-
-
-def _keychain_sensitivity(kind: str, service: str | None) -> str:
-    """Classify keychain item sensitivity based on kind and service patterns."""
-    svc = (service or "").lower()
-    if kind == "key":
-        return "critical"
-    if kind == "certificate":
-        return "high"
-    if "ssh" in svc or "private" in svc:
-        return "critical"
-    if kind == "internet_password":
-        return "medium"
-    return "low"
-
-
-def import_keychain_items(
-    session: Session, items: list[KeychainItemData], scan_id: str | None = None
-) -> tuple[int, int]:
-    """
-    MERGE Keychain_Item nodes and CAN_READ_KEYCHAIN relationships.
-
-    CAN_READ_KEYCHAIN is created when an Application's bundle_id appears in
-    a keychain item's trusted_apps list (i.e., the app is explicitly granted
-    access without prompting the user).
-
-    Returns (keychain_item_nodes, can_read_keychain_edges).
-    """
-    if not items:
-        return 0, 0
-
-    records = _keychain_item_records(items)
-    _merge_keychain_item_nodes(session, records)
-    edges = _link_can_read_keychain_edges(session, records, scan_id)
-    return len(records), edges
-
-
-def _keychain_item_records(items: list[KeychainItemData]) -> list[dict[str, object]]:
-    return [
-        {
-            "label": item.label,
-            "kind": item.kind,
-            "service": item.service,
-            "access_group": item.access_group,
-            "trusted_apps": item.trusted_apps,
-            "sensitivity": _keychain_sensitivity(item.kind, item.service),
-        }
-        for item in items
-    ]
-
-
-def _merge_keychain_item_nodes(
-    session: Session,
-    records: list[dict[str, object]],
-) -> None:
-    session.run(
-        """
-        UNWIND $records AS r
-        MERGE (k:Keychain_Item {label: r.label, kind: r.kind})
-        SET k.service      = r.service,
-            k.access_group = r.access_group,
-            k.sensitivity  = r.sensitivity
-        """,
-        records=records,
-    )
-
-
-def _link_can_read_keychain_edges(
-    session: Session,
-    records: list[dict[str, object]],
-    scan_id: str | None,
-) -> int:
-    result = session.run(
-        """
-        UNWIND $records AS r
-        WITH r WHERE size(r.trusted_apps) > 0
-        UNWIND r.trusted_apps AS bundle_id
-        MATCH (a:Application {bundle_id: bundle_id})
-        WHERE $scan_id IS NULL OR a.scan_id = $scan_id
-        MATCH (k:Keychain_Item {label: r.label, kind: r.kind})
-        MERGE (a)-[rel:CAN_READ_KEYCHAIN]->(k)
-        RETURN count(rel) AS n
-        """,
-        records=records,
-        scan_id=scan_id,
     )
     return result.single()["n"]

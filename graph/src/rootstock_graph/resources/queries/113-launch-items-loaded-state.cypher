@@ -10,7 +10,8 @@ MATCH (l:LaunchItem)
 WHERE l.loaded = false OR l.disabled = true
 OPTIONAL MATCH (a:Application)-[:PERSISTS_VIA]->(l)
 WITH l, collect(DISTINCT a.name) AS applications
-RETURN l.label             AS label,
+RETURN l.hostname          AS hostname,
+       l.label             AS label,
        l.type              AS type,
        l.path              AS plist_path,
        l.loaded            AS loaded,

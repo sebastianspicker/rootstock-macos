@@ -71,7 +71,8 @@
           <li><code>Application</code>: applications present in the imported scan</li>
           <li><code>TCC_Permission</code>: services referenced by imported TCC grants</li>
           <li><code>Entitlement</code>: code-signing entitlements for each app</li>
-          <li><code>XPC_Service</code>: LaunchDaemons and LaunchAgents</li>
+          <li><code>XPC_Service</code>: launchd jobs and the Mach services they register</li>
+          <li><code>LaunchItem</code>: persistence entries (LaunchDaemons, LaunchAgents, login items, cron jobs)</li>
           <li><code>Keychain_Item</code>: Keychain ACL metadata, without secrets</li>
           <li><code>MDM_Profile</code>: installed configuration profiles</li>
           <li><code>User</code>: local user accounts</li>
@@ -308,6 +309,7 @@ ORDER BY hops ASC LIMIT 15
         <h4>Query 3: Electron TCC inheritance candidates</h4>
         <pre class="pre-scrollable code runnable">
 MATCH (app:Application {is_electron: true})-[:HAS_TCC_GRANT {allowed: true}]-&gt;(perm:TCC_Permission)
+WHERE coalesce(app.electron_run_as_node, true)
 WITH app, collect(DISTINCT perm.display_name) AS inherited_permissions
 RETURN app.name              AS app_name,
        app.bundle_id         AS bundle_id,
@@ -406,7 +408,7 @@ ORDER BY source.name, perm.display_name
       <div class="col-sm-4">
         <h3>Continue with the query library</h3>
         <p class="lead">Extend your analysis with the full query library.</p>
-        <h4>Query library: 118 queries</h4>
+        <h4>Query library</h4>
         <p>
           Query files are packaged with <code>rootstock-graph</code>. Run them
           via <code>rootstock-graph-query</code> or paste them into Neo4j
@@ -430,7 +432,7 @@ ORDER BY source.name, perm.display_name
           <li><code>11-15</code> - Multi-hop chains, XPC, sandbox</li>
           <li><code>16-23</code> - TCC forensics, signing audit</li>
         </ul>
-        <h5>Extended (24-103)</h5>
+        <h5>Extended (24 and up)</h5>
         <ul>
           <li><code>24-36</code> - Auth, groups, firewall, sudoers</li>
           <li><code>37-45</code> - Certs, MDM, keychain, ownership</li>
@@ -565,31 +567,38 @@ LIMIT 10
         <pre class="pre-scrollable code runnable">
 MATCH (c:Computer)
 WITH c,
-     CASE WHEN c.lockdown_mode_enabled = false OR c.lockdown_mode_enabled IS NULL THEN 1 ELSE 0 END AS no_lockdown,
+     CASE WHEN c.lockdown_mode_enabled = false THEN 1 ELSE 0 END AS no_lockdown,
      CASE WHEN c.bluetooth_discoverable = true THEN 1 ELSE 0 END AS bt_discoverable,
-     CASE WHEN c.screen_lock_enabled = false OR c.screen_lock_enabled IS NULL THEN 1 ELSE 0 END AS no_screen_lock,
+     CASE WHEN c.screen_lock_enabled = false THEN 1 ELSE 0 END AS no_screen_lock,
      CASE WHEN c.screen_lock_delay &gt; 5 THEN 1 ELSE 0 END AS slow_screen_lock,
      CASE WHEN c.display_sleep_timeout &gt; 15 THEN 1 ELSE 0 END AS long_display_sleep,
-     CASE WHEN c.filevault_enabled = false OR c.filevault_enabled IS NULL THEN 1 ELSE 0 END AS no_filevault,
+     CASE WHEN c.filevault_enabled = false THEN 1 ELSE 0 END AS no_filevault,
      CASE WHEN c.secure_boot_level IS NOT NULL AND c.secure_boot_level &lt;&gt; 'full' THEN 1 ELSE 0 END AS weak_secure_boot,
      CASE WHEN c.external_boot_allowed = true THEN 1 ELSE 0 END AS ext_boot
 WITH c,
      no_lockdown + bt_discoverable + no_screen_lock + slow_screen_lock +
      long_display_sleep + no_filevault + weak_secure_boot + ext_boot AS weakness_score,
      [x IN [
-       CASE WHEN c.lockdown_mode_enabled = false OR c.lockdown_mode_enabled IS NULL THEN 'no_lockdown_mode' END,
+       CASE WHEN c.lockdown_mode_enabled = false THEN 'no_lockdown_mode' END,
        CASE WHEN c.bluetooth_discoverable = true THEN 'bluetooth_discoverable' END,
-       CASE WHEN c.screen_lock_enabled = false OR c.screen_lock_enabled IS NULL THEN 'no_screen_lock' END,
+       CASE WHEN c.screen_lock_enabled = false THEN 'no_screen_lock' END,
        CASE WHEN c.screen_lock_delay &gt; 5 THEN 'slow_screen_lock_delay' END,
        CASE WHEN c.display_sleep_timeout &gt; 15 THEN 'long_display_sleep' END,
-       CASE WHEN c.filevault_enabled = false OR c.filevault_enabled IS NULL THEN 'no_filevault' END,
+       CASE WHEN c.filevault_enabled = false THEN 'no_filevault' END,
        CASE WHEN c.secure_boot_level IS NOT NULL AND c.secure_boot_level &lt;&gt; 'full' THEN 'weak_secure_boot' END,
        CASE WHEN c.external_boot_allowed = true THEN 'external_boot_allowed' END
-     ] WHERE x IS NOT NULL] AS weaknesses
-WHERE weakness_score &gt; 0
+     ] WHERE x IS NOT NULL] AS weaknesses,
+     // Settings the scan could not read are listed, not scored.
+     [x IN [
+       CASE WHEN c.lockdown_mode_enabled IS NULL THEN 'lockdown_mode' END,
+       CASE WHEN c.screen_lock_enabled IS NULL THEN 'screen_lock' END,
+       CASE WHEN c.filevault_enabled IS NULL THEN 'filevault' END
+     ] WHERE x IS NOT NULL] AS unknown_settings
+WHERE weakness_score &gt; 0 OR size(unknown_settings) &gt; 0
 RETURN c.hostname       AS hostname,
        weakness_score,
        weaknesses,
+       unknown_settings,
        c.lockdown_mode_enabled   AS lockdown_mode,
        c.bluetooth_discoverable  AS bt_discoverable,
        c.screen_lock_enabled     AS screen_lock,
@@ -644,31 +653,48 @@ ORDER BY size(a.injection_methods) DESC, a.name
       <div class="col-sm-8">
         <h4>Query 48 - File ACL Write Paths</h4>
         <pre class="pre-scrollable code runnable">
-MATCH (u:User)-[w:CAN_WRITE]-&gt;(cf:CriticalFile)
+MATCH (cf:CriticalFile)
+MATCH (cf)-[f:FOUND_ON]-&gt;(c:Computer)
+OPTIONAL MATCH (u:User)-[w:CAN_WRITE]-&gt;(cf)
+WHERE w.scan_id = c.scan_id
+WITH cf, c, u,
+     f.owner AS file_owner,
+     f.mode AS permissions,
+     f.is_writable_by_non_root AS writable
+WHERE u IS NOT NULL OR writable = true
 OPTIONAL MATCH (cf)-[:PROTECTS]-&gt;(target)
-RETURN u.name                              AS username,
+WITH cf, c, u, file_owner, permissions,
+     collect(DISTINCT coalesce(
+         target.display_name, target.service, target.label, '?'
+     )) AS protects
+RETURN coalesce(u.name, 'unresolved')      AS username,
+       c.hostname                          AS host,
        cf.path                             AS critical_file,
        cf.category                         AS category,
-       cf.owner                            AS file_owner,
-       cf.mode                             AS permissions,
+       file_owner,
+       permissions,
        cf.is_sip_protected                 AS sip_protected,
-       collect(DISTINCT coalesce(
-           target.display_name, target.service, target.label, '?'
-       ))                                  AS protects
-ORDER BY cf.category, u.name
+       protects
+ORDER BY category, username, host
         </pre>
         <hr>
         <h4>Query 50 - Shell Hook Injection</h4>
         <pre class="pre-scrollable code runnable">
 MATCH (u:User)-[r:CAN_INJECT_SHELL]-&gt;(cf:CriticalFile {category: 'shell_hook'})
+OPTIONAL MATCH (cf)-[f:FOUND_ON]-&gt;(c:Computer)
+WHERE f.scan_id = r.scan_id
 OPTIONAL MATCH (u)-[:HAS_SESSION]-&gt;(s:LoginSession)
+WITH u, c, cf, f,
+     collect(DISTINCT s.session_type)    AS active_session_types,
+     count(DISTINCT s)                   AS active_session_count
 RETURN u.name                              AS username,
+       coalesce(c.hostname, u.hostname)    AS host,
        cf.path                             AS shell_hook_path,
-       cf.mode                             AS permissions,
-       cf.owner                            AS file_owner,
-       collect(DISTINCT s.session_type)    AS active_session_types,
-       size(collect(DISTINCT s))           AS active_session_count
-ORDER BY active_session_count DESC, u.name
+       f.mode                              AS permissions,
+       f.owner                             AS file_owner,
+       active_session_types,
+       active_session_count
+ORDER BY active_session_count DESC, username, host
         </pre>
       </div>
     </slide>

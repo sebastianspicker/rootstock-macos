@@ -22,15 +22,16 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from .bloodhound_import import import_same_identity_edges
 from .import_nodes_certificates import import_certificate_authorities
 from .import_nodes_core import (
     import_applications,
     import_local_to,
     import_signed_by_team,
 )
+from .import_nodes_keychain import import_keychain_items
 from .import_nodes_permissions import import_entitlements, import_tcc_grants
 from .import_nodes_services import (
-    import_keychain_items,
     import_mdm_profiles,
     import_xpc_services,
 )
@@ -40,8 +41,12 @@ from .import_scan_stages import (
     import_enrichment_inventory,
     import_host_evidence_inventory,
     import_security_inventory,
+    mark_import_finished,
+    write_computer,
 )
+from ..constants import terminal_safe
 from ..constants import FDA_SERVICE
+from ..host_identity import host_of, refuse_legacy_graph
 from ..neo4j import add_neo4j_args, connect_from_args
 from .replace_host import add_replace_host_arg, replace_host_requested, replace_host_scans
 from .scan_loader import load_scan
@@ -249,8 +254,8 @@ def _build_parser() -> argparse.ArgumentParser:
 
 def _print_scan_contents(scan) -> None:
     print(f"\n{'=' * 60}")
-    print(f"  ROOTSTOCK SCAN: {scan.hostname}")
-    print(f"  Scan ID: {scan.scan_id}")
+    print(f"  ROOTSTOCK SCAN: {terminal_safe(scan.hostname)}")
+    print(f"  Scan ID: {terminal_safe(scan.scan_id)}")
     print(f"{'=' * 60}")
     print(f"\n--- Scan Contents {'─' * 42}")
     print(f"  Applications:     {len(scan.applications):>5}")
@@ -278,8 +283,8 @@ def _print_scan_contents(scan) -> None:
     print(f"  Trusted certs:    {len(scan.certificate_trust_settings):>5}")
     print(f"  Browser exts:     {len(scan.browser_extensions):>5}")
     print(f"  Packages:         {len(scan.installed_packages):>5}")
-    if scan.errors:
-        print(f"  Collection errors:{len(scan.errors):>5}")
+    if scan.problems:
+        print(f"  Collection errors:{len(scan.problems):>5}")
     print()
 
 
@@ -300,7 +305,7 @@ def _import_core_inventory(session, scan) -> tuple[int, int, str]:
     print(f"  Applications:  {n_apps}")
 
     grants_linked, grants_skipped = import_tcc_grants(session, scan.tcc_grants, scan.scan_id)
-    import_status = classify_import_status(len(scan.errors), grants_skipped)
+    import_status = classify_import_status(len(scan.problems), grants_skipped)
     print(f"  TCC grants:    {grants_linked} linked, {grants_skipped} skipped (unresolved clients)")
 
     n_ents, n_ent_rels = import_entitlements(session, scan.applications, scan.scan_id)
@@ -316,13 +321,14 @@ def _import_core_inventory(session, scan) -> tuple[int, int, str]:
         f"  Cert authorities: {n_cas} nodes, {n_signed_by} SIGNED_BY_CA, {n_issued_by} ISSUED_BY edges"
     )
 
-    n_xpc, n_comm = import_xpc_services(session, scan.xpc_services)
+    host = host_of(scan)
+    n_xpc, n_comm = import_xpc_services(session, scan.xpc_services, scan.scan_id, host=host)
     print(f"  XPC services:  {n_xpc} nodes, {n_comm} COMMUNICATES_WITH edges")
 
-    n_kc, n_kc_edges = import_keychain_items(session, scan.keychain_acls, scan.scan_id)
+    n_kc, n_kc_edges = import_keychain_items(session, scan.keychain_acls, scan.scan_id, host=host)
     print(f"  Keychain ACLs: {n_kc} nodes, {n_kc_edges} CAN_READ_KEYCHAIN edges")
 
-    n_mdm, n_cfg = import_mdm_profiles(session, scan.mdm_profiles)
+    n_mdm, n_cfg = import_mdm_profiles(session, scan.mdm_profiles, scan.scan_id)
     print(f"  MDM profiles:  {n_mdm} nodes, {n_cfg} CONFIGURES edges")
 
     return grants_linked, grants_skipped, import_status
@@ -332,19 +338,26 @@ def _run_import(driver, scan, replace_host: bool = True) -> ImportSummary:
     """Run import phases in dependency order and summarize the committed graph."""
     print(f"--- Importing to Neo4j {'─' * 38}")
     with driver.session() as session:
-        if replace_host:
-            n_removed = replace_host_scans(session, scan.hostname, scan.scan_id, scan.hardware_uuid)
-            print(f"  Replaced host: {n_removed} nodes removed from earlier scans")
+        write_computer(session, scan)
         grants_linked, grants_skipped, import_status = _import_core_inventory(session, scan)
         import_security_inventory(session, scan)
         import_enrichment_inventory(session, scan)
-        import_computer_inventory(session, scan, grants_linked, grants_skipped, import_status)
+        import_computer_inventory(session, scan, grants_linked, grants_skipped)
         import_host_evidence_inventory(session, scan)
         import_device_identity_inventory(session, scan)
         # Last: users are created by Kerberos/AD import and later inference, so LOCAL_TO
         # must see every user attached to this scan.
-        n_local_to = import_local_to(session, scan.hostname, scan.scan_id)
+        n_local_to = import_local_to(
+            session, host_of(scan), scan.scan_id, tuple(u.name for u in scan.user_details)
+        )
         print(f"  Local users:   {n_local_to} LOCAL_TO edges")
+        # AD users imported earlier get their links to the accounts of this scan.
+        import_same_identity_edges(session)
+        # Earlier scans go only now that this one is in the graph.
+        if replace_host:
+            n_removed = replace_host_scans(session, scan.hostname, scan.scan_id, scan.hardware_uuid)
+            print(f"  Replaced host: {n_removed} nodes removed from earlier scans")
+        mark_import_finished(session, scan, import_status)
         node_counts, rel_counts = query_stats(session)
         security = query_security_summary(session)
 
@@ -367,7 +380,7 @@ def _print_import_summary(scan, summary: ImportSummary) -> None:
     print(f"  Total relationships: {total_rels:>5}")
     if summary.import_status == "partial":
         print("─" * 60)
-        print(f"  Collection errors:   {len(scan.errors):>5}")
+        print(f"  Collection errors:   {len(scan.problems):>5}")
         print(f"  TCC grants skipped:  {summary.grants_skipped:>5}")
         print(
             "WARNING: import completed with partial source data; "
@@ -407,6 +420,9 @@ def main() -> int:
 
     _print_scan_contents(scan)
     driver = connect_from_args(args)
+    if refuse_legacy_graph(driver):
+        driver.close()
+        return 1
     summary = _run_import(driver, scan, replace_host=replace_host_requested(args))
     driver.close()
     _print_import_summary(scan, summary)

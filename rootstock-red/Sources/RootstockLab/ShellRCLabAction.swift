@@ -11,6 +11,7 @@ import RootstockCore
 public struct ShellRCLabAction: LabAction {
     public static let id = "lab.persist.shellrc"
     public static let consent = ConsentPolicy.labDefault
+    public static let parameterNames: Set<String> = ["rcFile", "labRoot"]
 
     public static let markerPrefix = "# rootstock-red-lab-shellrc-marker"
     public static let defaultMarker =
@@ -78,11 +79,11 @@ public struct ShellRCLabAction: LabAction {
             "Verify no residual \(Self.markerPrefix) in \(rcURL.path)",
         ]
 
+        try LabMarkerLifecycle.assertNoUnsafeSymlinks(to: rcURL)
         if dryRun {
             return installDryRunResult(rcURL: rcURL, steps: steps, cleanup: cleanup)
         }
 
-        try LabMarkerLifecycle.assertNoUnsafeSymlinks(to: rcURL)
         let fm = FileManager.default
         let parent = rcURL.deletingLastPathComponent()
         try fm.createDirectory(at: parent, withIntermediateDirectories: true)
@@ -194,9 +195,14 @@ public struct ShellRCLabAction: LabAction {
             message: "Removed shell RC lab marker lines from \(rcURL.path)",
             dryRun: false,
             plannedSteps: steps,
-            cleanupNotes: ["Confirm no residual \(Self.markerPrefix)"],
+            cleanupNotes: ["Confirm no residual \(Self.markerPrefix)"] + Self.emptyFileNotes(rcURL, filtered),
             artifacts: [rcURL.path]
         )
+    }
+
+    /// An empty file may predate the install, so it is named rather than deleted.
+    private static func emptyFileNotes(_ rcURL: URL, _ body: String) -> [String] {
+        body.isEmpty ? ["\(rcURL.path) is now empty; delete it by hand if the lab install created it"] : []
     }
 
     // MARK: - Paths
@@ -231,6 +237,17 @@ public struct ShellRCLabAction: LabAction {
         body.split(whereSeparator: \.isNewline).contains { isMarkerLine($0) }
     }
 
+    /// The filesystem may treat other spellings of a name as the same file.
+    private static func folded(_ name: String) -> String {
+        name.folding(options: [.caseInsensitive, .widthInsensitive, .diacriticInsensitive], locale: nil)
+    }
+
+    /// fish sources every `*.fish` file in `fish/conf.d` at startup.
+    private static func isFishSnippet(_ url: URL) -> Bool {
+        let parents = url.deletingLastPathComponent().pathComponents.suffix(2).map(folded)
+        return parents == ["fish", "conf.d"] && folded(url.pathExtension) == "fish"
+    }
+
     /// Accept an rcFile only when the lab owns it: the file is absent, empty, or already has a
     /// lab marker line. Real shell startup files must already carry the marker even when absent.
     public static func assertSafeRCPath(_ url: URL) throws {
@@ -244,11 +261,12 @@ public struct ShellRCLabAction: LabAction {
         let protectedNames: Set<String> = [
             ".zshrc", ".zprofile", ".zshenv", ".zlogin", ".zlogout", ".bashrc", ".bash_profile",
             ".bash_login", ".bash_logout", ".profile", "config.fish",
+            ".cshrc", ".tcshrc", ".login", ".kshrc",
         ]
         let fileExists = FileManager.default.fileExists(atPath: path)
         let existing = try? String(contentsOf: url.standardizedFileURL, encoding: .utf8)
         if let existing, hasMarkerLine(existing) { return }
-        if protectedNames.contains(url.lastPathComponent.lowercased()) {
+        if protectedNames.contains(folded(url.lastPathComponent)) || isFishSnippet(url) {
             throw RootstockError.invalidArgument(
                 "rcFile \(path) is a real shell startup file without a lab marker; use a dedicated lab file under ~/Library/RootstockLab"
             )

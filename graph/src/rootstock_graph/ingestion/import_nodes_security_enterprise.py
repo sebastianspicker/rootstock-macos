@@ -6,6 +6,7 @@ import logging
 
 from neo4j import Session
 
+from ..host_identity import Host
 from ..models import ADBindingData, KerberosArtifactData
 
 logger = logging.getLogger(__name__)
@@ -14,7 +15,7 @@ logger = logging.getLogger(__name__)
 def import_ad_binding(
     session: Session,
     ad_binding: ADBindingData | None,
-    hostname: str,
+    host: Host,
     scan_id: str | None = None,
 ) -> tuple[int, int]:
     """
@@ -26,16 +27,16 @@ def import_ad_binding(
     if ad_binding is None or not ad_binding.is_bound:
         return 0, 0
 
-    computer_key = _computer_key(hostname, scan_id)
+    computer_key = _computer_key(host.name, scan_id)
     _enrich_computer_ad_binding(session, ad_binding, computer_key)
     _link_ad_users_to_computer(session, computer_key)
 
     if not ad_binding.group_mappings:
         return 0, 0
 
-    records = _ad_group_mapping_records(ad_binding)
+    records = _ad_group_mapping_records(ad_binding, host)
     _merge_ad_group_nodes(session, records)
-    edges = _link_ad_group_mappings(session, records)
+    edges = _link_ad_group_mappings(session, records, scan_id)
     return len(ad_binding.group_mappings), edges
 
 
@@ -64,20 +65,21 @@ def _enrich_computer_ad_binding(
 
 
 def _link_ad_users_to_computer(session: Session, computer_key: str | None) -> None:
-    """Link AD users to this host only; User nodes are global, so scope by host evidence.
+    """Link this Mac's AD users to the Computer of this scan.
 
-    Uses the same evidence as import_local_to (session on this hostname, this scan's
-    group membership or launch-item RUNS_AS) plus an existing LOCAL_TO edge.
+    Uses the same evidence as import_local_to (a session, this scan's group membership
+    or launch-item RUNS_AS) plus an existing LOCAL_TO edge.
     """
     session.run(
         """
         MATCH (c:Computer {computer_key: $computer_key, ad_bound: true})
-        MATCH (u:User {is_ad_user: true})
+        MATCH (u:User {is_ad_user: true, host_key: c.host_key})
         WHERE (u)-[:LOCAL_TO]->(c)
-           OR EXISTS { MATCH (u)-[:HAS_SESSION]->(:LoginSession {hostname: c.hostname}) }
+           OR EXISTS { MATCH (u)-[:HAS_SESSION {scan_id: c.scan_id}]->(:LoginSession) }
            OR EXISTS { MATCH (u)-[m:MEMBER_OF]->(:LocalGroup) WHERE m.scan_id = c.scan_id }
            OR EXISTS {
-               MATCH (:Application {scan_id: c.scan_id})-[:PERSISTS_VIA]->(:LaunchItem)-[:RUNS_AS]->(u)
+               MATCH (:Application {scan_id: c.scan_id})-[:PERSISTS_VIA]->(:LaunchItem)
+                     -[:RUNS_AS {scan_id: c.scan_id}]->(u)
            }
         MERGE (u)-[:AD_USER_OF]->(c)
         """,
@@ -85,11 +87,11 @@ def _link_ad_users_to_computer(session: Session, computer_key: str | None) -> No
     )
 
 
-def _ad_group_mapping_records(ad_binding: ADBindingData) -> list[dict[str, str]]:
+def _ad_group_mapping_records(ad_binding: ADBindingData, host: Host) -> list[dict[str, str]]:
     return [
         {
             "ad_group": m.ad_group,
-            "local_group": m.local_group,
+            "local_group_node_key": host.node_key(m.local_group),
         }
         for m in ad_binding.group_mappings
     ]
@@ -111,16 +113,19 @@ def _merge_ad_group_nodes(
 def _link_ad_group_mappings(
     session: Session,
     records: list[dict[str, str]],
+    scan_id: str | None,
 ) -> int:
     result = session.run(
         """
         UNWIND $records AS r
         MATCH (ag:ADGroup {name: r.ad_group})
-        MATCH (lg:LocalGroup {name: r.local_group})
+        MATCH (lg:LocalGroup {node_key: r.local_group_node_key})
         MERGE (ag)-[rel:MAPPED_TO]->(lg)
+        SET rel.scan_id = $scan_id
         RETURN count(rel) AS n
         """,
         records=records,
+        scan_id=scan_id,
     )
     return result.single()["n"]
 
@@ -131,8 +136,9 @@ def _computer_key(hostname: str, scan_id: str | None) -> str | None:
 
 def _kerberos_artifact_records(
     artifacts: list[KerberosArtifactData],
+    host: Host,
 ) -> list[dict[str, object]]:
-    return [
+    records = [
         {
             "path": a.path,
             "artifact_type": a.artifact_type,
@@ -151,6 +157,13 @@ def _kerberos_artifact_records(
         }
         for a in artifacts
     ]
+    return [
+        {
+            **host.stamp(record, str(record["path"])),
+            "user_node_key": host.node_key(str(record["principal_hint"])),
+        }
+        for record in records
+    ]
 
 
 def _import_kerberos_artifact_nodes(
@@ -160,8 +173,11 @@ def _import_kerberos_artifact_nodes(
     session.run(
         """
         UNWIND $records AS r
-        MERGE (ka:KerberosArtifact {path: r.path})
-        SET ka.artifact_type      = r.artifact_type,
+        MERGE (ka:KerberosArtifact {node_key: r.node_key})
+        SET ka.host_key           = r.host_key,
+            ka.hostname           = r.hostname,
+            ka.path               = r.path,
+            ka.artifact_type      = r.artifact_type,
             ka.owner              = r.owner,
             ka.group_name         = r.group,
             ka.mode               = r.mode,
@@ -187,7 +203,7 @@ def _import_kerberos_found_on_edges(
     result = session.run(
         """
         UNWIND $records AS r
-        MATCH (ka:KerberosArtifact {path: r.path})
+        MATCH (ka:KerberosArtifact {node_key: r.node_key})
         MATCH (c:Computer {computer_key: $computer_key})
         MERGE (ka)-[rel:FOUND_ON]->(c)
         RETURN count(rel) AS n
@@ -201,6 +217,7 @@ def _import_kerberos_found_on_edges(
 def _import_kerberos_cache_edges(
     session: Session,
     records: list[dict[str, object]],
+    scan_id: str | None,
 ) -> int:
     ccache_records = [r for r in records if r["artifact_type"] == "ccache" and r["principal_hint"]]
     if not ccache_records:
@@ -209,12 +226,15 @@ def _import_kerberos_cache_edges(
     result = session.run(
         """
         UNWIND $records AS r
-        MATCH (ka:KerberosArtifact {path: r.path})
-        MERGE (u:User {name: r.principal_hint})
+        MATCH (ka:KerberosArtifact {node_key: r.node_key})
+        MERGE (u:User {node_key: r.user_node_key})
+        SET u.name = r.principal_hint, u.host_key = r.host_key, u.hostname = r.hostname
         MERGE (u)-[rel:HAS_KERBEROS_CACHE]->(ka)
+        SET rel.scan_id = $scan_id
         RETURN count(rel) AS n
         """,
         records=ccache_records,
+        scan_id=scan_id,
     )
     return result.single()["n"]
 
@@ -231,7 +251,7 @@ def _import_keytab_edges(
     result = session.run(
         """
         UNWIND $records AS r
-        MATCH (ka:KerberosArtifact {path: r.path})
+        MATCH (ka:KerberosArtifact {node_key: r.node_key})
         MATCH (c:Computer {computer_key: $computer_key})
         MERGE (c)-[rel:HAS_KEYTAB]->(ka)
         RETURN count(rel) AS n
@@ -245,7 +265,7 @@ def _import_keytab_edges(
 def import_kerberos_artifacts(
     session: Session,
     artifacts: list[KerberosArtifactData],
-    hostname: str,
+    host: Host,
     scan_id: str | None = None,
 ) -> tuple[int, int, int, int]:
     """
@@ -259,11 +279,11 @@ def import_kerberos_artifacts(
     if not artifacts:
         return 0, 0, 0, 0
 
-    records = _kerberos_artifact_records(artifacts)
-    computer_key = _computer_key(hostname, scan_id)
+    records = _kerberos_artifact_records(artifacts, host)
+    computer_key = _computer_key(host.name, scan_id)
     _import_kerberos_artifact_nodes(session, records)
     found_on = _import_kerberos_found_on_edges(session, records, computer_key)
-    has_cache = _import_kerberos_cache_edges(session, records)
+    has_cache = _import_kerberos_cache_edges(session, records, scan_id)
     has_keytab = _import_keytab_edges(session, records, computer_key)
 
     return len(artifacts), found_on, has_cache, has_keytab

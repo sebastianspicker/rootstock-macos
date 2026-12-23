@@ -12,8 +12,7 @@ public struct VpnConfigDualuseVector: Check {
         let b = s?.vpnPrefPaths.count ?? 0
         let c = s?.vpnToolPaths.count ?? 0
         let surface = s?.vpnSurfacePresent == true || a + b + c >= 2
-        let note = state.collectorNotes["collect.vpn_config_dualuse"] != nil
-        guard surface || note else { return [] }
+        guard surface else { return [] }
         guard a >= 1 || b >= 1 else { return [] }
         let compound = RemoteCompoundSignals(state: state)
         var evidence: [Evidence] = [
@@ -24,12 +23,11 @@ public struct VpnConfigDualuseVector: Check {
             evidence += VectorEvidence.notes(s.notes, type: "vpn_config_dualuse_note", limit: 5)
         }
         evidence.append(Evidence(type: "honesty", detail: "Assess never installs VPN profiles or rewrites network extension VPN configs."))
-        let severity = compound.surfaceSeverity(pathPairCount: a + b)
-        return [Finding(id: Self.id, title: compound.remote ? "VPN config dual-use with remote amplifier" : "VPN configuration dual-use residual surface", severity: severity, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1133", "T1572", "T1048"], remediation: [
+        return [Finding(id: Self.id, title: compound.remote ? "VPN config dual-use with remote amplifier" : "VPN configuration dual-use residual surface", severity: .info, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1133", "T1572", "T1048"], remediation: [
                 "Inventory and baseline VPN config dual-use paths via MDM/EDR",
                 "Correlate unexpected co-presence with delivery timelines",
-                "Prioritize hosts with remote/FDA amplifiers",
+                "Prioritize hosts with remote access enabled",
                 "OPSEC: Rootstock Red never installs VPN profiles or rewrites network extension VPN configs",
-            ], falsePositiveNotes: "Stock paths often exist. Elevate multi-path co-presence with remote/FDA."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 25, esfExpected: ["OPEN", "READ", "EXEC"]))]
+            ], falsePositiveNotes: "Stock paths often exist. Only remote access raises them."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 25, esfExpected: ["OPEN", "READ", "EXEC"]))]
     }
 }

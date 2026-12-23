@@ -10,46 +10,26 @@ public struct PackageKitDesignParser: ArtifactParser {
 
     public init() {}
 
+    private static let exportPaths = [
+        "Library/Preferences/packagekit_design.json",
+        "Library/Logs/packagekit_design.jsonl"
+    ]
+
+    private static let exportNames: Set<String> = [
+        "packagekit_design.json",
+        "packagekit_design.jsonl"
+    ]
+
     public func parse(source: ImageSource) throws -> [EventEnvelope] {
         let root = ArtifactRoot(source: source)
-        var events: [EventEnvelope] = []
-        var seen = PathDeduper()
-
-        for rel in [
-            "Library/Preferences/packagekit_design.json",
-            "Library/Logs/packagekit_design.jsonl",
-        ] {
-            if let url = root.firstExisting([rel]) {
-                if seen.insert(url) {
-                    events.append(contentsOf: parseFile(at: url))
-                }
-            }
+        return root.artifacts(at: Self.exportPaths, named: Self.exportNames).flatMap { url in
+            ArtifactIO.exportEntries(contentsOf: url, nestedKeys: ["items", "surfaces", "entries"], identityKeys: ["service_present", "receipt_paths", "plugin_paths", "design_surface"])
+                .compactMap { makeEvent(from: $0, sourceURL: url, root: root) }
         }
-
-        for url in root.enumerate(matching: { url in
-            let name = url.lastPathComponent
-            return name == "packagekit_design.json" || name == "packagekit_design.jsonl"
-        }) where seen.insert(url) {
-                events.append(contentsOf: parseFile(at: url))
-        }
-
-        return events
     }
 
-    private func parseFile(at url: URL) -> [EventEnvelope] {
-        if url.pathExtension == "jsonl" {
-            return ArtifactIO.jsonlDictionaries(contentsOf: url)
-                .compactMap { makeEvent(from: $0, sourceURL: url) }
-        }
-        return ArtifactIO.jsonDictionaryEntries(
-            contentsOf: url,
-            nestedKeys: ["items", "surfaces", "entries"],
-            identityKeys: ["service_present", "receipt_paths", "plugin_paths", "design_surface"]
-        ).compactMap { makeEvent(from: $0, sourceURL: url) }
-    }
-
-    private func makeEvent(from item: [String: Any], sourceURL: URL) -> EventEnvelope? {
-        guard let details = packageKitDetails(from: item, sourceURL: sourceURL) else { return nil }
+    private func makeEvent(from item: [String: Any], sourceURL: URL, root: ArtifactRoot) -> EventEnvelope? {
+        guard let details = packageKitDetails(from: item, sourceURL: sourceURL, root: root) else { return nil }
         let fields = packageKitFields(details: details)
         return packageKitEnvelope(item: item, sourceURL: sourceURL, details: details, fields: fields)
     }
@@ -64,7 +44,7 @@ public struct PackageKitDesignParser: ArtifactParser {
         let risk: [String]
     }
 
-    private func packageKitDetails(from item: [String: Any], sourceURL: URL) -> PackageKitDetails? {
+    private func packageKitDetails(from item: [String: Any], sourceURL: URL, root: ArtifactRoot) -> PackageKitDetails? {
         let servicePresent = boolish(item["service_present"]) ?? boolish(item["services_present"]) ?? !stringArray(item["service_paths"]).isEmpty
         let receiptPaths = stringArray(item["receipt_paths"])
         let pluginPaths = stringArray(item["plugin_paths"])
@@ -72,7 +52,7 @@ public struct PackageKitDesignParser: ArtifactParser {
         guard servicePresent || !receiptPaths.isEmpty || !pluginPaths.isEmpty || designSurface else { return nil }
         let receiptField = packageKitReceiptField(item: item, receiptPaths: receiptPaths)
         let risk = packageKitRisk(item: item, servicePresent: servicePresent, receiptPaths: receiptPaths, designSurface: designSurface)
-        return PackageKitDetails(servicePresent: servicePresent, receiptPaths: receiptPaths, pluginPaths: pluginPaths, receiptField: receiptField, notes: stringish(item["notes"]) ?? "PackageKit design surface: path presence only - never builds pkgs", user: stringish(item["user"]) ?? inferUser(from: sourceURL.path) ?? "", risk: risk)
+        return PackageKitDetails(servicePresent: servicePresent, receiptPaths: receiptPaths, pluginPaths: pluginPaths, receiptField: receiptField, notes: stringish(item["notes"]) ?? "PackageKit design surface: path presence only - never builds pkgs", user: stringish(item["user"]) ?? root.user(of: sourceURL) ?? "", risk: risk)
     }
 
     private func packageKitRisk(item: [String: Any], servicePresent: Bool, receiptPaths: [String], designSurface: Bool) -> [String] {
@@ -99,6 +79,6 @@ public struct PackageKitDesignParser: ArtifactParser {
     }
 
     private func packageKitEnvelope(item: [String: Any], sourceURL: URL, details: PackageKitDetails, fields: [String: String]) -> EventEnvelope {
-        recordEvent(at: item["timestamp"] ?? item["collected_at"]) { time in EventEnvelope(identity: EventEnvelope.Identity(kind: "packagekit.design", label: "PACKAGEKITDESIGN"), capture: EventEnvelope.Capture(source: .parser, eventTime: time, collectedAt: Date()), payload: EventEnvelope.Payload(entityRefs: [EntityID(kind: .host, value: "packagekit|design|\(details.servicePresent)")], properties: fields, provenance: ArtifactRoot.pathKey(sourceURL), confidence: 0.9)) }
+        recordEvent(at: firstDate(item["timestamp"], item["collected_at"])) { time in parsedEvent(identity: EventEnvelope.Identity(kind: "packagekit.design", label: "PACKAGEKITDESIGN"), capture: EventEnvelope.Capture(source: .parser, eventTime: time, collectedAt: Date()), payload: EventEnvelope.Payload(entityRefs: [EntityID(kind: .host, value: "packagekit|design|\(details.servicePresent)")], properties: fields, provenance: ArtifactRoot.pathKey(sourceURL), confidence: 0.9)) }
     }
 }

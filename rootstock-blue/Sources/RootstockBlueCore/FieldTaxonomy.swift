@@ -33,6 +33,7 @@ public enum FieldTaxonomy {
     public static let persistenceLabel = "persistence.label"
     public static let persistencePath = "persistence.path"
     public static let persistenceProgram = "persistence.program"
+    public static let persistenceRiskTags = "persistence.risk_tags"
 
     // System / browser extensions
     public static let extensionBundleID = "extension.bundle_id"
@@ -42,6 +43,7 @@ public enum FieldTaxonomy {
     public static let extensionName = "extension.name"
     public static let extensionVersion = "extension.version"
     public static let extensionPermissions = "extension.permissions"
+    public static let extensionPlatformBinary = "extension.platform_binary"
 
     // Auth / utmpx
     public static let authTTY = "auth.tty"
@@ -92,6 +94,8 @@ public enum FieldTaxonomy {
     public static let remoteEnabled = "remote.enabled"
     public static let accountGuestEnabled = "account.guest_enabled"
     public static let accountAutoLogin = "account.auto_login_user"
+    public static let protectionConflict = "protection.conflict"
+    public static let protectionSourceNote = "protection.source_note"
 }
 
 /// Event type values shared by Blue producers and the family exporter.

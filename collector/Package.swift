@@ -120,6 +120,7 @@ let package = Package(
             name: "Persistence",
             dependencies: [
                 "Models",
+                "FileACLInspection",
                 "HostCommand",
                 "LaunchdPlists",
                 .product(name: "RootstockMacFacts", package: "RootstockMacFacts"),
@@ -179,6 +180,7 @@ let package = Package(
             name: "Sudoers",
             dependencies: [
                 "Models",
+                "HostCommand",
                 .product(name: "RootstockMacFacts", package: "RootstockMacFacts"),
             ]
         ),
@@ -252,7 +254,7 @@ let package = Package(
         ),
         .testTarget(
             name: "RootstockCLITests",
-            dependencies: ["RootstockCLI", "Models", "Export", "HostCommand"]
+            dependencies: ["RootstockCLI", "Models", "Export", "HostCommand", "FileACLInspection", "FileACLs", "ShellHooks", "MDM", "PhysicalSecurity", "Persistence"]
         ),
         .testTarget(
             name: "SandboxTests",
@@ -272,7 +274,7 @@ let package = Package(
         ),
         .testTarget(
             name: "PersistenceTests",
-            dependencies: ["Persistence", "LaunchdPlists", "Models"]
+            dependencies: ["Persistence", "LaunchdPlists", "FileACLInspection", "Models"]
         ),
         .testTarget(
             name: "ProcessSnapshotTests",

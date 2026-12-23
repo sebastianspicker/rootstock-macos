@@ -2,6 +2,8 @@
 # SOT for stable cross-product technique IDs. Validate with:
 #   python3 scripts/check-technique-catalog.py
 #
+# The catalog lists techniques paired across products, not every Red finding ID.
+#
 # status: mapped | red_only | blue_only | graph_only | planned
 # mappings.graph_queries: basenames under the packaged graph query resources
 # mappings.red_findings: rootstock.vector.* / rootstock.check.* string IDs
@@ -1338,7 +1340,7 @@ techniques:
 
   - id: rootstock.tech.homekit_path_plane
     title: HomeKit residual path plane
-    attack_techniques: ["T0883", "T1005", "T1083"]
+    attack_techniques: ["T1005", "T1083"]
     surfaces: ["homekit", "iot", "collection"]
     depth_notes: |
       red : collect.homekit_path_plane + base + compound + lab

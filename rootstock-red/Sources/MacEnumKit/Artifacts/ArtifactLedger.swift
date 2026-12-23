@@ -88,12 +88,11 @@ public actor ArtifactLedger {
     }
 
     private static func pathFromNote(_ note: String) -> String? {
-        // Prefer explicit path= fragments from collectors.
+        // Collectors put path= last, so the rest of the note is the path, spaces included.
         if let range = note.range(of: "path=") {
-            let rest = note[range.upperBound...]
-            let token = rest.split(whereSeparator: { $0.isWhitespace }).first.map(String.init)
-            if let token, token.hasPrefix("/") {
-                return token
+            let path = String(note[range.upperBound...])
+            if path.hasPrefix("/") {
+                return path
             }
         }
         // Bare absolute path line endings (e.g. "… /Users/…/TCC.db").

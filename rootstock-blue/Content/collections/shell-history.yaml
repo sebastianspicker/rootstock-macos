@@ -1,0 +1,5 @@
+name: shell-history
+description: Shell command history per user and root (zsh, bash, fish). History can hold passwords and tokens typed on the command line; collected only when named.
+requires_fda: true
+artifacts:
+  - shell_history

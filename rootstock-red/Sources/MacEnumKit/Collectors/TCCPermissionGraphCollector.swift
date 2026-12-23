@@ -14,8 +14,6 @@ public struct TCCPermissionGraphCollector: Collector {
         let domainSignals: [String]
         let screenRecordingSignal: String
         let accessibilitySignal: String
-        let systemTCCReadable: Bool
-        let fullDiskAccessSignal: String
     }
 
     private struct ScreenCaptureEvidence {
@@ -55,14 +53,14 @@ public struct TCCPermissionGraphCollector: Collector {
         let accessibility = accessibilitySignal(fm: fm, home: home)
         let automationPresent = fm.fileExists(atPath: "/usr/bin/osascript")
         let avFoundationPresent = fm.fileExists(atPath: "/System/Library/Frameworks/AVFoundation.framework")
-        let diskAccess = fullDiskAccessEvidence(fm: fm, home: home)
+        let diskAccess = fullDiskAccessSignal(fm: fm, home: home)
         let listableFolders = listableFolders(fm: fm, home: home)
 
         recordScreenCapture(screen, notes: &notes)
         recordAccessibility(accessibility, notes: &notes)
         recordAutomation(automationPresent, notes: &notes)
         recordCameraMic(avFoundationPresent, notes: &notes)
-        recordFullDiskAccess(diskAccess.signal, notes: &notes)
+        recordFullDiskAccess(diskAccess, notes: &notes)
         recordFilesAndFolders(listableFolders, notes: &notes)
 
         let signalInputs = DomainSignalInputs(
@@ -70,15 +68,13 @@ public struct TCCPermissionGraphCollector: Collector {
             accessibility: accessibility,
             automationPresent: automationPresent,
             avFoundationPresent: avFoundationPresent,
-            diskAccess: diskAccess.signal,
+            diskAccess: diskAccess,
             listableFolders: listableFolders
         )
         return GraphEvidence(
             domainSignals: domainSignals(signalInputs),
             screenRecordingSignal: screen.signal,
-            accessibilitySignal: accessibility,
-            systemTCCReadable: diskAccess.systemTCCReadable,
-            fullDiskAccessSignal: diskAccess.signal
+            accessibilitySignal: accessibility
         )
     }
 
@@ -104,12 +100,10 @@ public struct TCCPermissionGraphCollector: Collector {
             : "unknown"
     }
 
-    private func fullDiskAccessEvidence(fm: FileManager, home: URL) -> (signal: String, systemTCCReadable: Bool) {
-        let systemTCCReadable = fm.isReadableFile(atPath: Self.systemTCCPath)
+    private func fullDiskAccessSignal(fm: FileManager, home: URL) -> String {
         let safariHistory = home.appendingPathComponent("Library/Safari/History.db").path
-        if systemTCCReadable { return ("likely", true) }
-        if fm.isReadableFile(atPath: safariHistory) { return ("possible", false) }
-        return ("not_indicated", false)
+        if fm.isReadableFile(atPath: Self.systemTCCPath) { return "likely" }
+        return fm.isReadableFile(atPath: safariHistory) ? "possible" : "not_indicated"
     }
 
     private func listableFolders(fm: FileManager, home: URL) -> [String] {
@@ -155,12 +149,9 @@ public struct TCCPermissionGraphCollector: Collector {
 
     private func collectedState(evidence: GraphEvidence, notes: [String]) -> CollectedState {
         let screenNote = "screen_recording=\(evidence.screenRecordingSignal)|accessibility=\(evidence.accessibilitySignal)"
-        let fullDiskAccessLikely: Bool? = evidence.systemTCCReadable
-            ? true
-            : (evidence.fullDiskAccessSignal == "not_indicated" ? false : nil)
         var state = CollectedState()
+        // TCCCollector owns `fullDiskAccessLikely`; this collector reports the domain signal.
         state.tcc = TCCState(
-            fullDiskAccessLikely: fullDiskAccessLikely,
             notes: notes + ["screen_ax_compound=\(screenNote)"],
             probeMethod: "tcc_permission_graph_domains_v1",
             domainSignals: evidence.domainSignals

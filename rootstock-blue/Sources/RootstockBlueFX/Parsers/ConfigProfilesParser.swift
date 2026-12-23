@@ -19,10 +19,10 @@ public struct ConfigProfilesParser: ArtifactParser {
     public func parse(source: ImageSource) throws -> [EventEnvelope] {
         let root = ArtifactRoot(source: source)
         var seen = PathDeduper()
-        return collectKnownProfiles(root, seen: &seen)
+        return root.inEvidence(collectKnownProfiles(root, seen: &seen)
             + collectPayloadProfiles(root, seen: &seen)
             + collectSettingsProfiles(root, seen: &seen)
-            + collectManagedPreferences(root, seen: &seen)
+            + collectManagedPreferences(root, seen: &seen))
     }
 
     private func collectKnownProfiles(_ root: ArtifactRoot, seen: inout PathDeduper) -> [EventEnvelope] {
@@ -39,15 +39,15 @@ public struct ConfigProfilesParser: ArtifactParser {
     }
 
     private func collectPayloadProfiles(_ root: ArtifactRoot, seen: inout PathDeduper) -> [EventEnvelope] {
-        root.enumerate(matching: isPayloadPlist).compactMap { url in
-            if !seen.insert(url) { return nil }
+        root.enumerate(matching: { isPayloadPlist($0, root: root) }).compactMap { url in
+            if ArtifactIO.isEmptyGuess(url) || !seen.insert(url) { return nil }
             return parsePayloadPlist(at: url)
         }
     }
 
-    private func isPayloadPlist(_ url: URL) -> Bool {
+    private func isPayloadPlist(_ url: URL, root: ArtifactRoot) -> Bool {
         guard url.pathExtension == "plist" else { return false }
-        let path = url.path
+        let path = root.relativePath(url)
         return path.contains("ConfigurationProfiles") || path.contains("/payloads/")
             || path.contains("Managed Preferences") || path.contains("ManagedPreferences")
     }
@@ -60,7 +60,7 @@ public struct ConfigProfilesParser: ArtifactParser {
             "Library/ConfigurationProfiles/Settings",
         ] {
             let items = root.contentsOfDirectory(dirRel)
-            for item in items where item.pathExtension == "plist" || item.pathExtension == "json" {
+            for item in items where ["plist", "json"].contains(item.pathExtension) && !ArtifactIO.isEmptyGuess(item) {
                 if !seen.insert(item) { continue }
                 if item.pathExtension == "json" {
                     events.append(contentsOf: parseProfilesJSON(at: item))
@@ -79,7 +79,7 @@ public struct ConfigProfilesParser: ArtifactParser {
             "private/var/db/Managed Preferences",
         ] {
             let items = root.contentsOfDirectory(dirRel)
-            for item in items where item.pathExtension == "plist" {
+            for item in items where item.pathExtension == "plist" && !ArtifactIO.isEmptyGuess(item) {
                 if !seen.insert(item) { continue }
                 if let e = parsePayloadPlist(at: item) {
                     events.append(e)
@@ -94,22 +94,7 @@ public struct ConfigProfilesParser: ArtifactParser {
     private func parseProfilesJSON(at url: URL) -> [EventEnvelope] {
         guard let obj = ArtifactIO.jsonObject(contentsOf: url) else { return [] }
 
-        let entries: [[String: Any]]
-        if let arr = obj as? [[String: Any]] {
-            entries = arr
-        } else if let dict = obj as? [String: Any] {
-            if let arr = dict["profiles"] as? [[String: Any]] {
-                entries = arr
-            } else if let arr = dict["PayloadContent"] as? [[String: Any]] {
-                entries = arr
-            } else {
-                entries = [dict]
-            }
-        } else if let arr = obj as? [Any] {
-            entries = arr.compactMap { $0 as? [String: Any] }
-        } else {
-            return []
-        }
+        let entries = ArtifactIO.recordsOrSingle(in: obj, keys: ["profiles", "PayloadContent"], of: url)
 
         return entries.compactMap { entry in
             makeEvent(profileDetails(entry, sourceURL: url))
@@ -163,7 +148,7 @@ public struct ConfigProfilesParser: ArtifactParser {
         let mtime = (attrs?[.modificationDate] as? Date) ?? Date(timeIntervalSince1970: 0)
         let idKey = details.identifier.isEmpty ? details.displayName : details.identifier
 
-        return EventEnvelope(
+        return parsedEvent(
             identity: EventEnvelope.Identity(
                 kind: "host.config_profile",
                 label: "CONFIGPROFILES"
@@ -189,7 +174,8 @@ public struct ConfigProfilesParser: ArtifactParser {
             ],
                 provenance: details.path,
                 confidence: 0.94
-            )
+            ),
+            fromFileTime: true
         )
     }
 

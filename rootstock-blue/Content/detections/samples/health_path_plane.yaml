@@ -1,7 +1,7 @@
 id: sample.health_path_plane
 title: Health app residual path plane surface present
-severity: high
-description: Health path plane markers indicate IR surface.
+severity: low
+description: Health path plane markers indicate IR surface. Presence marker: every health.path record matches.
 attack_techniques:
   - T1005
   - T1083

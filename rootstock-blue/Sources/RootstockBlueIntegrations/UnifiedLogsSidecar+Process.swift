@@ -21,6 +21,7 @@ extension UnifiedLogsSidecar {
         while shouldContinueDraining(directExitStatus, pid: pid, stdoutOpen: stdoutOpen, stderrOpen: stderrOpen) {
             let reads = drainPipes(stdout, stderr, captured: &captured, stdoutOpen: &stdoutOpen, stderrOpen: &stderrOpen)
             refreshExitStatus(&directExitStatus, pid: pid)
+            forwardInterruptIfNeeded(pid, failure: &failure, terminationRequestedAt: &terminationRequestedAt)
             requestTerminationIfNeeded(
                 pid: pid, directExitStatus: directExitStatus, temporaryOutput: temporaryOutput,
                 initialSnapshot: initialSnapshot, limits: limits, startedAt: startedAt,
@@ -34,6 +35,7 @@ extension UnifiedLogsSidecar {
             }
         }
         let status = directExitStatus ?? waitForExit(pid: pid)
+        if SidecarInterrupt.pending != 0 { failure = .interrupted }
         failure = failure ?? completedOutputFailure(temporaryOutput, initialSnapshot: initialSnapshot, limits: limits)
         return SidecarRun(captured: captured, failure: failure, exitStatus: status)
     }
@@ -58,6 +60,16 @@ extension UnifiedLogsSidecar {
     private static func refreshExitStatus(_ status: inout Int32?, pid: pid_t) {
         guard status == nil else { return }
         status = reap(pid: pid)
+    }
+
+    private static func forwardInterruptIfNeeded(
+        _ pid: pid_t, failure: inout LimitFailure?, terminationRequestedAt: inout Date?
+    ) {
+        let signal = SidecarInterrupt.pending
+        guard signal != 0, terminationRequestedAt == nil else { return }
+        failure = .interrupted
+        terminationRequestedAt = Date()
+        signalProcessGroup(pid, signal)
     }
 
     private static func requestTerminationIfNeeded(

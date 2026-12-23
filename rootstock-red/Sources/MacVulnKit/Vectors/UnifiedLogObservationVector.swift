@@ -17,13 +17,10 @@ public struct UnifiedLogObservationVector: Check {
         let b = s?.logarchiveHints.count ?? 0
         let c = s?.privacyPrefPaths.count ?? 0
         let surface = s?.observationSurfacePresent == true || a + b + c >= 2
-        let note = state.collectorNotes["collect.unified_log_observation"] != nil
-        guard surface || note else { return [] }
+        guard surface else { return [] }
         guard a >= 1 || b >= 1 else { return [] }
 
-        let remote =
-            state.network?.remoteLoginSSH == true
-            || state.network?.screenSharingARD == true
+        let remote = remoteAccessEnabled(state)
         let fda = state.tcc?.fullDiskAccessLikely == true
 
         var evidence: [Evidence] = [
@@ -47,24 +44,16 @@ public struct UnifiedLogObservationVector: Check {
             )
         )
 
-        let severity: Severity
-        if remote && fda && a + b >= 3 {
-            severity = .high
-        } else if remote || fda || a + b >= 2 {
-            severity = .medium
-        } else {
-            severity = .low
-        }
 
         return [
             Finding(id: Self.id, title: remote
                     ? "Unified log observation with remote access amplifier"
-                    : "Unified log / logarchive observation depth", severity: severity, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1083", "T1005", "T1562"], remediation: [
+                    : "Unified log / logarchive observation depth", severity: .info, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1083", "T1005", "T1562"], remediation: [
                     "Inventory and baseline Unified log observation paths via MDM/EDR",
                     "Correlate unexpected path co-presence with delivery timelines",
-                    "Prioritize hosts with remote/FDA amplifiers",
+                    "Prioritize hosts with remote access enabled",
                     "OPSEC: Rootstock Red never dumps private unified-log message bodies or force-collects other users' logarchives",
-                ], falsePositiveNotes: "Stock macOS paths often exist. Elevate multi-path co-presence with remote/FDA amplifiers."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 25, esfExpected: ["OPEN", "READ", "EXEC"])),
+                ], falsePositiveNotes: "Stock macOS paths often exist. Only remote access raises them."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 25, esfExpected: ["OPEN", "READ", "EXEC"])),
         ]
     }
 }

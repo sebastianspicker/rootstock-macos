@@ -9,6 +9,7 @@ import RootstockCore
 public struct CronMarkerLabAction: LabAction {
     public static let id = "lab.persist.cron_marker"
     public static let consent = ConsentPolicy.labDefault
+    public static let parameterNames: Set<String> = ["labRoot"]
 
     public static let markerFileName = "rootstock-red-lab-cron.marker"
     public static let techniqueNote = """
@@ -35,7 +36,7 @@ public struct CronMarkerLabAction: LabAction {
         case .install:
             return try apply(labRoot: labRoot, markerURL: markerURL, dryRun: context.dryRun)
         case .status:
-            return status(markerURL: markerURL)
+            return try status(markerURL: markerURL)
         case .remove:
             return try remove(markerURL: markerURL, dryRun: context.dryRun)
         }
@@ -87,6 +88,7 @@ public struct CronMarkerLabAction: LabAction {
         }
         """
 
+        _ = try LabMarkerLifecycle.ownedMarkerExists(at: markerURL)
         if dryRun {
             return ActionResult(
                 actionId: Self.id,
@@ -115,8 +117,8 @@ public struct CronMarkerLabAction: LabAction {
         )
     }
 
-    private func status(markerURL: URL) -> ActionResult {
-        LabMarkerLifecycle.status(
+    private func status(markerURL: URL) throws -> ActionResult {
+        try LabMarkerLifecycle.status(
             actionId: Self.id,
             markerURL: markerURL,
             presentMessage: "Cron technique marker present at \(markerURL.path)",

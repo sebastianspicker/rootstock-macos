@@ -25,11 +25,11 @@ public struct DataAccessSurfaceClusterCheck: Check {
             tm?.preferencesPresent == true
             || !(tm?.backupPaths.isEmpty ?? true)
             || !(tm?.localSnapshotHints.isEmpty ?? true)
-            || state.collectorNotes["collect.time_machine"] != nil
-        let fda = state.tcc?.fullDiskAccessLikely == true
-        guard surface && fda else { return nil }
+        // The assessor's Full Disk Access is evidence; it neither admits nor rates the finding.
+        let sensitive = state.credPaths.contains(where: \.exists) || state.browserMeta.contains(where: \.exists)
+        guard surface && sensitive else { return nil }
 
-        return Finding(id: "\(id).tm_with_fda", title: "Data-access cluster: Time Machine / snapshot surface with FDA-likely posture", severity: .medium, category: .misconfig, resolution: .init(evidence: [
+        return Finding(id: "\(id).tm_with_fda", title: "Data-access cluster: Time Machine / snapshot surface beside sensitive paths", severity: .info, category: .misconfig, resolution: .init(evidence: [
                 Evidence(
                     type: "tm",
                     detail:
@@ -37,27 +37,19 @@ public struct DataAccessSurfaceClusterCheck: Check {
                         + "backups=\(tm?.backupPaths.count ?? 0) "
                         + "snapshots=\(tm?.localSnapshotHints.count ?? 0)"
                 ),
-                Evidence(type: "tcc", detail: "fullDiskAccessLikely=true"),
+                Evidence(type: "tcc", detail: "fullDiskAccessLikely=\((state.tcc?.fullDiskAccessLikely).rootstockDescribe)"),
             ], attackTechniques: ["T1005", "T1530"], remediation: [
                 "Encrypt TM destinations; minimize FDA grants on backup-capable hosts",
                 "Audit local snapshot retention policy",
-            ]), runtime: .init(confidence: .low, dryRunSafe: true, opsecScore: 20, tccDomains: ["FullDiskAccess"], esfExpected: ["OPEN"]))
+            ]), runtime: .init(confidence: .low, dryRunSafe: true, opsecScore: 20, esfExpected: ["OPEN"]))
     }
 
     private static func mobileconfigUnmanaged(state: CollectedState) -> Finding? {
         let cfg = state.configProfileSideload
-        let profiles =
-            (cfg?.userMobileconfigPaths.count ?? 0)
-            + (cfg?.downloadsProfileHints.count ?? 0)
-        let note = state.collectorNotes["collect.config_profile_sideload"] != nil
-        let unmanaged = state.mdm?.enrolled == false || state.mdm?.enrolled == nil
-        guard (profiles > 0 || note) && unmanaged else { return nil }
-        // Require either real paths or explicit sideload note
-        guard profiles > 0
-            || (cfg?.profileInstallDbPresent == true && unmanaged)
-        else { return nil }
+        // The profile store exists on every Mac, so only a profile file counts.
+        guard (cfg?.profileFileHints ?? 0) > 0, state.mdm?.looksUnmanaged == true else { return nil }
 
-        return Finding(id: "\(id).mobileconfig_unmanaged", title: "Data-access cluster: mobileconfig / profile sideload surface on unmanaged host", severity: profiles > 0 ? .medium : .low, category: .mdm, resolution: .init(evidence: [
+        return Finding(id: "\(id).mobileconfig_unmanaged", title: "Data-access cluster: mobileconfig / profile sideload surface, no management seen", severity: .low, category: .mdm, resolution: .init(evidence: [
                 Evidence(
                     type: "profile",
                     detail:
@@ -79,7 +71,7 @@ public struct DataAccessSurfaceClusterCheck: Check {
         let creds = state.credPaths.filter(\.exists).count
         guard snaps > 0 && creds > 0 else { return nil }
 
-        return Finding(id: "\(id).snapshot_with_cred_paths", title: "Data-access cluster: snapshot/backup paths compound with credential path inventory", severity: .low, category: .misconfig, resolution: .init(evidence: [
+        return Finding(id: "\(id).snapshot_with_cred_paths", title: "Data-access cluster: snapshot/backup paths compound with credential path inventory", severity: .info, category: .misconfig, resolution: .init(evidence: [
                 Evidence(type: "snapshot", detail: "snapshotOrBackupHints=\(snaps)"),
                 Evidence(type: "cred_paths", detail: "existingCredPaths=\(creds) (paths only)"),
                 Evidence(

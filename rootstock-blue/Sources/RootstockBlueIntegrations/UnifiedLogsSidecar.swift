@@ -68,11 +68,14 @@ public enum UnifiedLogsSidecar {
         let out = Pipe()
         try setNonblocking(out.fileHandleForReading.fileDescriptor)
         try setNonblocking(err.fileHandleForReading.fileDescriptor)
+        // Installed before the spawn so an interrupt can never leave the tool running unattended.
+        let previousHandlers = SidecarInterrupt.install()
+        defer { SidecarInterrupt.restore(previousHandlers) }
         let pid: pid_t
         do {
             pid = try spawnSidecar(
                 binary: bin,
-                arguments: [logarchive.path, "--output", temporaryOutput.url.path],
+                arguments: arguments(input: logarchive, output: temporaryOutput.url),
                 stdout: out.fileHandleForWriting.fileDescriptor,
                 stderr: err.fileHandleForWriting.fileDescriptor
             )
@@ -93,6 +96,26 @@ public enum UnifiedLogsSidecar {
             limits: limits
         )
 
+        try requireSuccess(run)
+        try validateCompletedOutput(
+            temporaryOutput,
+            expected: initialSnapshot,
+            maximumOutputBytes: limits.maximumOutputBytes
+        )
+        guard try temporarySnapshot(descriptor: temporaryOutput.descriptor).size > 0 else {
+            throw RootstockBlueError.io(
+                "ULS sidecar produced no output. stderr=\(run.captured.stderr.description(limit: 500))"
+            )
+        }
+        try publish(temporaryOutput.url, to: outputJSONL, expected: initialSnapshot)
+    }
+
+    /// The options of Mandiant's `unifiedlog_iterator`; it takes no positional argument.
+    private static func arguments(input: URL, output: URL) -> [String] {
+        ["--mode", "log-archive", "--input", input.path, "--output", output.path, "--format", "jsonl"]
+    }
+
+    private static func requireSuccess(_ run: SidecarRun) throws {
         if let failure = run.failure {
             throw RootstockBlueError.io("ULS sidecar \(failure.description). stderr=\(run.captured.stderr.description(limit: 500)) stdout=\(run.captured.stdout.description(limit: 200))")
         }
@@ -102,12 +125,6 @@ public enum UnifiedLogsSidecar {
                 "ULS sidecar exited \(run.exitStatus). stderr=\(run.captured.stderr.description(limit: 500)) stdout=\(run.captured.stdout.description(limit: 200))"
             )
         }
-        try validateCompletedOutput(
-            temporaryOutput,
-            expected: initialSnapshot,
-            maximumOutputBytes: limits.maximumOutputBytes
-        )
-        try publish(temporaryOutput.url, to: outputJSONL, expected: initialSnapshot)
     }
 
     private static func configuredBinaryURL() -> URL? {
@@ -154,11 +171,12 @@ public enum UnifiedLogsSidecar {
         guard let snapshot = try? temporarySnapshot(at: temporaryOutput), snapshot.identity == expected.identity else {
             throw RootstockBlueError.io("ULS sidecar did not produce a real regular output file")
         }
-        guard link(temporaryOutput.path, destination.path) == 0 else {
-            if errno == EEXIST {
-                throw RootstockBlueError.io("refusing to overwrite existing ULS output: \(destination.path)")
-            }
-            throw RootstockBlueError.io("cannot publish ULS output")
+        let failure = NoClobberPublish.publish(temporaryOutput.path, to: destination.path)
+        if failure == EEXIST {
+            throw RootstockBlueError.io("refusing to overwrite existing ULS output: \(destination.path)")
+        }
+        guard failure == 0 else {
+            throw RootstockBlueError.io("cannot publish ULS output: \(String(cString: strerror(failure)))")
         }
     }
 
@@ -271,6 +289,10 @@ public enum UnifiedLogsSidecar {
 
     static func terminateProcessGroup(_ pid: pid_t) {
         if kill(-pid, SIGTERM) != 0, errno != ESRCH { /* rechecked by the bounded drain loop */ }
+    }
+
+    static func signalProcessGroup(_ pid: pid_t, _ signal: Int32) {
+        if kill(-pid, signal) != 0, errno != ESRCH { /* rechecked by the bounded drain loop */ }
     }
 
     static func killProcessGroup(_ pid: pid_t) {
@@ -393,11 +415,13 @@ public enum UnifiedLogsSidecar {
     enum LimitFailure {
         case timeout
         case outputTooLarge
+        case interrupted
 
         var description: String {
             switch self {
             case .timeout: return "exceeded its runtime limit"
             case .outputTooLarge: return "exceeded its output size limit"
+            case .interrupted: return "was interrupted"
             }
         }
     }

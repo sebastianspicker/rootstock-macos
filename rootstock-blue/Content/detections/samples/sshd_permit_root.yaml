@@ -1,7 +1,7 @@
 id: sample.sshd_permit_root
 title: sshd PermitRootLogin enabled
 severity: high
-description: sshd_config permits root login (yes/without-password variants via contains).
+description: sshd_config PermitRootLogin value contains "yes" (case-sensitive; prohibit-password and without-password do not match).
 attack_techniques:
   - T1021.004
 match:

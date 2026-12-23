@@ -7,6 +7,7 @@ import logging
 
 from neo4j import Session
 
+from ..host_identity import Host
 from ..models import (
     LocalGroupData,
     RemoteAccessServiceData,
@@ -15,7 +16,6 @@ from ..models import (
     AuthorizationRightData,
     AuthorizationPluginData,
     SystemExtensionData,
-    SudoersRuleData,
 )
 
 logger = logging.getLogger(__name__)
@@ -30,7 +30,7 @@ _FIREWALL_POLICY_NAME = "default"
 
 
 def import_local_groups(
-    session: Session, groups: list[LocalGroupData], scan_id: str
+    session: Session, groups: list[LocalGroupData], scan_id: str, *, host: Host
 ) -> tuple[int, int]:
     """
     MERGE LocalGroup nodes and MEMBER_OF relationships from User → LocalGroup.
@@ -41,11 +41,14 @@ def import_local_groups(
         return 0, 0
 
     records = [
-        {
-            "name": g.name,
-            "gid": g.gid,
-            "members": g.members,
-        }
+        host.stamp(
+            {
+                "name": g.name,
+                "gid": g.gid,
+                "members": [{"name": name, "node_key": host.node_key(name)} for name in g.members],
+            },
+            g.name,
+        )
         for g in groups
     ]
 
@@ -53,8 +56,11 @@ def import_local_groups(
     session.run(
         """
         UNWIND $records AS r
-        MERGE (g:LocalGroup {name: r.name})
-        SET g.gid = CASE WHEN r.gid > 0 THEN r.gid ELSE coalesce(g.gid, r.gid) END
+        MERGE (g:LocalGroup {node_key: r.node_key})
+        SET g.host_key = r.host_key,
+            g.hostname = r.hostname,
+            g.name = r.name,
+            g.gid = CASE WHEN r.gid > 0 THEN r.gid ELSE coalesce(g.gid, r.gid) END
         """,
         records=records,
     )
@@ -64,9 +70,10 @@ def import_local_groups(
         """
         UNWIND $records AS r
         WITH r WHERE size(r.members) > 0
-        UNWIND r.members AS username
-        MATCH (g:LocalGroup {name: r.name})
-        MERGE (u:User {name: username})
+        UNWIND r.members AS member
+        MATCH (g:LocalGroup {node_key: r.node_key})
+        MERGE (u:User {node_key: member.node_key})
+        SET u.name = member.name, u.host_key = r.host_key, u.hostname = r.hostname
         MERGE (u)-[rel:MEMBER_OF {scan_id: $scan_id}]->(g)
         RETURN count(rel) AS n
         """,
@@ -79,7 +86,7 @@ def import_local_groups(
 
 
 def import_remote_access_services(
-    session: Session, services: list[RemoteAccessServiceData], scan_id: str
+    session: Session, services: list[RemoteAccessServiceData], scan_id: str, *, host: Host
 ) -> tuple[int, int]:
     """
     MERGE RemoteAccessService nodes and ACCESSIBLE_BY edges from service to Users
@@ -90,17 +97,18 @@ def import_remote_access_services(
     if not services:
         return 0, 0
 
-    records = _remote_access_service_records(services)
+    records = _remote_access_service_records(services, host)
     _merge_remote_access_service_nodes(session, records)
     enabled = [s.service for s in services if s.enabled]
-    total_edges = _link_remote_access_edges(session, enabled, scan_id)
+    total_edges = _link_remote_access_edges(session, enabled, scan_id, host)
     return len(services), total_edges
 
 
 def _remote_access_service_records(
     services: list[RemoteAccessServiceData],
+    host: Host,
 ) -> list[dict]:
-    return [
+    records = [
         {
             "service": service.service,
             "enabled": service.enabled,
@@ -111,6 +119,7 @@ def _remote_access_service_records(
         }
         for service in services
     ]
+    return [host.stamp(record, str(record["service"])) for record in records]
 
 
 def _merge_remote_access_service_nodes(
@@ -120,8 +129,11 @@ def _merge_remote_access_service_nodes(
     session.run(
         """
         UNWIND $records AS r
-        MERGE (s:RemoteAccessService {service: r.service})
-        SET s.enabled     = r.enabled,
+        MERGE (s:RemoteAccessService {node_key: r.node_key})
+        SET s.host_key    = r.host_key,
+            s.hostname    = r.hostname,
+            s.service     = r.service,
+            s.enabled     = r.enabled,
             s.port        = r.port,
             s.config_json = r.config_json
         """,
@@ -129,19 +141,29 @@ def _merge_remote_access_service_nodes(
     )
 
 
-def _link_remote_access_edges(session: Session, enabled: list[str], scan_id: str) -> int:
-    # The service node is shared, so "enabled" and membership come from this scan.
+def _link_remote_access_edges(
+    session: Session, enabled: list[str], scan_id: str, host: Host
+) -> int:
+    mappings = [
+        {
+            **mapping,
+            "service_node_key": host.node_key(mapping["svc_name"]),
+            "group_node_key": host.node_key(mapping["group_name"]),
+        }
+        for mapping in _REMOTE_ACCESS_GROUP_MAP
+    ]
+    # Earlier scans of this Mac share the node, so "enabled" and membership are this scan's.
     result = session.run(
         """
         UNWIND $mappings AS m
         WITH m WHERE m.svc_name IN $enabled
-        MATCH (s:RemoteAccessService {service: m.svc_name})
-        MATCH (u:User)-[mo:MEMBER_OF]->(:LocalGroup {name: m.group_name})
+        MATCH (s:RemoteAccessService {node_key: m.service_node_key})
+        MATCH (u:User)-[mo:MEMBER_OF]->(:LocalGroup {node_key: m.group_node_key})
         WHERE mo.scan_id = $scan_id
         MERGE (s)-[rel:ACCESSIBLE_BY {scan_id: $scan_id}]->(u)
         RETURN count(rel) AS n
         """,
-        mappings=_REMOTE_ACCESS_GROUP_MAP,
+        mappings=mappings,
         enabled=enabled,
         scan_id=scan_id,
     )
@@ -149,7 +171,11 @@ def _link_remote_access_edges(session: Session, enabled: list[str], scan_id: str
 
 
 def import_firewall_status(
-    session: Session, statuses: list[FirewallStatusData], scan_id: str | None = None
+    session: Session,
+    statuses: list[FirewallStatusData],
+    scan_id: str | None = None,
+    *,
+    host: Host,
 ) -> tuple[int, int]:
     """
     MERGE FirewallPolicy node and HAS_FIREWALL_RULE edges to Applications.
@@ -159,13 +185,18 @@ def import_firewall_status(
     if not statuses:
         return 0, 0
 
-    fw_records = _firewall_policy_records(statuses)
+    fw_records = [
+        host.stamp(record, _FIREWALL_POLICY_NAME) for record in _firewall_policy_records(statuses)
+    ]
 
     session.run(
         """
         UNWIND $records AS r
-        MERGE (f:FirewallPolicy {name: r.name})
-        SET f.enabled       = r.enabled,
+        MERGE (f:FirewallPolicy {node_key: r.node_key})
+        SET f.host_key      = r.host_key,
+            f.hostname      = r.hostname,
+            f.name          = r.name,
+            f.enabled       = r.enabled,
             f.stealth_mode  = r.stealth_mode,
             f.allow_signed  = r.allow_signed,
             f.allow_built_in = r.allow_built_in
@@ -177,7 +208,7 @@ def import_firewall_status(
     if not rule_records:
         return len(statuses), 0
 
-    edges = _import_firewall_rule_edges(session, rule_records, scan_id)
+    edges = _import_firewall_rule_edges(session, rule_records, scan_id, host)
     return len(statuses), edges
 
 
@@ -209,26 +240,30 @@ def _import_firewall_rule_edges(
     session: Session,
     records: list[dict],
     scan_id: str | None,
+    host: Host,
 ) -> int:
     result = session.run(
         """
         UNWIND $records AS r
         MATCH (a:Application {bundle_id: r.bundle_id})
         WHERE $scan_id IS NULL OR a.scan_id = $scan_id
-        MATCH (f:FirewallPolicy {name: $policy_name})
+        MATCH (f:FirewallPolicy {node_key: $policy_node_key})
         MERGE (a)-[rel:HAS_FIREWALL_RULE]->(f)
         SET rel.allow_incoming = r.allow_incoming
         RETURN count(rel) AS n
         """,
         records=records,
-        policy_name=_FIREWALL_POLICY_NAME,
+        policy_node_key=host.node_key(_FIREWALL_POLICY_NAME),
         scan_id=scan_id,
     )
     return result.single()["n"]
 
 
 def import_login_sessions(
-    session: Session, sessions: list[LoginSessionData], hostname: str = "localhost"
+    session: Session,
+    sessions: list[LoginSessionData],
+    host: Host,
+    scan_id: str | None = None,
 ) -> tuple[int, int]:
     """
     MERGE LoginSession nodes and HAS_SESSION relationships from User → LoginSession.
@@ -239,22 +274,28 @@ def import_login_sessions(
         return 0, 0
 
     records = [
-        {
-            "username": s.username,
-            "terminal": s.terminal,
-            "login_time": s.login_time,
-            "session_type": s.session_type,
-            "hostname": hostname,
-        }
+        host.stamp(
+            {
+                "username": s.username,
+                "user_node_key": host.node_key(s.username),
+                "terminal": s.terminal,
+                "login_time": s.login_time,
+                "session_type": s.session_type,
+            },
+            s.terminal,
+        )
         for s in sessions
     ]
 
-    # MERGE LoginSession nodes (terminal + hostname is unique per active session)
+    # MERGE LoginSession nodes (one per terminal of a Mac)
     session.run(
         """
         UNWIND $records AS r
-        MERGE (s:LoginSession {terminal: r.terminal, hostname: r.hostname})
-        SET s.username     = r.username,
+        MERGE (s:LoginSession {node_key: r.node_key})
+        SET s.host_key     = r.host_key,
+            s.hostname     = r.hostname,
+            s.terminal     = r.terminal,
+            s.username     = r.username,
             s.login_time   = r.login_time,
             s.session_type = r.session_type
         """,
@@ -265,38 +306,49 @@ def import_login_sessions(
     result = session.run(
         """
         UNWIND $records AS r
-        MATCH (s:LoginSession {terminal: r.terminal, hostname: r.hostname})
-        MERGE (u:User {name: r.username})
+        MATCH (s:LoginSession {node_key: r.node_key})
+        MERGE (u:User {node_key: r.user_node_key})
+        SET u.name = r.username, u.host_key = r.host_key, u.hostname = r.hostname
         MERGE (u)-[rel:HAS_SESSION]->(s)
+        SET rel.scan_id = $scan_id
         RETURN count(rel) AS n
         """,
         records=records,
+        scan_id=scan_id,
     )
     edges = result.single()["n"]
 
     return len(sessions), edges
 
 
-def import_authorization_rights(session: Session, rights: list[AuthorizationRightData]) -> int:
+def import_authorization_rights(
+    session: Session, rights: list[AuthorizationRightData], *, host: Host
+) -> int:
     """MERGE AuthorizationRight nodes. Returns count."""
     if not rights:
         return 0
 
     records = [
-        {
-            "name": r.name,
-            "rule": r.rule,
-            "allow_root": r.allow_root,
-            "require_authentication": r.require_authentication,
-        }
+        host.stamp(
+            {
+                "name": r.name,
+                "rule": r.rule,
+                "allow_root": r.allow_root,
+                "require_authentication": r.require_authentication,
+            },
+            r.name,
+        )
         for r in rights
     ]
 
     session.run(
         """
         UNWIND $records AS r
-        MERGE (ar:AuthorizationRight {name: r.name})
-        SET ar.rule                   = r.rule,
+        MERGE (ar:AuthorizationRight {node_key: r.node_key})
+        SET ar.host_key               = r.host_key,
+            ar.hostname               = r.hostname,
+            ar.name                   = r.name,
+            ar.rule                   = r.rule,
             ar.allow_root             = r.allow_root,
             ar.require_authentication = r.require_authentication
         """,
@@ -305,25 +357,25 @@ def import_authorization_rights(session: Session, rights: list[AuthorizationRigh
     return len(records)
 
 
-def import_authorization_plugins(session: Session, plugins: list[AuthorizationPluginData]) -> int:
+def import_authorization_plugins(
+    session: Session, plugins: list[AuthorizationPluginData], *, host: Host
+) -> int:
     """MERGE AuthorizationPlugin nodes. Returns count."""
     if not plugins:
         return 0
 
     records = [
-        {
-            "name": p.name,
-            "path": p.path,
-            "team_id": p.team_id,
-        }
-        for p in plugins
+        host.stamp({"name": p.name, "path": p.path, "team_id": p.team_id}, p.name) for p in plugins
     ]
 
     session.run(
         """
         UNWIND $records AS r
-        MERGE (ap:AuthorizationPlugin {name: r.name})
-        SET ap.path    = r.path,
+        MERGE (ap:AuthorizationPlugin {node_key: r.node_key})
+        SET ap.host_key = r.host_key,
+            ap.hostname = r.hostname,
+            ap.name    = r.name,
+            ap.path    = r.path,
             ap.team_id = r.team_id
         """,
         records=records,
@@ -331,105 +383,62 @@ def import_authorization_plugins(session: Session, plugins: list[AuthorizationPl
     return len(records)
 
 
-def import_system_extensions(session: Session, extensions: list[SystemExtensionData]) -> int:
+def import_system_extensions(
+    session: Session,
+    extensions: list[SystemExtensionData],
+    *,
+    host: Host,
+    scan_id: str | None = None,
+) -> int:
     """MERGE SystemExtension nodes. Returns count."""
     if not extensions:
         return 0
 
     records = [
-        {
-            "identifier": e.identifier,
-            "team_id": e.team_id,
-            "extension_type": e.extension_type,
-            "enabled": e.enabled,
-            "subscribed_events": e.subscribed_events,
-        }
+        host.stamp(
+            {
+                "identifier": e.identifier,
+                "team_id": e.team_id,
+                "extension_type": e.extension_type,
+                "enabled": e.enabled,
+                "subscribed_events": e.subscribed_events,
+            },
+            e.identifier,
+        )
         for e in extensions
     ]
 
     session.run(
         """
         UNWIND $records AS r
-        MERGE (se:SystemExtension {identifier: r.identifier})
-        SET se.team_id            = r.team_id,
+        MERGE (se:SystemExtension {node_key: r.node_key})
+        SET se.host_key           = r.host_key,
+            se.hostname           = r.hostname,
+            se.identifier         = r.identifier,
+            se.team_id            = r.team_id,
             se.extension_type     = r.extension_type,
             se.enabled            = r.enabled,
             se.subscribed_events  = r.subscribed_events
         """,
         records=records,
     )
+    _link_extensions_to_computer(session, records, host, scan_id)
     return len(records)
 
 
-def import_sudoers_rules(
-    session: Session, rules: list[SudoersRuleData], scan_id: str
-) -> tuple[int, int]:
-    """
-    MERGE SudoersRule nodes and SUDO_NOPASSWD edges from User → SudoersRule.
-
-    Principals are resolved without creating ghost users: a ``%group`` principal links
-    the existing members of that LocalGroup (import local groups first; membership
-    is matched on this scan's ``MEMBER_OF`` edges when ``scan_id`` is given), ``ALL``
-    is skipped, and any other name is a user.
-    Returns (rule_nodes, sudo_nopasswd_edges).
-    """
-    if not rules:
-        return 0, 0
-
-    records = [
-        {
-            "user": r.user,
-            "host": r.host,
-            "command": r.command,
-            "nopasswd": r.nopasswd,
-            "key": f"{scan_id}:{r.user}:{r.host}:{r.command}",
-            "group": r.user[1:] if r.user.startswith("%") else None,
-            "is_all": r.user == "ALL",
-        }
-        for r in rules
-    ]
-
+def _link_extensions_to_computer(
+    session: Session, records: list[dict[str, object]], host: Host, scan_id: str | None
+) -> None:
+    """A rescan drops this edge with the scan, so a removed extension stops counting."""
     session.run(
         """
         UNWIND $records AS r
-        MERGE (sr:SudoersRule {key: r.key})
-        SET sr.user     = r.user,
-            sr.host     = r.host,
-            sr.command  = r.command,
-            sr.nopasswd = r.nopasswd,
-            sr.scan_id  = $scan_id
+        MATCH (se:SystemExtension {node_key: r.node_key})
+        MATCH (c:Computer {computer_key: $computer_key})
+        MERGE (se)-[f:FOUND_ON]->(c)
+        SET f.scan_id = $scan_id
         """,
         records=records,
+        computer_key=f"{scan_id}:{host.name}",
         scan_id=scan_id,
     )
-
-    # SUDO_NOPASSWD: User → SudoersRule (only for NOPASSWD rules)
-    user_edges = session.run(
-        """
-        UNWIND $records AS r
-        WITH r WHERE r.nopasswd = true AND r.group IS NULL AND NOT r.is_all
-        MATCH (sr:SudoersRule {key: r.key})
-        MERGE (u:User {name: r.user})
-        MERGE (u)-[rel:SUDO_NOPASSWD {scan_id: $scan_id}]->(sr)
-        RETURN count(rel) AS n
-        """,
-        records=records,
-        scan_id=scan_id,
-    ).single()["n"]
-
-    # %group principals: existing members of the LocalGroup, no User node is created
-    group_edges = session.run(
-        """
-        UNWIND $records AS r
-        WITH r WHERE r.nopasswd = true AND r.group IS NOT NULL
-        MATCH (sr:SudoersRule {key: r.key})
-        MATCH (u:User)-[m:MEMBER_OF]->(g:LocalGroup {name: r.group})
-        WHERE m.scan_id = $scan_id
-        MERGE (u)-[rel:SUDO_NOPASSWD {scan_id: $scan_id}]->(sr)
-        RETURN count(rel) AS n
-        """,
-        records=records,
-        scan_id=scan_id,
-    ).single()["n"]
-
-    return len(rules), user_edges + group_edges

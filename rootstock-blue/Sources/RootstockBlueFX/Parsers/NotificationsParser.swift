@@ -17,50 +17,24 @@ public struct NotificationsParser: ArtifactParser {
 
     public init() {}
 
+    private static let exportPaths = [
+        "Library/Preferences/notification_center.json",
+        "Library/Preferences/notifications.json",
+        "Library/Logs/notification_center.jsonl"
+    ]
+
+    private static let exportNames: Set<String> = [
+        "notification_center.json",
+        "notifications.json",
+        "notification_center.jsonl",
+        "db2-export.json"
+    ]
+
     public func parse(source: ImageSource) throws -> [EventEnvelope] {
-        let root = ArtifactRoot(source: source)
-        var events: [EventEnvelope] = []
-        var seen = PathDeduper()
-
-        for rel in [
-            "Library/Preferences/notification_center.json",
-            "Library/Preferences/notifications.json",
-            "Library/Logs/notification_center.jsonl",
-        ] {
-            if let url = root.firstExisting([rel]) {
-                if seen.insert(url) {
-                    events.append(contentsOf: parseFile(at: url))
-                }
-            }
+        ArtifactRoot(source: source).artifacts(at: Self.exportPaths, named: Self.exportNames).flatMap { url in
+            ArtifactIO.exportEntries(contentsOf: url, nestedKeys: ["notifications", "items", "entries"], identityKeys: ["app_id", "bundle_id"])
+                .compactMap { makeEvent(from: $0, sourceURL: url) }
         }
-
-        for url in root.enumerate(matching: { url in
-            let name = url.lastPathComponent
-            return name == "notification_center.json"
-                || name == "notifications.json"
-                || name == "notification_center.jsonl"
-                || name == "db2-export.json"
-        }) where seen.insert(url) {
-                events.append(contentsOf: parseFile(at: url))
-        }
-
-        return events
-    }
-
-    private func parseFile(at url: URL) -> [EventEnvelope] {
-        if url.pathExtension == "jsonl" {
-            return parseJSONL(at: url)
-        }
-        return ArtifactIO.jsonDictionaryEntries(
-            contentsOf: url,
-            nestedKeys: ["notifications", "items", "entries"],
-            identityKeys: ["app_id", "bundle_id"]
-        ).compactMap { makeEvent(from: $0, sourceURL: url) }
-    }
-
-    private func parseJSONL(at url: URL) -> [EventEnvelope] {
-        ArtifactIO.jsonlDictionaries(contentsOf: url)
-            .compactMap { makeEvent(from: $0, sourceURL: url) }
     }
 
     private func makeEvent(from item: [String: Any], sourceURL: URL) -> EventEnvelope? {
@@ -92,7 +66,7 @@ public struct NotificationsParser: ArtifactParser {
 
     private func notificationRisk(item: [String: Any], appID: String, titleMarker: String) -> [String] {
         var risk = (stringish(item["risk_tags"]) ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
-        if ["evil", "implant", "malware"].contains(where: appID.lowercased().contains) { appendRisk("suspicious_app", to: &risk) }
+        if namesSuspectWord(appID, ["evil", "implant", "malware"]) { appendRisk("suspicious_app", to: &risk) }
         if ["remote access", "password", "credential", "security"].contains(where: titleMarker.lowercased().contains) { appendRisk("security_sensitive", to: &risk) }
         return risk
     }
@@ -113,6 +87,6 @@ public struct NotificationsParser: ArtifactParser {
     }
 
     private func notificationEnvelope(item: [String: Any], sourceURL: URL, details: NotificationDetails, fields: [String: String]) -> EventEnvelope {
-        EventEnvelope(identity: EventEnvelope.Identity(kind: "notification.delivered", label: "NOTIFICATIONS"), capture: EventEnvelope.Capture(source: .parser, eventTime: parseDate(item["delivered_at"] ?? item["timestamp"]) ?? Date(timeIntervalSince1970: 0), collectedAt: Date()), payload: EventEnvelope.Payload(entityRefs: [EntityID(kind: .host, value: "notif|\(details.appID)")], properties: fields, provenance: ArtifactRoot.pathKey(sourceURL), confidence: 0.88))
+        parsedEvent(identity: EventEnvelope.Identity(kind: "notification.delivered", label: "NOTIFICATIONS"), capture: EventEnvelope.Capture(source: .parser, eventTime: firstDate(item["delivered_at"], item["timestamp"]) ?? Date(timeIntervalSince1970: 0), collectedAt: Date()), payload: EventEnvelope.Payload(entityRefs: [EntityID(kind: .host, value: "notif|\(details.appID)")], properties: fields, provenance: ArtifactRoot.pathKey(sourceURL), confidence: 0.88))
     }
 }

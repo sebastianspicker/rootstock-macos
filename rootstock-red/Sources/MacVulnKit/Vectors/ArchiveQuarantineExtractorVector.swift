@@ -42,27 +42,16 @@ public struct ArchiveQuarantineExtractorVector: Check {
         return evidence
     }
 
+    /// Stock extractors are on every Mac and are evidence only.
     private func shouldReport(_ state: CollectedState) -> Bool {
-        let extractor = state.archiveQuarantineExtractor
-        let third = extractor?.thirdPartyExtractorPaths.count ?? 0
-        let stock = extractor?.stockExtractorPaths.count ?? 0
-        let surface = extractor?.extractorSurfacePresent == true || third > 0 || stock >= 3
-        return (surface || state.collectorNotes["collect.archive_quarantine_extractor"] != nil)
-            && (third >= 1 || stock >= 2)
+        state.archiveQuarantineExtractor?.thirdPartyExtractorPaths.isEmpty == false
     }
 
     private static func finding(for state: CollectedState, evidence: [Evidence]) -> Finding {
-        let extractor = state.archiveQuarantineExtractor
-        let third = extractor?.thirdPartyExtractorPaths.count ?? 0
-        let stock = extractor?.stockExtractorPaths.count ?? 0
         let remote = state.network?.remoteLoginSSH == true || state.network?.screenSharingARD == true
         let gkOff = state.protections?.gatekeeperEnabled == false
-        let severity: Severity = third >= 1 && (gkOff || remote)
-            ? .high
-            : (third >= 1 || (stock >= 3 && gkOff) ? .medium : .low)
-        return Finding(id: Self.id, title: third >= 1
-                ? "Third-party archive extractors expand quarantine non-inheritance surface"
-                : "Archive extractor / quarantine inheritance posture", severity: severity, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1204", "T1553.001", "T1036"], remediation: [
+        let severity: Severity = gkOff || remote ? .high : .medium
+        return Finding(id: Self.id, title: "Third-party archive extractors expand quarantine non-inheritance surface", severity: severity, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1204", "T1553.001", "T1036"], remediation: [
                 "Prefer Archive Utility / managed extractors that preserve quarantine attributes",
                 "Train users against unpacking untrusted archives from email/web with third-party tools",
                 "Monitor process trees where extractors write into Downloads then spawn unsigned apps",

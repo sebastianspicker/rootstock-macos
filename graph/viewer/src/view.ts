@@ -88,22 +88,6 @@ export function renderRiskSummary(controller: Controller): void {
   for (const risk of ["critical", "high", "medium", "low"]) {
     controller.dom.riskSummary.appendChild(riskMetric(risk, counts.get(risk) ?? 0));
   }
-  const coverage = evidenceCoverage(controller);
-  controller.dom.evidenceCoverage.textContent = coverage === null ? "Unavailable" : `${coverage}%`;
-  controller.dom.evidenceCoverageBar.style.width = `${coverage ?? 0}%`;
-}
-
-export function evidenceCoverage(controller: Controller): number | null {
-  const { nodes } = controller.state.graph;
-  if (nodes.length === 0) return null;
-  const evidenced = nodes.filter((node) => {
-    const evidence =
-      node.properties.evidence ?? node.properties.source ?? node.properties.provenance;
-    return typeof evidence === "string"
-      ? evidence.trim().length > 0
-      : evidence !== null && evidence !== undefined;
-  }).length;
-  return Math.round((evidenced / nodes.length) * 100);
 }
 
 function riskCounts(controller: Controller): Map<string, number> {

@@ -2,8 +2,9 @@
 import type { GraphModel, ViewerNode, GraphEdge, QueryResult } from "./types";
 import { propertyValue } from "./runtime";
 import { shortestPath } from "./model";
+import { narrowToOne } from "./row-match";
 import { hostAnswer } from "./folio-host-answers";
-import { hostSummaryMarkdown } from "./folio-host-summary";
+import { hostSummaryMarkdown, markdownText } from "./folio-host-summary";
 
 /** Ids match the packaged query files: live mode runs the query, offline mode a snapshot selector. */
 export const questions = [
@@ -20,7 +21,7 @@ export const questions = [
   {
     id: "100",
     text: "Which recommendations affect the most applications?",
-    answers: "Recorded recommendations ranked by the number of applications they apply to.",
+    answers: "Recorded recommendations ranked by priority, then by affected applications.",
   },
   {
     id: "104",
@@ -77,15 +78,18 @@ export const questions = [
     answers: "One row per host setting, assessed as weak, ok or unknown (not collected).",
   },
 ] as const;
+export function questionLead(id: string): string {
+  const question = questions.find((candidate) => candidate.id === id);
+  return question ? `${question.text} ${question.answers}` : "Review the analysis results.";
+}
 export const value = (input: unknown): string =>
   (typeof input === "string" ? input : propertyValue(input)) || "Unknown";
 export const nodeName = (node: ViewerNode): string =>
   value(node.properties.name ?? node.label ?? node.id);
-export const relationship = (edge: GraphEdge, name: string): boolean => {
-  const normalize = (kind: string): string =>
-    kind.replace(/^rs_/, "").replaceAll("_", "").toLowerCase();
-  return normalize(edge.kind) === normalize(name);
-};
+const normalizeKind = (kind: string): string =>
+  kind.replace(/^rs_/, "").replaceAll("_", "").toLowerCase();
+export const relationship = (edge: GraphEdge, name: string): boolean =>
+  normalizeKind(edge.kind) === normalizeKind(name);
 const FDA_SERVICE = "kTCCServiceSystemPolicyAllFiles";
 function fdaGrants(graph: GraphModel, id: string, allowed: boolean): GraphEdge[] {
   return (graph.outgoing.get(id) ?? [])
@@ -107,8 +111,47 @@ export function deniedFdaEdges(graph: GraphModel, id: string): GraphEdge[] {
 export function edgeKindLabel(kind: string): string {
   return kind.replace(/^rs_/, "").replace(/([a-z])([A-Z])/g, "$1 $2");
 }
+/** Kinds that rules, name or hash matching, or catalogue data produce without an `inferred` flag. */
+const DERIVED_KINDS = new Set(
+  [
+    "HAS_RECOMMENDATION",
+    "MITIGATES",
+    "AFFECTED_BY",
+    "HAS_CVE_CANDIDATE",
+    "HAS_CVE_CONTEXT",
+    "MAPS_TO_TECHNIQUE",
+    "USES_TECHNIQUE",
+    "HAS_CWE",
+    "CAN_HIJACK",
+    "SAME_TEAM",
+    "SAME_IDENTITY",
+    "SAME_CERTIFICATE",
+    "INSTALLED_BY",
+    "COMMUNICATES_WITH",
+    "CVE_AFFECTS",
+    "CVE_MATCHED_BY",
+  ].map(normalizeKind),
+);
+// The canvas asks for every visible edge in every frame, so each kind is looked up once.
+const derivedByKind = new Map<string, boolean>();
+function isDerivedKind(kind: string): boolean {
+  let derived = derivedByKind.get(kind);
+  if (derived === undefined) {
+    derived = DERIVED_KINDS.has(normalizeKind(kind));
+    derivedByKind.set(kind, derived);
+  }
+  return derived;
+}
+/** A persistence link guessed from the label or tied only by the developer team. */
+function isGuessed(properties: Record<string, unknown>): boolean {
+  return properties.confidence === "heuristic" || properties.match === "team_id";
+}
 export function edgeBasis(edge: GraphEdge): "inferred" | "observed" {
-  return edge.properties?.inferred === true || edge.properties?._inferred === true
+  const properties = edge.properties ?? {};
+  return properties.inferred === true ||
+    properties._inferred === true ||
+    isGuessed(properties) ||
+    isDerivedKind(edge.kind)
     ? "inferred"
     : "observed";
 }
@@ -133,24 +176,33 @@ export function recommendations(graph: GraphModel, id?: string): ViewerNode[] {
       .map((edge) => edge.target),
   );
   const priorities = ["critical", "high", "medium", "low"];
+  const rank = (node: ViewerNode): number => {
+    const index = priorities.indexOf(value(node.properties.priority).toLowerCase());
+    return index < 0 ? 4 : index;
+  };
   return graph.nodes
     .filter((node) => ids.has(node.id))
-    .sort((a, b) => {
-      if (!id) return affectedApps(graph, b.id) - affectedApps(graph, a.id);
-      const rank = (node: ViewerNode): number => {
-        const index = priorities.indexOf(value(node.properties.priority).toLowerCase());
-        return index < 0 ? 4 : index;
-      };
-      return rank(a) - rank(b);
-    });
+    .sort((a, b) => rank(a) - rank(b) || affectedApps(graph, b.id) - affectedApps(graph, a.id));
 }
-export function affectedApps(graph: GraphModel, id: string): number {
-  return new Set(
+function recommendationSubjects(graph: GraphModel, id: string): ViewerNode[] {
+  const ids = new Set(
     (graph.incoming.get(id) ?? [])
       .map((item) => item.edge)
       .filter((edge) => relationship(edge, "HAS_RECOMMENDATION"))
       .map((edge) => edge.source),
-  ).size;
+  );
+  return graph.nodes.filter((node) => ids.has(node.id));
+}
+export function affectedApps(graph: GraphModel, id: string): number {
+  return recommendationSubjects(graph, id).filter((node) => /^(rs_)?Application$/.test(node.kind))
+    .length;
+}
+/** A host setting applies to the Mac itself, so it is not reported as zero applications. */
+export function affectedLabel(graph: GraphModel, id: string): string {
+  const apps = affectedApps(graph, id);
+  const host = recommendationSubjects(graph, id).some((node) => COMPUTER_KIND.test(node.kind));
+  if (apps === 0 && host) return "host setting";
+  return `${apps} affected application${apps === 1 ? "" : "s"}`;
 }
 /** Graph without denied grants, so path search cannot pass through a refused permission. */
 function withoutDeniedGrants(graph: GraphModel): GraphModel {
@@ -195,24 +247,29 @@ const stringItems = (input: unknown): string[] =>
   Array.isArray(input)
     ? input.filter((item): item is string => typeof item === "string" && item !== "")
     : [];
-/** The first recorded Computer node, which carries the host-level posture. */
-export function hostNode(graph: GraphModel): ViewerNode | undefined {
-  return graph.nodes.find((node) => COMPUTER_KIND.test(node.kind));
+/** Every recorded Computer node; each carries its own host-level posture. */
+export function hostNodes(graph: GraphModel): ViewerNode[] {
+  return graph.nodes.filter((node) => COMPUTER_KIND.test(node.kind));
 }
-/** Host risk level (missing means informational), definite weaknesses, and settings not collected. */
-export function hostPosture(graph: GraphModel): {
+/**
+ * Host risk level (missing means informational), definite weaknesses, and settings not collected.
+ * `findings` is absent when the host was never scored, which is not the same as none found.
+ */
+export function hostPosture(host: ViewerNode): {
   level: string;
-  findings: string[];
+  findings: string[] | undefined;
   unknown: string[];
 } {
-  const properties = hostNode(graph)?.properties ?? {};
+  const properties = host.properties;
   const level =
     typeof properties.risk_level === "string" ? properties.risk_level.toLowerCase() : "";
   return {
     level: ["critical", "high", "medium", "low", "informational"].includes(level)
       ? level
       : "informational",
-    findings: stringItems(properties.posture_findings),
+    findings: Array.isArray(properties.posture_findings)
+      ? stringItems(properties.posture_findings)
+      : undefined,
     unknown: stringItems(properties.posture_unknown),
   };
 }
@@ -257,6 +314,8 @@ function hostCoverage(graph: GraphModel): string[] {
       if (Number(p.tcc_grants_skipped) > 0)
         messages.push(`${value(p.tcc_grants_skipped)} TCC grants skipped`);
       if (p.import_status === "partial") messages.push("Partial import");
+      if (p.import_status === "incomplete")
+        messages.push("The import was interrupted, import this scan again");
       return messages;
     });
 }
@@ -282,9 +341,12 @@ export function matchApplication(
 ): ViewerNode | undefined {
   // Identity includes the installation path: bundle IDs alone may identify multiple apps.
   if (typeof row.path !== "string" || typeof row.bundle_id !== "string") return undefined;
-  return graph.nodes.find(
+  // An offline row already knows its node, even when two Macs share the installation.
+  if (typeof row._node_id === "string") return graph.nodeById.get(row._node_id);
+  const found = graph.nodes.filter(
     (node) => node.properties.path === row.path && node.properties.bundle_id === row.bundle_id,
   );
+  return narrowToOne(graph, found, row);
 }
 export function snapshotSummary(graph: GraphModel): string {
   return [
@@ -293,23 +355,23 @@ export function snapshotSummary(graph: GraphModel): string {
     "This is a summary of the loaded viewer snapshot, not a full Neo4j assessment report.",
     "Modeled exposure is not confirmation of compromise. Host settings are unchanged.",
     "",
-    `Source: ${sourceName(graph)}`,
-    `Host: ${scopeMetadata(graph).host}`,
-    `Collected: ${scopeMetadata(graph).collected}`,
-    coverageText(graph),
+    `Source: ${markdownText(sourceName(graph))}`,
+    `Host: ${markdownText(scopeMetadata(graph).host)}`,
+    `Collected: ${markdownText(scopeMetadata(graph).collected)}`,
+    markdownText(coverageText(graph)),
     "",
     `Nodes: ${graph.nodes.length}; relationships: ${graph.edges.length}`,
     "",
     "## Applications with modeled injection and an observed allowed Full Disk Access grant",
     ...injectableApps(graph).map(
       (node) =>
-        `- ${nodeName(node)} | ${value(node.properties.bundle_id)} | ${value(node.properties.path)}`,
+        `- ${[nodeName(node), value(node.properties.bundle_id), value(node.properties.path)].map(markdownText).join(" | ")}`,
     ),
     "",
     "## Loaded recommendations",
     ...recommendations(graph).map(
       (node) =>
-        `- ${value(node.properties.priority)}: ${value(node.properties.text ?? node.label)} (${affectedApps(graph, node.id)} affected applications)`,
+        `- ${markdownText(value(node.properties.priority))}: ${markdownText(value(node.properties.text ?? node.label))} (${affectedLabel(graph, node.id)})`,
     ),
     ...hostSummaryMarkdown(graph),
   ].join("\n");
@@ -322,6 +384,7 @@ export function localResult(graph: GraphModel, question: string): QueryResult {
       app_name: nodeName(node),
       bundle_id: node.properties.bundle_id,
       path: node.properties.path,
+      _node_id: node.id,
     }));
   else if (question === "100")
     rows = recommendations(graph).map((node) => ({

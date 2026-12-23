@@ -29,10 +29,9 @@ public struct AuthDevPrivilegeClusterCheck: Check {
             auth?.authDbPresent == true
             || !(auth?.packageKitPaths.isEmpty ?? true)
             || !(auth?.authorizationPlistPaths.isEmpty ?? true)
-            || state.collectorNotes["collect.auth_rights"] != nil
         guard surface else { return nil }
 
-        return Finding(id: "\(id).authdb_packagekit_surface", title: "Auth/dev cluster: authorization / PackageKit privilege surface observed", severity: state.protections?.sipEnabled == false ? .medium : .low, category: .auth, resolution: .init(evidence: [
+        return Finding(id: "\(id).authdb_packagekit_surface", title: "Auth/dev cluster: authorization / PackageKit privilege surface observed", severity: .info, category: .auth, resolution: .init(evidence: [
                 Evidence(
                     type: "auth",
                     detail:
@@ -55,8 +54,6 @@ public struct AuthDevPrivilegeClusterCheck: Check {
         let present =
             dev?.xcodePresent == true
             || dev?.commandLineToolsPresent == true
-            || (dev?.dualUseBinaries.count ?? 0) >= 2
-            || state.collectorNotes["collect.developer_toolchain"] != nil
         let highValue =
             state.identity?.adBound == true
             || state.identity?.platformSSO == true
@@ -89,9 +86,10 @@ public struct AuthDevPrivilegeClusterCheck: Check {
 
     private static func dualUseWithInject(state: CollectedState) -> Finding? {
         let dual = state.developerToolchain?.dualUseBinaries.count ?? 0
+        // Stock dual-use binaries are on every Mac; only installed developer tools count.
         let toolPresent =
-            dual >= 1
-            || state.developerToolchain?.xcodePresent == true
+            state.developerToolchain?.xcodePresent == true
+            || state.developerToolchain?.commandLineToolsPresent == true
         let inject = state.injectabilityHits.contains {
             $0.getTaskAllow == true || $0.hardenedRuntime == false || !$0.riskFlags.isEmpty
         }

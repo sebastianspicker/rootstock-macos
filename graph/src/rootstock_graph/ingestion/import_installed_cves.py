@@ -98,9 +98,11 @@ _SET_HOST_SUMMARY = """
     MATCH (c:Computer {scan_id: $scan_id})
     OPTIONAL MATCH (c)-[:AFFECTED_BY {match_source: 'nvd'}]->(v:Vulnerability)
     WITH c, count(DISTINCT v) AS cves,
-         count(DISTINCT CASE WHEN v.in_kev THEN v END) AS kev_cves
+         count(DISTINCT CASE WHEN v.in_kev THEN v END) AS kev_hits,
+         count(DISTINCT CASE WHEN v IS NOT NULL AND v.in_kev IS NULL THEN v END) AS kev_unknown
     SET c.macos_cve_count = cves,
-        c.macos_kev_cve_count = kev_cves,
+        c.macos_kev_cve_count = CASE WHEN kev_hits = 0 AND kev_unknown > 0 THEN null ELSE kev_hits END,
+        c.macos_kev_unknown_count = kev_unknown,
         c.macos_cpe = $cpe
     RETURN count(c) AS n
 """

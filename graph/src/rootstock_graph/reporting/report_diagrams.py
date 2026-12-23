@@ -258,16 +258,13 @@ def mermaid_posture_summary(posture_rows: list[dict]) -> str:
     if not posture_rows:
         return "_No physical security posture data available._"
 
-    row = posture_rows[0]  # First host
-    hostname = str(row.get("hostname", row.get("computer", "Host")))
-    host_id = sanitize_mermaid_id(hostname)
-
     lines = ["```mermaid", "graph TD"]
-    safe_hostname = _safe_label(hostname, 25)
-    lines.append(f'  {host_id}["{safe_hostname}"]')
-
-    for check_id, label, value in _posture_checks(row):
-        _append_posture_check(lines, host_id, check_id, label, value)
+    for index, row in enumerate(posture_rows):
+        hostname = str(row.get("hostname") or row.get("computer") or "Host")
+        host_id = f"{sanitize_mermaid_id(hostname)}{index}"
+        lines.append(f'  {host_id}["{_safe_label(hostname, 25)}"]')
+        for check_id, label, value in _posture_checks(row):
+            _append_posture_check(lines, host_id, check_id, label, value)
 
     lines.append("```")
     return "\n".join(lines)
@@ -289,34 +286,17 @@ def mermaid_icloud_risk_flow(icloud_rows: list[dict]) -> str:
     if not icloud_rows:
         return "_No iCloud risk data available._"
 
+    apps: dict[str, dict] = {}
+    for row in icloud_rows:
+        apps.setdefault(str(row.get("bundle_id") or row.get("app") or "?"), row)
+
     lines = ["```mermaid", "graph LR"]
     lines.append('  attacker["Attacker Code"]')
     lines.append("  style attacker fill:#ff9933,color:#fff")
 
-    seen_apps: set[str] = set()
     emitted: list[str] = []  # track ent_ids for the sync edges
-
-    for row in icloud_rows:
-        app_name = str(row.get("app_name", row.get("name", "?")))
-        if app_name in seen_apps:
-            continue
-        seen_apps.add(app_name)
-        if len(seen_apps) > 3:
-            break
-
-        idx = len(emitted)
-        app_id = sanitize_mermaid_id(app_name) + str(idx)
-        ent_label = str(row.get("icloud_entitlement", row.get("entitlement", "iCloud Container")))
-        ent_id = f"ent_{idx}"
-        emitted.append(ent_id)
-
-        lines.append(f'  {app_id}["{_safe_label(app_name)}"]')
-        lines.append(f"  style {app_id} fill:#ff6666,color:#fff")
-        lines.append(f'  {ent_id}["{_safe_label(ent_label)}"]')
-        lines.append(f"  style {ent_id} fill:#42a5f5,color:#fff")
-
-        lines.append(f"  attacker -->|CAN_INJECT_INTO| {app_id}")
-        lines.append(f"  {app_id} -->|HAS_ENTITLEMENT| {ent_id}")
+    for idx, row in enumerate(list(apps.values())[:3]):
+        emitted.append(_append_icloud_app(lines, idx, row))
 
     lines.append('  icloud_sync["iCloud Sync (All Devices)"]')
     lines.append("  style icloud_sync fill:#7e57c2,color:#fff")
@@ -324,4 +304,24 @@ def mermaid_icloud_risk_flow(icloud_rows: list[dict]) -> str:
         lines.append(f"  {ent_id} -->|syncs to| icloud_sync")
 
     lines.append("```")
+    if len(apps) > 3:
+        lines.append(f"\n_{len(apps) - 3} more app(s) not shown in the diagram._")
     return "\n".join(lines)
+
+
+def _append_icloud_app(lines: list[str], idx: int, row: dict) -> str:
+    """Add one query 68 app and its first iCloud entitlement; return the entitlement node id."""
+    app_name = str(row.get("app") or row.get("bundle_id") or "?")
+    entitlements = row.get("icloud_entitlements")
+    listed = isinstance(entitlements, list) and entitlements
+    ent_label = str(entitlements[0]) if listed else "iCloud Container"
+    app_id = sanitize_mermaid_id(app_name) + str(idx)
+    ent_id = f"ent_{idx}"
+
+    lines.append(f'  {app_id}["{_safe_label(app_name)}"]')
+    lines.append(f"  style {app_id} fill:#ff6666,color:#fff")
+    lines.append(f'  {ent_id}["{_safe_label(ent_label)}"]')
+    lines.append(f"  style {ent_id} fill:#42a5f5,color:#fff")
+    lines.append(f"  attacker -->|CAN_INJECT_INTO| {app_id}")
+    lines.append(f"  {app_id} -->|HAS_ENTITLEMENT| {ent_id}")
+    return ent_id

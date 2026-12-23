@@ -27,6 +27,25 @@ public struct ModuleRegistry: Sendable {
         checks.filter { type(of: $0).cost <= profile.maxCost }
     }
 
+    /// Refuses a request by name that would silently run nothing or skip a named collector.
+    public func validateRequested(_ ids: Set<String>, profile: ScanProfile) throws {
+        guard !ids.isEmpty else {
+            throw RootstockError.invalidArgument("Name at least one collector (see: list collectors)")
+        }
+        let unknown = ids.subtracting(collectorIds)
+        guard unknown.isEmpty else {
+            throw RootstockError.invalidArgument("Unknown collectors: \(unknown.sorted().joined(separator: ", "))")
+        }
+        let skipped = ids.subtracting(collectors(for: profile).map { type(of: $0).id }).sorted()
+        guard skipped.isEmpty else {
+            let cost = skipped.compactMap { collector(id: $0).map { type(of: $0).cost } }.max() ?? .expensive
+            let needed = ScanProfile.allCases.first { $0.maxCost >= cost } ?? .paranoid
+            throw RootstockError.invalidArgument(
+                "Profile \(profile.rawValue) does not run \(skipped.joined(separator: ", ")); use --profile \(needed.rawValue)"
+            )
+        }
+    }
+
     public func collector(id: String) -> (any Collector)? {
         collectors.first { type(of: $0).id == id }
     }

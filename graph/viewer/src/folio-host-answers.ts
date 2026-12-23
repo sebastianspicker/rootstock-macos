@@ -1,5 +1,6 @@
 /** Offline answers for installed-software CVEs and host settings, plus the host question dispatch. */
 import type { GraphModel, ViewerNode } from "./types";
+import { narrowToOne } from "./row-match";
 import {
   byKeys,
   codePointOrder,
@@ -46,6 +47,7 @@ function installedRow(app: ViewerNode, matches: { cpe: unknown; cve: ViewerNode 
     cpe: [...new Set(matches.map((match) => text(match.cpe)).filter(Boolean))],
     cve_count: cves.length,
     kev_count: cves.filter((cve) => cve.in_kev === true).length,
+    kev_unknown_count: cves.filter((cve) => typeof cve.in_kev !== "boolean").length,
     max_cvss: cves.reduce((best, cve) => Math.max(best, num(cve.cvss_score)), 0),
     top_cves: cves.slice(0, 5).map((cve) => cve.cve_id),
     _node_id: app.id,
@@ -214,6 +216,7 @@ export function hostAnswer(graph: GraphModel, question: string): Row[] | undefin
 /** Identity columns a live query row shares with its node; a row matches only one node. */
 const ROW_IDENTITIES: readonly (readonly [string, string][])[] = [
   [["sha256", "sha256"]],
+  [["package_id", "package_id"]],
   [
     ["plist_path", "path"],
     ["label", "label"],
@@ -228,7 +231,29 @@ const ROW_IDENTITIES: readonly (readonly [string, string][])[] = [
     ["port", "port"],
     ["pid", "pid"],
   ],
+  [
+    ["pid", "pid"],
+    ["command", "command"],
+  ],
 ];
+
+/**
+ * Columns that name the row's own entity, so no owner or host may stand in for it. A certificate
+ * hash is not one of them: it is shared with the signing-chain authority.
+ */
+const OWN_ENTITY = [
+  ["package_id"],
+  ["plist_path", "label"],
+  ["extension_id", "profile"],
+  ["protocol", "address", "port"],
+  ["pid", "command"],
+];
+
+export function namesOwnEntity(row: Row): boolean {
+  return OWN_ENTITY.some((columns) =>
+    columns.every((column) => row[column] !== undefined && row[column] !== null),
+  );
+}
 
 function identityMatch(graph: GraphModel, row: Row): ViewerNode | undefined {
   for (const identity of ROW_IDENTITIES) {
@@ -236,7 +261,8 @@ function identityMatch(graph: GraphModel, row: Row): ViewerNode | undefined {
     const found = graph.nodes.filter((node) =>
       identity.every(([column, key]) => node.properties[key] === row[column]),
     );
-    if (found.length === 1) return found[0];
+    const one = narrowToOne(graph, found, row);
+    if (one) return one;
   }
   return undefined;
 }

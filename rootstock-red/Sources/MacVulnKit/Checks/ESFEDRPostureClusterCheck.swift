@@ -15,23 +15,14 @@ public struct ESFEDRPostureClusterCheck: Check {
         var findings: [Finding] = []
         if let f = Self.thinSensorRemote(state: state) { findings.append(f) }
         if let f = Self.sysextWithoutProductCatalog(state: state) { findings.append(f) }
-        if let f = Self.frameworkOnlyNoClients(state: state) { findings.append(f) }
         return findings
     }
 
     private static func thinSensorRemote(state: CollectedState) -> Finding? {
-        let present = state.securityProducts.filter(\.present)
-        // clientPaths are third-party only; Apple endpointsecurityd must not block this rule.
-        let thirdPartyClients = state.esf?.clientPaths.count ?? 0
-        let hints = state.esf?.edrHints ?? []
-        let remote =
-            state.network?.remoteLoginSSH == true
-            || state.network?.screenSharingARD == true
-        guard present.isEmpty && thirdPartyClients == 0 && hints.isEmpty && remote else {
-            return nil
-        }
+        let remote = remoteAccessEnabled(state)
+        guard sensorPresence(state) == .none && remote else { return nil }
 
-        return Finding(id: "\(id).thin_sensor_remote", title: "ESF/EDR cluster: no third-party sensor path hits with remote access enabled", severity: .medium, category: .securityProduct, resolution: .init(evidence: [
+        return Finding(id: "\(id).thin_sensor_remote", title: "ESF/EDR cluster: no third-party sensor path hits with remote access enabled", severity: .info, category: .securityProduct, resolution: .init(evidence: [
                 Evidence(
                     type: "edr",
                     detail:
@@ -61,7 +52,7 @@ public struct ESFEDRPostureClusterCheck: Check {
         let present = state.securityProducts.filter(\.present)
         guard sysext >= 1 && present.isEmpty else { return nil }
 
-        return Finding(id: "\(id).sysext_without_catalog", title: "ESF/EDR cluster: system extensions present but security product catalog empty", severity: .low, category: .securityProduct, resolution: .init(evidence: [
+        return Finding(id: "\(id).sysext_without_catalog", title: "ESF/EDR cluster: system extensions present but security product catalog empty", severity: .info, category: .securityProduct, resolution: .init(evidence: [
                 Evidence(type: "sysext", detail: "systemExtensionCount≈\(sysext)"),
                 Evidence(
                     type: "paths",
@@ -75,35 +66,6 @@ public struct ESFEDRPostureClusterCheck: Check {
                 "Map system extensions to approved vendor inventory",
                 "Remove unexpected third-party system extensions",
             ]), runtime: .init(confidence: .low, dryRunSafe: true, opsecScore: 12, esfExpected: ["OPEN"]))
-    }
-
-    private static func frameworkOnlyNoClients(state: CollectedState) -> Finding? {
-        guard let esf = state.esf else { return nil }
-        // Stock macOS always has the framework + endpointsecurityd; gap is third-party clients.
-        guard esf.frameworkPresent == true, esf.clientPaths.isEmpty, esf.edrHints.isEmpty else {
-            return nil
-        }
-        let highValue =
-            state.identity?.adBound == true
-            || state.identity?.platformSSO == true
-            || state.credPaths.contains(where: \.exists)
-        guard highValue else { return nil }
-
-        return Finding(id: "\(id).framework_only_high_value", title: "ESF/EDR cluster: EndpointSecurity framework present without third-party clients on high-value host", severity: .low, category: .securityProduct, resolution: .init(evidence: [
-                Evidence(
-                    type: "esf",
-                    detail: "frameworkPresent=true thirdPartyClients=0 (Apple infra expected)"
-                ),
-                Evidence(
-                    type: "high_value",
-                    detail:
-                        "adBound=\((state.identity?.adBound).rootstockDescribe) "
-                        + "platformSSO=\((state.identity?.platformSSO).rootstockDescribe) "
-                        + "credPaths=\(state.credPaths.filter(\.exists).count)"
-                ),
-            ], attackTechniques: ["T1518.001", "T1082"], remediation: [
-                "Verify enterprise sensor enrollment on identity-joined hosts",
-            ], falsePositiveNotes: "Framework + endpointsecurityd presence is expected on stock macOS even without third-party EDR"), runtime: .init(confidence: .low, dryRunSafe: true, opsecScore: 10, esfExpected: ["OPEN"]))
     }
 
 }

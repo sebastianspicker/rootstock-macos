@@ -1,7 +1,7 @@
 id: sample.devicemanagement_profile
 title: Device management profile residual depth surface present
-severity: high
-description: Device management profile markers indicate IR surface.
+severity: low
+description: Device management profile markers indicate IR surface. Presence marker: every mdm.profile_depth record matches.
 attack_techniques:
   - T1484
   - T1072

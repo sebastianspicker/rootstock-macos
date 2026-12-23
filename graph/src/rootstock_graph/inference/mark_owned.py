@@ -12,8 +12,11 @@ Usage:
     # Mark a user as owned
     rootstock-graph-mark-owned --username admin
 
-    # Mark any node by label and its key property (constants.NODE_KEY_PROPERTY):
-    # XPC_Service by plist path, LaunchItem by "<type>:<path>:<label>"
+    # The same name on several Macs: say which one
+    rootstock-graph-mark-owned --username admin --host mac-a.local
+
+    # Mark any node by label and its key: XPC_Service by plist path, LaunchItem by
+    # "<type>:<path>:<label>"; per-Mac nodes are also accepted by their node_key
     rootstock-graph-mark-owned --label XPC_Service --key /Library/LaunchDaemons/com.example.helper.plist
     rootstock-graph-mark-owned --label LaunchItem --key daemon:/Library/LaunchDaemons/com.example.daemon.plist:com.example.daemon
 
@@ -30,49 +33,88 @@ import sys
 from datetime import datetime, timezone
 
 from ..neo4j import add_neo4j_args, connect_from_args
-from ..constants import OWNED_PROPERTY, OWNED_AT_PROPERTY, NODE_KEY_PROPERTY
+from ..constants import terminal_safe, OWNED_PROPERTY, OWNED_AT_PROPERTY, NODE_KEY_PROPERTY
+from ..host_identity import HOST_LOCAL_LABELS
+from .owned_targets import (
+    APP_ON_MACS,
+    AmbiguousHostError,
+    UnknownHostError,
+    resolve_node_keys,
+    resolve_one_mac,
+)
 
 
 # ── Marking functions ────────────────────────────────────────────────────────
 
 
-def mark_by_bundle_id(session, bundle_ids: list[str], timestamp: str) -> int:
-    """Mark Application nodes as owned by bundle_id. Returns count marked."""
+def mark_by_bundle_id(
+    session, bundle_ids: list[str], timestamp: str, host: str | None = None
+) -> int:
+    """Mark Applications by bundle_id, on every Mac or on ``host``. Returns count marked."""
+    macs = resolve_one_mac(session, host)
     result = session.run(
         f"""
         UNWIND $ids AS bid
         MATCH (a:Application {{bundle_id: bid}})
+        WHERE {APP_ON_MACS}
         SET a.{OWNED_PROPERTY} = true, a.{OWNED_AT_PROPERTY} = $ts
         RETURN count(a) AS n
         """,
         ids=bundle_ids,
         ts=timestamp,
+        macs=macs,
     )
     return result.single()["n"]
 
 
-def mark_by_username(session, usernames: list[str], timestamp: str) -> int:
-    """Mark User nodes as owned by username. Returns count marked."""
+def macs_with_apps(session, bundle_ids: list[str]) -> int:
+    """On how many Macs an application with one of these bundle ids was found."""
+    result = session.run(
+        """
+        MATCH (a:Application)-[:INSTALLED_ON]->(c:Computer)
+        WHERE a.bundle_id IN $ids
+        RETURN count(DISTINCT coalesce(c.host_key, c.hostname)) AS n
+        """,
+        ids=bundle_ids,
+    )
+    return result.single()["n"]
+
+
+def mark_by_username(session, usernames: list[str], timestamp: str, host: str | None = None) -> int:
+    """Mark User nodes as owned by username or node key. Returns count marked."""
+    return _mark_host_local(session, "User", usernames, timestamp, host)
+
+
+def _mark_host_local(session, label: str, keys: list[str], timestamp: str, host: str | None) -> int:
+    node_keys = resolve_node_keys(session, label, keys, host)
+    if not node_keys:
+        return 0
+    identity = "computer_key" if label == "Computer" else "node_key"
     result = session.run(
         f"""
-        UNWIND $names AS uname
-        MATCH (u:User {{name: uname}})
-        SET u.{OWNED_PROPERTY} = true, u.{OWNED_AT_PROPERTY} = $ts
-        RETURN count(u) AS n
+        MATCH (n:{label})
+        WHERE n.{identity} IN $node_keys
+        SET n.{OWNED_PROPERTY} = true, n.{OWNED_AT_PROPERTY} = $ts
+        RETURN count(n) AS n
         """,
-        names=usernames,
+        node_keys=node_keys,
         ts=timestamp,
     )
     return result.single()["n"]
 
 
-def mark_by_label_key(session, label: str, keys: list[str], timestamp: str) -> int:
+def mark_by_label_key(
+    session, label: str, keys: list[str], timestamp: str, host: str | None = None
+) -> int:
     """Mark nodes by Neo4j label and their unique key property. Returns count marked."""
     key_prop = NODE_KEY_PROPERTY.get(label)
     if not key_prop:
         raise ValueError(
             f"Unknown label '{label}'. Valid labels: {', '.join(sorted(NODE_KEY_PROPERTY))}"
         )
+
+    if label in HOST_LOCAL_LABELS or label == "Computer":
+        return _mark_host_local(session, label, keys, timestamp, host)
 
     # SAFETY: `label` is safe to interpolate - NODE_KEY_PROPERTY.get(label) above
     # rejects any label not in the hardcoded allowlist (constants.NODE_KEY_PROPERTY).
@@ -127,6 +169,10 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--host",
+        help="Mac (hostname or host ID) of the --username, --bundle-id or per-Mac --label node",
+    )
+    parser.add_argument(
         "--allow-zero",
         action="store_true",
         help="Return success when a mark operation matches zero nodes",
@@ -143,19 +189,26 @@ def _print_owned_nodes(owned: list[dict]) -> None:
         labels = ", ".join(item["labels"])
         props = item["props"]
         name = props.get("name", props.get("bundle_id", props.get("label", "?")))
+        if props.get("hostname") and "Computer" not in item["labels"]:
+            name = f"{name} on {props['hostname']}"
         ts = props.get(OWNED_AT_PROPERTY, "?")
-        print(f"  [{labels}] {name}  (owned_at: {ts})")
+        print(terminal_safe(f"  [{labels}] {name}  (owned_at: {ts})"))
 
 
 def _mark_from_args(session, args, timestamp: str) -> tuple[int, str]:
     if args.bundle_id:
-        count = mark_by_bundle_id(session, args.bundle_id, timestamp)
-        return count, f"Marked {count} Application node(s) as owned."
+        count = mark_by_bundle_id(session, args.bundle_id, timestamp, args.host)
+        where = (
+            f"on {args.host}"
+            if args.host
+            else f"on {macs_with_apps(session, args.bundle_id)} Mac(s)"
+        )
+        return count, f"Marked {count} Application node(s) {where} as owned."
     if args.username:
-        count = mark_by_username(session, args.username, timestamp)
+        count = mark_by_username(session, args.username, timestamp, args.host)
         return count, f"Marked {count} User node(s) as owned."
     if args.label:
-        count = mark_by_label_key(session, args.label, args.key, timestamp)
+        count = mark_by_label_key(session, args.label, args.key, timestamp, args.host)
         return count, f"Marked {count} {args.label} node(s) as owned."
     return 0, "Marked 0 node(s) as owned."
 
@@ -181,6 +234,9 @@ def main() -> int:
         parser.error("--label requires --key")
     if args.key and not args.label:
         parser.error("--key requires --label")
+    per_mac = args.label in HOST_LOCAL_LABELS or args.label == "Computer"
+    if args.host and not (args.username or args.bundle_id or per_mac):
+        parser.error("--host applies to --username, --bundle-id and per-Mac --label nodes only")
     if args.label and args.label not in NODE_KEY_PROPERTY:
         print(
             f"ERROR: Unknown label '{args.label}'. Valid labels: {', '.join(sorted(NODE_KEY_PROPERTY))}",
@@ -197,7 +253,12 @@ def main() -> int:
             driver.close()
             return 0
 
-        count, message = _mark_from_args(session, args, timestamp)
+        try:
+            count, message = _mark_from_args(session, args, timestamp)
+        except (AmbiguousHostError, UnknownHostError) as error:
+            print(f"ERROR: {error}", file=sys.stderr)
+            driver.close()
+            return 1
         print(message)
         exit_code = _mark_exit_code(count, args.allow_zero)
 

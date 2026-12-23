@@ -31,7 +31,7 @@ OPTIONAL MATCH (a:Application)-[:PERSISTS_VIA]->(l)
 WITH l, u, a,
      // Daemons without explicit user run as root
      CASE
-       WHEN u.name = 'root' OR (l.type = 'daemon' AND u IS NULL) THEN true
+       WHEN u.name = 'root' OR (l.type = 'daemon' AND u IS NULL AND l.user IS NULL) THEN true
        ELSE false
      END AS runs_as_root,
      CASE
@@ -42,11 +42,12 @@ WITH l, u, a,
 WHERE runs_as_root = true OR app_is_injectable = true
 
 RETURN
+    l.hostname                  AS hostname,
     l.label                     AS label,
     l.type                      AS type,
     l.program                   AS program,
     l.run_at_load               AS run_at_load,
-    COALESCE(u.name, 'root')    AS runs_as,
+    coalesce(u.name, l.user, CASE WHEN l.type = 'daemon' THEN 'root' END) AS runs_as,
     a.name                      AS app_name,
     a.bundle_id                 AS bundle_id,
     a.injection_methods         AS injection_methods,

@@ -51,6 +51,7 @@ LIMIT 10;
 // Which Electron apps pass TCC permissions to child processes via ELECTRON_RUN_AS_NODE?
 
 MATCH (app:Application {is_electron: true})-[:HAS_TCC_GRANT {allowed: true}]->(perm:TCC_Permission)
+WHERE coalesce(app.electron_run_as_node, true)
 WITH app, collect(DISTINCT perm.display_name) AS inherited_permissions
 RETURN app.name              AS app_name,
        app.bundle_id         AS bundle_id,
@@ -155,7 +156,7 @@ OPTIONAL MATCH (a:Application)-[:PERSISTS_VIA]->(l)
 WITH l, u, a,
      // Daemons without explicit user run as root
      CASE
-       WHEN u.name = 'root' OR (l.type = 'daemon' AND u IS NULL) THEN true
+       WHEN u.name = 'root' OR (l.type = 'daemon' AND u IS NULL AND l.user IS NULL) THEN true
        ELSE false
      END AS runs_as_root,
      CASE
@@ -166,11 +167,12 @@ WITH l, u, a,
 WHERE runs_as_root = true OR app_is_injectable = true
 
 RETURN
+    l.hostname                  AS hostname,
     l.label                     AS label,
     l.type                      AS type,
     l.program                   AS program,
     l.run_at_load               AS run_at_load,
-    COALESCE(u.name, 'root')    AS runs_as,
+    coalesce(u.name, l.user, CASE WHEN l.type = 'daemon' THEN 'root' END) AS runs_as,
     a.name                      AS app_name,
     a.bundle_id                 AS bundle_id,
     a.injection_methods         AS injection_methods,
@@ -191,6 +193,7 @@ WITH a, k,
      size(a.injection_methods) > 0 AS app_is_injectable
 
 RETURN
+    k.hostname          AS hostname,
     a.name              AS app_name,
     a.bundle_id         AS bundle_id,
     a.injection_methods AS injection_methods,
@@ -209,14 +212,17 @@ LIMIT 100;
 // TCC permissions represented as managed by imported MDM policy.
 
 MATCH (m:MDM_Profile)-[c:CONFIGURES]->(t:TCC_Permission)
+// A profile applies only on the Macs that have it.
+MATCH (m)-[:INSTALLED_ON]->(mac:Computer)
 
 // Check if the target app is also known and injectable
-OPTIONAL MATCH (a:Application {bundle_id: c.bundle_id})
+OPTIONAL MATCH (a:Application {bundle_id: c.bundle_id})-[:INSTALLED_ON]->(mac)
 
-WITH m, c, t, a,
+WITH m, c, t, a, mac,
      a IS NOT NULL AND size(a.injection_methods) > 0 AS app_is_injectable
 
 RETURN
+    mac.hostname        AS hostname,
     m.identifier        AS profile_identifier,
     m.display_name      AS profile_name,
     m.organization      AS organization,
@@ -226,7 +232,7 @@ RETURN
     c.allowed           AS mdm_allowed,
     app_is_injectable
 
-ORDER BY app_is_injectable DESC, m.identifier, c.bundle_id
+ORDER BY app_is_injectable DESC, m.identifier, c.bundle_id, hostname
 LIMIT 100;
 
 

@@ -1,5 +1,6 @@
 import Foundation
 import HostCommand
+import RootstockMacFacts
 
 /// Parses crontab files into LaunchItem records.
 ///
@@ -106,7 +107,8 @@ struct CronParser {
             results.append(CronEntry(
                 label: "cron.\(parsed.labelUser).\(index)",
                 path: filePath,
-                program: Self.firstToken(of: parsed.command),
+                program: CronCommand.program(of: CronCommand.shellText(parsed.command))
+                    .map(ArgumentRedaction.redactProgram),
                 runAtLoad: parsed.runAtLoad,
                 user: parsed.user
             ))
@@ -121,7 +123,7 @@ struct CronParser {
         defaultUser: String?
     ) -> ParsedCronLine? {
         let line = rawLine.trimmingCharacters(in: .whitespaces)
-        guard !line.isEmpty, !line.hasPrefix("#") else { return nil }
+        guard !line.isEmpty, !line.hasPrefix("#"), !Self.isEnvironmentSetting(line) else { return nil }
 
         if line.hasPrefix("@") {
             return parseMacroLine(line, hasUserField: hasUserField, defaultUser: defaultUser)
@@ -193,7 +195,8 @@ struct CronParser {
         character == " " || character == "\t"
     }
 
-    private static func firstToken(of command: String) -> String? {
-        command.split(whereSeparator: isWhitespace).first.map(String.init)
+    /// A `NAME = value` line sets the environment of the jobs below it.
+    private static func isEnvironmentSetting(_ line: String) -> Bool {
+        line.range(of: #"^[A-Za-z_][A-Za-z0-9_]*[ \t]*="#, options: .regularExpression) != nil
     }
 }

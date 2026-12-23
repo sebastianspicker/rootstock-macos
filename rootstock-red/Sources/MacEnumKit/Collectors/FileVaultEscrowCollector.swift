@@ -9,59 +9,59 @@ public struct FileVaultEscrowCollector: Collector {
     public static let id = "collect.filevault_escrow"
     public static let cost: CollectorCost = .low
 
-    private static let escrowPathHints: [String] = [
+    /// Files that exist only when escrow or institutional recovery was set up. Stock folders do not count.
+    static let institutionalEscrowHints: [String] = [
         "/Library/Preferences/com.apple.security.FDERecoveryKeyEscrow.plist",
-        "/Library/Preferences/com.apple.MCX.FileVaultSettings.plist",
-        "/Library/Preferences/com.apple.security.FDE.plist",
-        "/var/db/ConfigurationProfiles",
+        "/Library/Managed Preferences/com.apple.security.FDERecoveryKeyEscrow.plist",
         "/Library/Keychains/FileVaultMaster.keychain",
-        "/System/Library/CoreServices/SecurityAgentPlugins/DiskUnlock.bundle",
     ]
 
-    private static let institutionalEscrowHints: [String] = [
-        "/Library/Preferences/com.apple.security.FDERecoveryKeyEscrow.plist",
-        "/Library/Managed Preferences",
-        "/var/db/ConfigurationProfiles/Settings",
-        "/Library/Application Support/JAMF",
-        "/Library/Application Support/Microsoft/Intune",
-        "/Library/Application Support/com.apple.mdmclient",
+    static let escrowPathHints: [String] = institutionalEscrowHints + [
+        "/Library/Preferences/com.apple.MCX.FileVaultSettings.plist",
+        "/Library/Managed Preferences/com.apple.MCX.FileVaultSettings.plist",
+        "/Library/Preferences/com.apple.security.FDE.plist",
     ]
 
-    public init() {}
+    private let exists: @Sendable (String) -> Bool
+
+    public init() {
+        self.init(exists: { FileManager.default.fileExists(atPath: $0) })
+    }
+
+    init(exists: @escaping @Sendable (String) -> Bool) {
+        self.exists = exists
+    }
 
     public func collect(context: EvaluationContext) async throws -> CollectedState {
-        let fm = FileManager.default
         var notes: [String] = [
             "FileVault/escrow surface: status class + path presence - NEVER recovery-key material",
         ]
 
         let fdesetupPath = "/usr/bin/fdesetup"
-        let fdesetupPresent = fm.fileExists(atPath: fdesetupPath)
+        let fdesetupPresent = exists(fdesetupPath)
         if fdesetupPresent {
             notes.append("fdesetup_present: \(fdesetupPath) (not invoked for keys)")
         } else {
             notes.append("fdesetup not observed at \(fdesetupPath)")
         }
 
-        // Path heuristics only, to stay deny-safe and key-free. Mirror protections when present.
-        let fileVaultOn: Bool? = nil
         // Read-only: check for APFS encryption-related support paths as weak signal only.
         let cryptoSupport = [
             "/System/Library/LaunchDaemons/com.apple.securekeybackupd.plist",
             "/usr/libexec/securekeybackupd",
         ]
-        for path in cryptoSupport where fm.fileExists(atPath: path) {
+        for path in cryptoSupport where exists(path) {
                 notes.append("crypto_support: \(path)")
         }
 
         var escrow: [String] = []
-        for path in Self.escrowPathHints where fm.fileExists(atPath: path) {
+        for path in Self.escrowPathHints where exists(path) {
                 escrow.append(path)
                 notes.append("escrow_path_hint: \(path)")
         }
 
         var institutional: [String] = []
-        for path in Self.institutionalEscrowHints where fm.fileExists(atPath: path) {
+        for path in Self.institutionalEscrowHints where exists(path) {
                 institutional.append(path)
                 notes.append("institutional_escrow_hint: \(path)")
         }
@@ -77,15 +77,13 @@ public struct FileVaultEscrowCollector: Collector {
 
         var state = CollectedState()
         state.fileVaultEscrow = FileVaultEscrowState(
-            fileVaultOn: fileVaultOn,
             escrowPathHints: escrow,
             institutionalEscrowHints: institutional,
             fdesetupPresent: fdesetupPresent,
             notes: notes
         )
         state.collectorNotes[Self.id] =
-            "fv=\(fileVaultOn.map(String.init(describing:)) ?? "unknown") "
-            + "escrowPaths=\(escrow.count) institutional=\(institutional.count) "
+            "escrowPaths=\(escrow.count) institutional=\(institutional.count) "
             + "fdesetup=\(fdesetupPresent)"
         return state
     }

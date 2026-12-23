@@ -1,4 +1,5 @@
 import Foundation
+import MacEnumKit
 import RootstockCore
 
 /// Path-to-impact: browser extension dual-use persistence / collection plane.
@@ -18,17 +19,17 @@ public struct BrowserExtensionDualUseVector: Check {
 
 private func shouldReport(_ state: CollectedState) -> Bool {
         let extensions = state.browserExtensionDualUse
-        let total = (extensions?.chromiumExtensionPaths.count ?? 0) + (extensions?.safariExtensionPaths.count ?? 0)
-        let prefs = extensions?.preferencePaths.count ?? 0
+        let total = (extensions?.chromiumExtensionPaths.count ?? 0) + (extensions?.countedSafariPaths.count ?? 0)
+        let prefs = extensions?.countedPreferences ?? 0
         let surface = extensions?.extensionSurfacePresent == true || total >= 1 || prefs >= 2
-        return (surface || state.collectorNotes["collect.browser_extension_dualuse"] != nil)
+        return surface
             && (total >= 1 || prefs >= 2)
     }
 
     private func evidence(for state: CollectedState) -> [Evidence] {
         let extensions = state.browserExtensionDualUse
         let chromium = extensions?.chromiumExtensionPaths.count ?? 0
-        let safari = extensions?.safariExtensionPaths.count ?? 0
+        let safari = extensions?.countedSafariPaths.count ?? 0
         let prefs = extensions?.preferencePaths.count ?? 0
         let fda = state.tcc?.fullDiskAccessLikely == true
         let remote = state.network?.remoteLoginSSH == true || state.network?.screenSharingARD == true
@@ -54,13 +55,11 @@ private func shouldReport(_ state: CollectedState) -> Bool {
     private static func finding(for state: CollectedState, evidence: [Evidence]) -> Finding {
         let extensions = state.browserExtensionDualUse
         let chromium = extensions?.chromiumExtensionPaths.count ?? 0
-        let safari = extensions?.safariExtensionPaths.count ?? 0
+        let safari = extensions?.countedSafariPaths.count ?? 0
         let total = chromium + safari
         let fda = state.tcc?.fullDiskAccessLikely == true
         let remote = state.network?.remoteLoginSSH == true || state.network?.screenSharingARD == true
-        let severity: Severity = fda && total >= 2 && remote
-            ? .high
-            : (fda || (chromium >= 1 && safari >= 1) || total >= 2 ? .medium : .low)
+        let severity: Severity = total == 0 ? .info : (remote ? .medium : .low)
         return Finding(id: Self.id, title: fda
                 ? "Browser extension dual-use plane under likely Full Disk Access"
                 : "Browser extension dual-use persistence / collection plane", severity: severity, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1176", "T1555.003", "T1005"], remediation: [

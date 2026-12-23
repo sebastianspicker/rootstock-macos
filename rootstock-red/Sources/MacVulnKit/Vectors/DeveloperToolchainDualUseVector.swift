@@ -22,12 +22,7 @@ public struct DeveloperToolchainDualUseVector: Check {
         let clt = dev?.commandLineToolsPresent == true
         let dualUse = dev?.dualUseBinaries ?? []
         let toolchainPaths = dev?.toolchainPaths ?? []
-        return xcode || clt || dualUse.count >= 2 || collectorNotePresent(state) || !toolchainPaths.isEmpty
-    }
-
-    private func collectorNotePresent(_ state: CollectedState) -> Bool {
-        let note = state.collectorNotes["collect.developer_toolchain"]
-        return note?.contains("xcode=true") == true || note?.contains("clt=true") == true
+        return xcode || clt || dualUse.count >= 2 || !toolchainPaths.isEmpty
     }
 
     private func evidence(for state: CollectedState) -> [Evidence] {
@@ -82,9 +77,8 @@ public struct DeveloperToolchainDualUseVector: Check {
         let dev = state.developerToolchain
         let xcode = dev?.xcodePresent == true
         let clt = dev?.commandLineToolsPresent == true
-        let dualUse = dev?.dualUseBinaries ?? []
         let injectRisk = hasInjectRisk(state)
-        let severity: Severity = (injectRisk && (xcode || clt || dualUse.count >= 3)) ? .medium : .low
+        let severity: Severity = xcode || clt ? (injectRisk ? .medium : .low) : .info
         return Finding(id: Self.id, title: injectRisk
                     ? "Developer toolchain dual-use surface compounds with injectability signals"
                     : "Developer toolchain dual-use surface (Xcode/CLT/compile-sign bins)", severity: severity, category: .codesign, resolution: .init(evidence: evidence, attackTechniques: ["T1059", "T1127", "T1553.002", "T1588.002"], remediation: [

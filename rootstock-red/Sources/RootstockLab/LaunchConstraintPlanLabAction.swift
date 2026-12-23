@@ -5,6 +5,7 @@ import RootstockCore
 public struct LaunchConstraintPlanLabAction: LabAction {
     public static let id = "lab.surface.launch_constraint_plan"
     public static let consent = ConsentPolicy.labDefault
+    public static let parameterNames: Set<String> = ["labRoot", "target"]
 
     public init() {}
 

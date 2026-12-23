@@ -12,8 +12,7 @@ public struct PamAuthModuleVector: Check {
         let b = s?.pamModulePaths.count ?? 0
         let c = s?.authdSupportPaths.count ?? 0
         let surface = s?.pamSurfacePresent == true || a + b + c >= 2
-        let note = state.collectorNotes["collect.pam_auth_module"] != nil
-        guard surface || note else { return [] }
+        guard surface else { return [] }
         guard a >= 1 || b >= 1 else { return [] }
         let compound = RemoteCompoundSignals(state: state)
         var evidence: [Evidence] = [
@@ -24,12 +23,11 @@ public struct PamAuthModuleVector: Check {
             evidence += VectorEvidence.notes(s.notes, type: "pam_auth_module_note", limit: 5)
         }
         evidence.append(Evidence(type: "honesty", detail: "Assess never installs PAM modules or modifies /etc/pam.d."))
-        let severity = compound.surfaceSeverity(pathPairCount: a + b)
-        return [Finding(id: Self.id, title: compound.remote ? "PAM auth module surface with remote amplifier" : "PAM authentication module residual surface", severity: severity, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1556", "T1543", "T1078"], remediation: [
+        return [Finding(id: Self.id, title: compound.remote ? "PAM auth module surface with remote amplifier" : "PAM authentication module residual surface", severity: .info, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1556", "T1543", "T1078"], remediation: [
                 "Inventory and baseline PAM auth module surface paths via MDM/EDR",
                 "Correlate unexpected co-presence with delivery timelines",
-                "Prioritize hosts with remote/FDA amplifiers",
+                "Prioritize hosts with remote access enabled",
                 "OPSEC: Rootstock Red never installs PAM modules or modifies /etc/pam.d",
-            ], falsePositiveNotes: "Stock paths often exist. Elevate multi-path co-presence with remote/FDA."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 25, esfExpected: ["OPEN", "READ", "EXEC"]))]
+            ], falsePositiveNotes: "Stock paths often exist. Only remote access raises them."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 25, esfExpected: ["OPEN", "READ", "EXEC"]))]
     }
 }

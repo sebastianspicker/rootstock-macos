@@ -12,7 +12,7 @@ public struct FacetimeCameraSurfaceRemoteCompoundVector: Check {
         let b = s?.avConferencePaths.count ?? 0
         guard a >= 1, b >= 1 || a >= 2 else { return [] }
         let compound = RemoteCompoundSignals(state: state)
-        guard admitsRemoteCompound(compound, primaryCount: a, secondaryCount: b) else { return [] }
+        guard compound.remote else { return [] }
         var evidence: [Evidence] = [
             Evidence(type: "facetime_camera_surface_compound", detail: "a=\(a) b=\(b) remote=\(compound.remote) fda=\(compound.fullDiskAccess) sensorThin=\(compound.sensorThin)"),
         ]
@@ -22,9 +22,8 @@ public struct FacetimeCameraSurfaceRemoteCompoundVector: Check {
             }
         }
         evidence.append(Evidence(type: "honesty", detail: "never activates camera/mic or dumps FaceTime call history contents."))
-        let severity = compound.severity
-        return [Finding(id: Self.id, title: compound.remote ? "FaceTime camera dual-use × remote compound" : "FaceTime camera dual-use × impact compound", severity: severity, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1125", "T1123", "T1113"], remediation: [
-                "Prioritize hosts co-locating FaceTime camera dual-use with remote/FDA amplifiers",
+        return [Finding(id: Self.id, title: "FaceTime camera dual-use × remote compound", severity: .info, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1125", "T1123", "T1113"], remediation: [
+                "Prioritize hosts co-locating FaceTime camera dual-use with remote access",
                 "Use corresponding lab plans under ROE for purple validation",
                 "OPSEC: path-to-impact ranking only - not an auto-exploit chain",
             ], falsePositiveNotes: "Developer hosts may co-locate dual-use paths; rank production remote hosts first."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 27, esfExpected: ["OPEN", "EXEC", "READ"]))]

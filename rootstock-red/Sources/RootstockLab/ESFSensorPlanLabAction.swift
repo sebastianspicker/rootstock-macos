@@ -8,6 +8,7 @@ import RootstockCore
 public struct ESFSensorPlanLabAction: LabAction {
     public static let id = "lab.surface.esf_sensor_plan"
     public static let consent = ConsentPolicy.labDefault
+    public static let parameterNames: Set<String> = ["labRoot", "esfEvents"]
 
     public init() {}
 

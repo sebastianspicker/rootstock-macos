@@ -1,7 +1,7 @@
 id: sample.dock_persistence_surface
 title: Dock persistent apps / recent items dual-use surface present
-severity: high
-description: Dock persistence dual-use markers indicate IR surface for purple operators.
+severity: low
+description: Dock persistence dual-use markers indicate IR surface for purple operators. Presence marker: every dock.persistence record matches.
 attack_techniques:
   - T1547
   - T1012

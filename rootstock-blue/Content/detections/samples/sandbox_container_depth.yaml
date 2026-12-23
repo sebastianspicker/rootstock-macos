@@ -1,7 +1,7 @@
 id: sample.sandbox_container_depth
 title: App sandbox container residual depth surface present
-severity: high
-description: Sandbox container depth markers indicate IR surface for purple operators.
+severity: low
+description: Sandbox container depth markers indicate IR surface for purple operators. Presence marker: every sandbox.container record matches.
 attack_techniques:
   - T1611
   - T1083

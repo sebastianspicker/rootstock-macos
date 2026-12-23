@@ -15,15 +15,15 @@ public struct DockParser: ArtifactParser {
         }
         var events: [EventEnvelope] = []
         for url in plists {
-            events.append(contentsOf: parseDock(at: url))
+            events.append(contentsOf: parseDock(at: url, root: root))
         }
-        return events
+        return root.inEvidence(events)
     }
 
-    private func parseDock(at url: URL) -> [EventEnvelope] {
+    private func parseDock(at url: URL, root: ArtifactRoot) -> [EventEnvelope] {
         guard let dict = ArtifactIO.plistDict(contentsOf: url) else { return [] }
 
-        let user = inferUser(from: url)
+        let user = root.user(of: url)
         var events: [EventEnvelope] = []
         events.append(contentsOf: tiles(
             dict["persistent-apps"] as? [Any] ?? [],
@@ -88,7 +88,7 @@ public struct DockParser: ArtifactParser {
     }
 
     private func dockTileEnvelope(details: DockTile, index: Int, context: TileContext) -> EventEnvelope {
-        EventEnvelope(identity: EventEnvelope.Identity(kind: context.eventType, label: "DOCK"), capture: EventEnvelope.Capture(source: .parser, eventTime: Date(timeIntervalSince1970: 0), collectedAt: Date()), payload: EventEnvelope.Payload(entityRefs: dockEntities(path: details.path, user: context.user), properties: dockFields(details: details, index: index, context: context), provenance: ArtifactRoot.pathKey(context.sourceURL), confidence: 0.9))
+        parsedEvent(identity: EventEnvelope.Identity(kind: context.eventType, label: "DOCK"), capture: EventEnvelope.Capture(source: .parser, eventTime: Date(timeIntervalSince1970: 0), collectedAt: Date()), payload: EventEnvelope.Payload(entityRefs: dockEntities(path: details.path, user: context.user), properties: dockFields(details: details, index: index, context: context), provenance: ArtifactRoot.pathKey(context.sourceURL), confidence: 0.9))
     }
 
     private func dockEntities(path: String, user: String?) -> [EntityID] {

@@ -6,7 +6,7 @@ import {
   coverageText,
   injectableApps,
   recommendations,
-  affectedApps,
+  affectedLabel,
   nodeName,
   value,
 } from "./folio-data";
@@ -116,7 +116,7 @@ function advice(graph: GraphModel): HTMLElement {
           el("p", { text: value(node.properties.text ?? node.label) }),
           el("span", {
             class: "count",
-            text: `${affectedApps(graph, node.id)} affected application(s) in this snapshot`,
+            text: `${affectedLabel(graph, node.id)} in this snapshot`,
           }),
         ]),
       ),

@@ -990,7 +990,7 @@
       "client": "com.googlecode.iterm2",
       "client_type": 0,
       "auth_value": 2,
-      "auth_reason": 2,
+      "auth_reason": 3,
       "scope": "user",
       "last_modified": 1710748800
     },
@@ -1000,7 +1000,7 @@
       "client": "com.googlecode.iterm2",
       "client_type": 0,
       "auth_value": 2,
-      "auth_reason": 2,
+      "auth_reason": 3,
       "scope": "user",
       "last_modified": 1710748800
     },
@@ -1010,7 +1010,7 @@
       "client": "com.tinyspeck.slackmacgap",
       "client_type": 0,
       "auth_value": 2,
-      "auth_reason": 1,
+      "auth_reason": 2,
       "scope": "user",
       "last_modified": 1710748800
     },
@@ -1020,7 +1020,7 @@
       "client": "com.tinyspeck.slackmacgap",
       "client_type": 0,
       "auth_value": 2,
-      "auth_reason": 1,
+      "auth_reason": 2,
       "scope": "user",
       "last_modified": 1710748800
     },
@@ -1030,7 +1030,7 @@
       "client": "com.tinyspeck.slackmacgap",
       "client_type": 0,
       "auth_value": 2,
-      "auth_reason": 1,
+      "auth_reason": 2,
       "scope": "user",
       "last_modified": 1710748800
     },
@@ -1040,7 +1040,7 @@
       "client": "com.microsoft.VSCode",
       "client_type": 0,
       "auth_value": 2,
-      "auth_reason": 1,
+      "auth_reason": 2,
       "scope": "user",
       "last_modified": 1710748800
     },
@@ -1050,7 +1050,7 @@
       "client": "us.zoom.xos",
       "client_type": 0,
       "auth_value": 2,
-      "auth_reason": 1,
+      "auth_reason": 2,
       "scope": "user",
       "last_modified": 1710748800
     },
@@ -1060,7 +1060,7 @@
       "client": "us.zoom.xos",
       "client_type": 0,
       "auth_value": 2,
-      "auth_reason": 1,
+      "auth_reason": 2,
       "scope": "user",
       "last_modified": 1710748800
     },
@@ -1070,7 +1070,7 @@
       "client": "com.omnigroup.OmniGraffle7",
       "client_type": 0,
       "auth_value": 2,
-      "auth_reason": 1,
+      "auth_reason": 2,
       "scope": "user",
       "last_modified": 1710748800
     },
@@ -1080,7 +1080,7 @@
       "client": "com.acmecorp.backup",
       "client_type": 0,
       "auth_value": 2,
-      "auth_reason": 4,
+      "auth_reason": 6,
       "scope": "system",
       "last_modified": 1710748800
     },
@@ -1090,7 +1090,7 @@
       "client": "com.acmecorp.analytics",
       "client_type": 0,
       "auth_value": 2,
-      "auth_reason": 1,
+      "auth_reason": 2,
       "scope": "user",
       "last_modified": 1710748800
     },
@@ -1100,7 +1100,7 @@
       "client": "com.apple.systempreferences",
       "client_type": 0,
       "auth_value": 2,
-      "auth_reason": 5,
+      "auth_reason": 4,
       "scope": "system",
       "last_modified": 1710748800
     },
@@ -1110,7 +1110,7 @@
       "client": "com.apple.finder",
       "client_type": 0,
       "auth_value": 2,
-      "auth_reason": 5,
+      "auth_reason": 4,
       "scope": "system",
       "last_modified": 1710748800
     },
@@ -1120,7 +1120,7 @@
       "client": "com.apple.finder",
       "client_type": 0,
       "auth_value": 2,
-      "auth_reason": 5,
+      "auth_reason": 4,
       "scope": "system",
       "last_modified": 1710748800
     },
@@ -1130,7 +1130,7 @@
       "client": "com.1password.1password",
       "client_type": 0,
       "auth_value": 2,
-      "auth_reason": 1,
+      "auth_reason": 2,
       "scope": "user",
       "last_modified": 1710748800
     }

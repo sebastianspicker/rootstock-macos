@@ -43,7 +43,7 @@ public struct XPCClientValidationSurfaceVector: Check {
             extensionCount: extensionCount,
             injectWeak: hasInjectabilityWeakness(in: state),
             unsignedish: hasWeakCodeSignSample(in: state),
-            noEDR: !state.securityProducts.contains(where: \.present),
+            noEDR: sensorPresence(state) == .none,
             scale: helperCount + extensionCount >= 2
         )
     }
@@ -100,7 +100,7 @@ public struct XPCClientValidationSurfaceVector: Check {
 
     private func severity(for profile: XPCValidationRiskProfile) -> Severity {
         if profile.injectWeak && profile.helperCount > 0 { return .high }
-        return profile.helperCount >= 3 ? .medium : .low
+        return profile.helperCount >= 3 ? .low : .info
     }
 
     private func evidence(for state: CollectedState, profile: XPCValidationRiskProfile) -> [Evidence] {
@@ -108,6 +108,7 @@ public struct XPCClientValidationSurfaceVector: Check {
         evidence.append(contentsOf: helperEvidence(from: state.privilegedHelperTools))
         evidence.append(contentsOf: extensionEvidence(from: state.systemExtensionPaths))
         if profile.injectWeak {
+            evidence.append(contentsOf: AppSampleEvidence.coverage(state))
             evidence.append(contentsOf: injectabilityEvidence(from: state))
         }
         if state.protections?.sipEnabled == true {

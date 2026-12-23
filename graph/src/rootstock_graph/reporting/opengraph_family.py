@@ -7,14 +7,18 @@ from datetime import datetime, timezone
 
 def export_cross_domain(session, hostname: str) -> dict:
     """Export Rootstock users and their matching Azure identity edges."""
-    from .opengraph_mapping import make_node_id, sanitize, serialize_props
+    from .opengraph_ids import NodeIds, sanitize
+    from .opengraph_mapping import node_key, serialize_props
 
     nodes: list[dict] = []
     edges: list[dict] = []
+    ids = NodeIds("unassigned")
+    computers = session.run("MATCH (c:Computer) RETURN c")
+    ids.add_computers(dict(record["c"]) for record in computers)
     for record in session.run("MATCH (u:User) RETURN u"):
         properties = dict(record["u"])
         username = properties.get("name", "unknown")
-        rootstock_id = make_node_id(hostname, "User", username)
+        rootstock_id = ids.node_id("User", properties, node_key("User", properties))
         nodes.append(
             {
                 "id": rootstock_id,
@@ -23,6 +27,7 @@ def export_cross_domain(session, hostname: str) -> dict:
                 "properties": serialize_props(properties),
             }
         )
+        # Crosses Macs on purpose: each Mac's account maps to the one Azure user of that name.
         edges.append(
             {
                 "source": rootstock_id,

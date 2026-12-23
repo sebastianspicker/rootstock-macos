@@ -136,6 +136,7 @@ public struct XPCDataSource: DataSource {
             ))
         }
 
-        return (Array(plist.keys).sorted(), nil)
+        // An explicit `false` value means the entitlement is not granted.
+        return (plist.keys.filter { (plist[$0] as? Bool) != false }.sorted(), nil)
     }
 }

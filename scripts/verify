@@ -147,6 +147,19 @@ lane_swift_family() {
         mkdir -p "$red_project"
         cp "$ROOT/contracts/red-findings-to-blue-jsonl/v1/fixtures/valid.jsonl" \
             "$red_project/findings.jsonl"
+        # export-family needs a host; this one is synthetic.
+        cat >"$red_project/state.json" <<'JSON'
+{
+  "schemaVersion": "1", "collectedAt": "2026-01-01T00:00:00Z",
+  "host": {"hostname": "family-ci-host", "username": "family-ci", "osVersion": "15.0",
+    "arch": "arm64", "processArch": "arm64", "isRoot": false},
+  "securityProducts": [], "launchAgents": [], "systemLaunchAgents": [], "launchDaemons": [],
+  "loginItemPaths": [], "browserMeta": [], "codesignSamples": [], "dylibRiskHits": [],
+  "injectabilityHits": [], "systemExtensionPaths": [], "privilegedHelperTools": [],
+  "credPaths": [], "loobins": [], "lolPlans": [], "runningApps": [],
+  "collectorNotes": {}, "deniedCollectors": []
+}
+JSON
 
         (
             cd "$ROOT/rootstock-red"
@@ -159,6 +172,11 @@ lane_swift_family() {
             run .build/debug/rootstock-red export-family \
                 --project "$red_project" --output "$red_export_repeat" \
                 --scope swift-family-ci --profile synthetic
+            mkdir -p "$family_tmp/red-no-state"
+            cp "$red_project/findings.jsonl" "$family_tmp/red-no-state/findings.jsonl"
+            expect_refusal "rootstock-red export-family without a host" \
+                .build/debug/rootstock-red export-family \
+                --project "$family_tmp/red-no-state" --output "$family_tmp/red-no-state.json"
         )
         [ -s "$red_export" ] || fail "rootstock-red family export is empty"
         run python3 - "$red_export" "$red_export_repeat" <<'PY'
@@ -167,6 +185,9 @@ import sys
 
 exports = [json.load(open(path, encoding="utf-8")) for path in sys.argv[1:]]
 for export in exports:
+    hosts = [node.get("hostname") for node in export["nodes"] if node["type"] == "Host"]
+    if hosts != ["family-ci-host"]:
+        raise SystemExit("rootstock-red family export lost the host")
     collisions = [node for node in export["nodes"] if node.get("finding_id") in {"a/b", "a?b"}]
     if len(collisions) != 2 or len({node["id"] for node in collisions}) != 2:
         raise SystemExit("rootstock-red family export lost collision-distinct findings")
@@ -203,13 +224,13 @@ import sys
 
 export, repeated = [json.load(open(path, encoding="utf-8")) for path in sys.argv[1:]]
 nodes = {node["type"]: node for node in export["nodes"]}
+hostnames = {node.get("hostname") for node in export["nodes"] if node["type"] == "Host"}
 required = {"Host", "Finding", "LaunchItem", "Protection"}
 missing = required - nodes.keys()
 if missing:
     raise SystemExit(f"rootstock-blue family export missing node types: {sorted(missing)}")
-host = nodes["Host"]
-if host.get("hostname") != "acme-macbook-pro":
-    raise SystemExit("rootstock-blue family export did not preserve collector hostname")
+if hostnames != {"acme-macbook-pro", "fixture-mac"}:
+    raise SystemExit("rootstock-blue family export did not keep one Host per imported scan")
 launch = nodes["LaunchItem"]
 if not all(launch.get(field) for field in ("label", "path", "program")):
     raise SystemExit("rootstock-blue family export lost canonical launch-item fields")

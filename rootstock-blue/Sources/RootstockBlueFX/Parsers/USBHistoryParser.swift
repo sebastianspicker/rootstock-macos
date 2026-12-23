@@ -15,7 +15,7 @@ public struct USBHistoryParser: ArtifactParser {
         let root = ArtifactRoot(source: source)
         var seen = PathDeduper()
         var events = fixtureEvents(root: root, seen: &seen)
-        for url in root.enumerate(matching: isUSBInventoryFile) where seen.insert(url) {
+        for url in root.enumerate(matching: { isUSBInventoryFile($0, root: root) }) where !ArtifactIO.isEmptyGuess(url) && seen.insert(url) {
             events.append(contentsOf: parseFile(at: url))
         }
         return events
@@ -30,10 +30,10 @@ public struct USBHistoryParser: ArtifactParser {
         return events
     }
 
-    private func isUSBInventoryFile(_ url: URL) -> Bool {
+    private func isUSBInventoryFile(_ url: URL, root: ArtifactRoot) -> Bool {
         let name = url.lastPathComponent
         if ["usb_history.json", "usb_devices.jsonl", "usb_devices.json", "com.apple.iokit.usb.json"].contains(name) { return true }
-        return url.path.contains("iokit") && name.hasSuffix(".json") && url.path.lowercased().contains("usb")
+        return root.relativePath(url).contains("iokit") && name.hasSuffix(".json") && root.relativePath(url).lowercased().contains("usb")
     }
 
     private func parseFile(at url: URL) -> [EventEnvelope] {
@@ -49,7 +49,7 @@ public struct USBHistoryParser: ArtifactParser {
         let entries = ArtifactIO.dictionaryEntries(
             from: obj,
             nestedKeys: ["devices", "history", "items", "usb"],
-            identityKeys: ["vendor_id", "product_id", "serial"]
+            identityKeys: ["vendor_id", "product_id", "serial"], of: url
         )
         return entries.compactMap { makeEvent(from: $0, sourceURL: url) }
     }
@@ -65,14 +65,14 @@ public struct USBHistoryParser: ArtifactParser {
     private func makeEvent(from item: [String: Any], sourceURL: URL) -> EventEnvelope? {
         guard let details = usbDetails(from: item) else { return nil }
         let risk = usbRiskTags(item: item, productName: details.productName, vendorID: details.vendorID)
-        return EventEnvelope(
+        return parsedEvent(
             identity: EventEnvelope.Identity(
                 kind: "device.usb",
                 label: "USBHISTORY"
             ),
             capture: EventEnvelope.Capture(
                 source: .parser,
-                eventTime: parseDate(item["connected_at"] ?? item["timestamp"] ?? item["time"]) ?? Date(timeIntervalSince1970: 0),
+                eventTime: firstDate(item["connected_at"], item["timestamp"], item["time"]) ?? Date(timeIntervalSince1970: 0),
                 collectedAt: Date()
             ),
             payload: EventEnvelope.Payload(
@@ -113,7 +113,7 @@ public struct USBHistoryParser: ArtifactParser {
     }
 
     private func isUnknownVendor(item: [String: Any], vendor: String, name: String) -> Bool {
-        name.contains("evil") || vendor.contains("evil") || ["ffff", "0000"].contains(vendor) || boolish(item["unknown_vendor"]) == true
+        namesSuspectWord(name, ["evil"]) || namesSuspectWord(vendor, ["evil"]) || ["ffff", "0000"].contains(vendor) || boolish(item["unknown_vendor"]) == true
     }
 
     private func usbFields(item: [String: Any], details: USBDetails, risk: [String]) -> [String: String] {

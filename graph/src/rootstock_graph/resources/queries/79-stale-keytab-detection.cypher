@@ -8,7 +8,8 @@
 MATCH (ka:KerberosArtifact {artifact_type: 'keytab'})
 WHERE ka.modification_time IS NOT NULL
   AND datetime(ka.modification_time) < datetime() - duration({months: 12})
-RETURN ka.path                    AS keytab_path,
+RETURN ka.hostname                AS hostname,
+       ka.path                    AS keytab_path,
        ka.owner                   AS owner,
        ka.group_name              AS file_group,
        ka.mode                    AS permissions,

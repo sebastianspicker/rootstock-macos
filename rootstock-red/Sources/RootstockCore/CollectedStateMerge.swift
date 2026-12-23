@@ -372,6 +372,17 @@ extension CollectedState {
 
     private mutating func mergeCollection(from other: CollectedState) {
         for (k, v) in other.collectorNotes { self.collectorNotes[k] = v }
-        self.deniedCollectors.append(contentsOf: other.deniedCollectors)
+        self.deniedCollectors.append(contentsOf: other.deniedCollectors.filter { !self.deniedCollectors.contains($0) })
+    }
+}
+
+extension CollectedState {
+    /// One line per collector that was denied something, with what it could not list.
+    public var deniedNotes: [String] {
+        deniedCollectors.map { id in
+            let note = collectorNotes[id] ?? "access denied"
+            let text = note.range(of: "listing denied: ").map { String(note[$0.lowerBound...]) } ?? note
+            return "note: \(id): \(text)"
+        }
     }
 }

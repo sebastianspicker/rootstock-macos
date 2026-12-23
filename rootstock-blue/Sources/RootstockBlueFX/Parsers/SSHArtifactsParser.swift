@@ -30,9 +30,9 @@ public struct SSHArtifactsParser: ArtifactParser {
     public func parse(source: ImageSource) throws -> [EventEnvelope] {
         let root = ArtifactRoot(source: source)
         var seen = PathDeduper()
-        return parseArtifacts(root, paths: [], matching: Self.isAuthorizedKey, seen: &seen, parse: parseAuthorizedKeys)
-            + parseArtifacts(root, paths: [], matching: Self.isKnownHost, seen: &seen, parse: parseKnownHosts)
-            + parseArtifacts(root, paths: Self.sshdConfigPaths, matching: Self.isSSHDConfig, seen: &seen, parse: parseSSHDConfig)
+        return root.inEvidence(parseArtifacts(root, paths: [], matching: { Self.isAuthorizedKey($0, root: root) }, seen: &seen, parse: { self.parseAuthorizedKeys(at: $0, root: root) })
+            + parseArtifacts(root, paths: [], matching: { Self.isKnownHost($0, root: root) }, seen: &seen, parse: { self.parseKnownHosts(at: $0, root: root) })
+            + parseArtifacts(root, paths: Self.sshdConfigPaths, matching: Self.isSSHDConfig, seen: &seen, parse: parseSSHDConfig))
     }
 
     private static let sshdConfigPaths = ["etc/ssh/sshd_config", "private/etc/ssh/sshd_config", "etc/sshd_config"]
@@ -49,12 +49,12 @@ public struct SSHArtifactsParser: ArtifactParser {
         return (configured + discovered).flatMap { seen.insert($0) ? parse($0) : [] }
     }
 
-    private static func isAuthorizedKey(_ url: URL) -> Bool {
-        ["authorized_keys", "authorized_keys2"].contains(url.lastPathComponent) && url.path.contains(".ssh")
+    private static func isAuthorizedKey(_ url: URL, root: ArtifactRoot) -> Bool {
+        ["authorized_keys", "authorized_keys2"].contains(url.lastPathComponent) && root.relativePath(url).contains(".ssh")
     }
 
-    private static func isKnownHost(_ url: URL) -> Bool {
-        url.lastPathComponent == "known_hosts" && url.path.contains(".ssh")
+    private static func isKnownHost(_ url: URL, root: ArtifactRoot) -> Bool {
+        url.lastPathComponent == "known_hosts" && root.relativePath(url).contains(".ssh")
     }
 
     /// `sshd_config` plus its `sshd_config.d` drop-ins (not `ssh_config.d`, which is client config).
@@ -65,9 +65,9 @@ public struct SSHArtifactsParser: ArtifactParser {
 
     // MARK: - authorized_keys
 
-    private func parseAuthorizedKeys(at url: URL) -> [EventEnvelope] {
+    private func parseAuthorizedKeys(at url: URL, root: ArtifactRoot) -> [EventEnvelope] {
         guard let text = ArtifactIO.text(contentsOf: url) else { return [] }
-        let user = inferUser(from: url)
+        let user = root.user(of: url)
         return text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).enumerated().compactMap {
             authorizedKeyEvent(rawLine: String($0.element), lineNumber: $0.offset + 1, url: url, user: user)
         }
@@ -78,7 +78,7 @@ public struct SSHArtifactsParser: ArtifactParser {
         let parsed = parseAuthorizedKeyLine(line)
         guard !line.isEmpty, !line.hasPrefix("#"), let keyType = parsed.keyType else { return nil }
         let path = ArtifactRoot.pathKey(url)
-        return EventEnvelope(identity: EventEnvelope.Identity(kind: "auth.ssh_authorized_key", label: "SSH"), capture: EventEnvelope.Capture(source: .parser, eventTime: fileMTime(url), collectedAt: Date()), payload: EventEnvelope.Payload(entityRefs: authorizedKeyEntities(user: user, keyType: keyType, comment: parsed.comment, path: path), properties: authorizedKeyFields(parsed: parsed, user: user, lineNumber: lineNumber, path: path), provenance: path, confidence: 0.96))
+        return parsedEvent(identity: EventEnvelope.Identity(kind: "auth.ssh_authorized_key", label: "SSH"), capture: EventEnvelope.Capture(source: .parser, eventTime: fileMTime(url), collectedAt: Date()), payload: EventEnvelope.Payload(entityRefs: authorizedKeyEntities(user: user, keyType: keyType, comment: parsed.comment, path: path), properties: authorizedKeyFields(parsed: parsed, user: user, lineNumber: lineNumber, path: path), provenance: path, confidence: 0.96), fromFileTime: true)
     }
 
     private func authorizedKeyFields(parsed: AuthorizedKey, user: String?, lineNumber: Int, path: String) -> [String: String] {
@@ -131,9 +131,9 @@ public struct SSHArtifactsParser: ArtifactParser {
 
     // MARK: - known_hosts
 
-    private func parseKnownHosts(at url: URL) -> [EventEnvelope] {
+    private func parseKnownHosts(at url: URL, root: ArtifactRoot) -> [EventEnvelope] {
         guard let text = ArtifactIO.text(contentsOf: url) else { return [] }
-        let user = inferUser(from: url)
+        let user = root.user(of: url)
         var events: [EventEnvelope] = []
         var lineNo = 0
 
@@ -172,7 +172,7 @@ public struct SSHArtifactsParser: ArtifactParser {
         }
         var entities: [EntityID] = [EntityID(kind: .auth, value: "ssh_known_host|\(hostPattern)|\(keyType)"), .file(path: path)]
         if let user { entities.append(.user(name: user)) }
-        return EventEnvelope(
+        return parsedEvent(
             identity: EventEnvelope.Identity(
                 kind: "auth.ssh_known_host",
                 label: "SSH"
@@ -187,7 +187,8 @@ public struct SSHArtifactsParser: ArtifactParser {
                 properties: fields,
                 provenance: path,
                 confidence: 0.94
-            )
+            ),
+            fromFileTime: true
         )
     }
 
@@ -220,7 +221,7 @@ public struct SSHArtifactsParser: ArtifactParser {
             guard let canonical = matched else { continue }
 
             events.append(
-                EventEnvelope(
+                parsedEvent(
                     identity: EventEnvelope.Identity(
                         kind: "auth.sshd_config",
                         label: "SSH"
@@ -245,7 +246,8 @@ public struct SSHArtifactsParser: ArtifactParser {
                     ],
                         provenance: ArtifactRoot.pathKey(url),
                         confidence: 0.97
-                    )
+                    ),
+                    fromFileTime: true
                 )
             )
         }

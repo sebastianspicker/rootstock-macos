@@ -37,21 +37,41 @@ public enum LaunchdPlistFacts: Sendable {
         }
     }
 
+    /// What listing a launchd directory found. An unreadable directory is not an empty one.
+    public enum Listing: Sendable, Equatable {
+        case absent
+        case unreadable(String)
+        case listed([String])
+    }
+
     /// Enumerate `*.plist` files directly under `directory` (non-recursive).
+    public static func plistListing(
+        in directory: String,
+        fileManager: FileManager = .default
+    ) -> Listing {
+        do {
+            let names = try fileManager.contentsOfDirectory(atPath: directory)
+            return .listed(names
+                .filter { $0.hasSuffix(".plist") }
+                .map { (directory as NSString).appendingPathComponent($0) }
+                .sorted())
+        } catch {
+            // `fileExists` is also false when a parent cannot be searched.
+            var info = stat()
+            if stat(directory, &info) != 0, errno == ENOENT || errno == ENOTDIR { return .absent }
+            return .unreadable(error.localizedDescription)
+        }
+    }
+
+    /// The paths of `plistListing`, empty when the directory is absent or unreadable.
     public static func listPlistPaths(
         in directory: String,
         fileManager: FileManager = .default
     ) -> [String] {
-        guard fileManager.fileExists(atPath: directory) else {
+        guard case .listed(let paths) = plistListing(in: directory, fileManager: fileManager) else {
             return []
         }
-        guard let names = try? fileManager.contentsOfDirectory(atPath: directory) else {
-            return []
-        }
-        return names
-            .filter { $0.hasSuffix(".plist") }
-            .map { (directory as NSString).appendingPathComponent($0) }
-            .sorted()
+        return paths
     }
 
     /// Read Label / Program / ProgramArguments / RunAtLoad / KeepAlive when parseable.

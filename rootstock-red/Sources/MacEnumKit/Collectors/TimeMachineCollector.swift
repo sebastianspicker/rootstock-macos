@@ -50,6 +50,7 @@ public struct TimeMachineCollector: Collector {
         var localSnapshotHints: [String]
         var volumeMountHints: [String]
         var notes: [String]
+        var denied: [String]
     }
 
     private static func probe(fileManager: FileManager) -> Probe {
@@ -67,17 +68,20 @@ public struct TimeMachineCollector: Collector {
             fileManager: fileManager,
             notes: &notes
         )
+        var denied: [String] = []
         let volumeMountHints = volumeMountHints(
             fileManager: fileManager,
             backupPaths: &backupPaths,
-            notes: &notes
+            notes: &notes,
+            denied: &denied
         )
         return Probe(
             preferencesPresent: preferencesPresent,
             backupPaths: uniquePaths(backupPaths),
             localSnapshotHints: uniquePaths(localSnapshotHints),
             volumeMountHints: uniquePaths(volumeMountHints),
-            notes: notes
+            notes: notes,
+            denied: denied
         )
     }
 
@@ -107,13 +111,11 @@ public struct TimeMachineCollector: Collector {
     private static func volumeMountHints(
         fileManager: FileManager,
         backupPaths: inout [String],
-        notes: inout [String]
+        notes: inout [String],
+        denied: inout [String]
     ) -> [String] {
         let volumesRoot = "/Volumes"
-        guard let volumes = try? fileManager.contentsOfDirectory(atPath: volumesRoot) else {
-            notes.append("Volumes directory unreadable")
-            return []
-        }
+        let volumes = DirectoryListing.names(in: volumesRoot, fileManager: fileManager, denied: &denied)
 
         let hints = volumes.filter(isTimeMachineVolumeMount).map {
             (volumesRoot as NSString).appendingPathComponent($0)
@@ -153,6 +155,7 @@ public struct TimeMachineCollector: Collector {
             + "backups=\(probe.backupPaths.count) "
             + "snapshots=\(probe.localSnapshotHints.count) "
             + "volumes=\(probe.volumeMountHints.count)"
+        state.recordDenied(probe.denied, collector: Self.id)
         return state
     }
 }

@@ -36,6 +36,7 @@ public enum SARIFReporter {
     }
 
     private static func rule(_ finding: Finding) -> [String: Any] { ["id": finding.id, "name": finding.id, "shortDescription": ["text": finding.title], "fullDescription": ["text": finding.evidence.map(\.detail).joined(separator: "; ")], "properties": ["severity": finding.severity.rawValue, "category": finding.category.rawValue]] }
-    private static func location(_ evidence: Evidence) -> [String: Any]? { evidence.path.map { ["physicalLocation": ["artifactLocation": ["uri": $0]]] } }
+    private static func location(_ evidence: Evidence) -> [String: Any]? { evidence.path.map { ["physicalLocation": ["artifactLocation": ["uri": uri($0)]]] } }
+    private static func uri(_ path: String) -> String { path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? path }
     private static func level(for severity: Severity) -> String { severity == .medium ? "warning" : severity == .high || severity == .critical ? "error" : "note" }
 }

@@ -27,9 +27,14 @@ public struct CollectionError: Codable, Sendable {
     public let message: String
     public let recoverable: Bool
 
-    public init(source: String, message: String, recoverable: Bool) {
+    /// True when the entry explains how a value was found or a limit of the method, and
+    /// nothing failed in this run. Nil, and not written, for errors.
+    public let note: Bool?
+
+    public init(source: String, message: String, recoverable: Bool, note: Bool = false) {
         self.source = source
         self.message = message
         self.recoverable = recoverable
+        self.note = note ? true : nil
     }
 }

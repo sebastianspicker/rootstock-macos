@@ -1,0 +1,16 @@
+id: sample.autostart_shared_program
+title: Launch item runs a program from the shared folder
+severity: high
+description: LaunchAgent or LaunchDaemon whose program or argument is a path under /Users/Shared, which every user can write.
+attack_techniques:
+  - T1543.001
+  - T1543.004
+match:
+  event_type: persistence.item
+  field_contains:
+    persistence.risk_tags: "shared_program"
+  field_in:
+    persistence.kind:
+      - launch_agent
+      - launch_daemon
+fixture: autostart_shared_program.jsonl

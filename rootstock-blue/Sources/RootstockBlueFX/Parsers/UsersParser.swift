@@ -19,18 +19,18 @@ public struct UsersParser: ArtifactParser {
         }
         // Also pick up any users/*.plist under the tree
         plists.append(contentsOf: root.enumerate {
-            $0.pathExtension == "plist" && $0.path.contains("/users/")
+            $0.pathExtension == "plist" && root.relativePath($0).contains("/users/")
         })
 
         var seen = PathDeduper()
         var events: [EventEnvelope] = []
         for plist in plists {
-            if !seen.insert(plist) { continue }
+            if ArtifactIO.isEmptyGuess(plist) || !seen.insert(plist) { continue }
             if let e = parseUserPlist(at: plist) {
                 events.append(e)
             }
         }
-        return events
+        return root.inEvidence(events)
     }
 
     private func parseUserPlist(at url: URL) -> EventEnvelope? {
@@ -42,7 +42,7 @@ public struct UsersParser: ArtifactParser {
         let shell = firstString(dict["shell"]) ?? ""
         let realname = firstString(dict["realname"]) ?? name
 
-        return EventEnvelope(
+        return parsedEvent(
             identity: EventEnvelope.Identity(
                 kind: "user.account",
                 label: "USERS"

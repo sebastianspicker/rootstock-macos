@@ -35,7 +35,7 @@ public struct OfficeMRUParser: ArtifactParser {
         ] {
             if let url = root.firstExisting([rel]) {
                 if seen.insert(url) {
-                    events.append(contentsOf: parseFile(at: url))
+                    events.append(contentsOf: parseFile(at: url, root: root))
                 }
             }
         }
@@ -44,7 +44,7 @@ public struct OfficeMRUParser: ArtifactParser {
 
     private func discoveredMRUEvents(_ root: ArtifactRoot, seen: inout PathDeduper) -> [EventEnvelope] {
         root.enumerate(matching: isMRUFile).flatMap { url in
-            seen.insert(url) ? parseFile(at: url) : []
+            seen.insert(url) ? parseFile(at: url, root: root) : []
         }
     }
 
@@ -52,26 +52,18 @@ public struct OfficeMRUParser: ArtifactParser {
         ["office_mru.json", "collab_mru.json", "msoffice_recent.json", "office_mru.jsonl", "File MRU.json"].contains(url.lastPathComponent)
     }
 
-    private func parseFile(at url: URL) -> [EventEnvelope] {
-        if url.pathExtension == "jsonl" {
-            return parseJSONL(at: url)
-        }
-        return ArtifactIO.jsonDictionaryEntries(
+    private func parseFile(at url: URL, root: ArtifactRoot) -> [EventEnvelope] {
+        ArtifactIO.exportEntries(
             contentsOf: url,
             nestedKeys: ["items", "recent", "documents"],
             identityKeys: ["path", "app"]
-        ).compactMap { makeEvent(from: $0, sourceURL: url) }
+        ).compactMap { makeEvent(from: $0, sourceURL: url, root: root) }
     }
 
-    private func parseJSONL(at url: URL) -> [EventEnvelope] {
-        ArtifactIO.jsonlDictionaries(contentsOf: url)
-            .compactMap { makeEvent(from: $0, sourceURL: url) }
-    }
-
-    private func makeEvent(from item: [String: Any], sourceURL: URL) -> EventEnvelope? {
-        guard let details = mruDetails(item, sourceURL: sourceURL) else { return nil }
+    private func makeEvent(from item: [String: Any], sourceURL: URL, root: ArtifactRoot) -> EventEnvelope? {
+        guard let details = mruDetails(item, sourceURL: sourceURL, root: root) else { return nil }
         let risks = mruRisks(item, details: details)
-        return EventEnvelope(
+        return parsedEvent(
             identity: EventEnvelope.Identity(
                 kind: "mru.office",
                 label: "OFFICEMRU"
@@ -90,15 +82,15 @@ public struct OfficeMRUParser: ArtifactParser {
         )
     }
 
-    private func mruDetails(_ item: [String: Any], sourceURL: URL) -> MRUDetails? {
+    private func mruDetails(_ item: [String: Any], sourceURL: URL, root: ArtifactRoot) -> MRUDetails? {
         let path = firstString(item, keys: ["path", "url", "file_path"])
         let title = firstString(item, keys: ["title", "name", "document"])
         let channel = firstString(item, keys: ["channel", "workspace"])
         guard !path.isEmpty || !title.isEmpty || !channel.isEmpty else { return nil }
         return MRUDetails(
             app: firstString(item, keys: ["app", "application", "bundle_id"], fallback: "office"), path: path, title: title, channel: channel,
-            user: stringish(item["user"]) ?? inferUser(from: sourceURL.path) ?? "",
-            eventTime: parseDate(item["last_accessed"] ?? item["timestamp"] ?? item["modified"]) ?? Date(timeIntervalSince1970: 0)
+            user: stringish(item["user"]) ?? root.user(of: sourceURL) ?? "",
+            eventTime: firstDate(item["last_accessed"], item["timestamp"], item["modified"]) ?? Date(timeIntervalSince1970: 0)
         )
     }
 
@@ -115,7 +107,7 @@ public struct OfficeMRUParser: ArtifactParser {
         return risks
     }
 
-    private func suspicious(path: String, title: String) -> Bool { path.contains("evil") || title.contains("evil") || path.contains("payload") || path.contains("implant") }
+    private func suspicious(path: String, title: String) -> Bool { namesSuspectWord(path, ["evil", "payload", "implant"]) || namesSuspectWord(title, ["evil"]) }
     private func sensitive(path: String, title: String) -> Bool { path.contains("password") || title.contains("password") || path.contains("secret") || title.contains("credential") || path.contains(".ssh/") || path.hasSuffix(".pem") }
     private func temporaryPath(_ path: String) -> Bool { path.contains("/tmp/") || path.contains("/var/folders/") }
     private func cloudPath(_ path: String) -> Bool { path.contains("sharepoint") || path.contains("onedrive") || path.hasPrefix("https://") }

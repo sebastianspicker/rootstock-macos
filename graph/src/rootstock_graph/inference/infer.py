@@ -9,7 +9,7 @@ Usage:
         [--neo4j-password <password>]  # or NEO4J_PASSWORD
 
 All inferred edges carry {inferred: true} to distinguish them from explicit collector data.
-Idempotent: safe to re-run on the same graph.
+The edge stage deletes them before deriving them again, so it is safe to re-run.
 
 Exit code 0 on success, 1 on failure.
 """
@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import sys
 
+from ..host_identity import refuse_legacy_graph
 from ..neo4j import add_neo4j_args, connect_from_args
 from . import infer_injection
 from . import infer_electron
@@ -113,6 +114,41 @@ def _run_risk_inference(session) -> dict[str, int]:
 
 STAGES = ("edges", "score", "all")
 
+_DELETE_BATCH_SIZE = 1000
+
+# Relationships only: nodes, their owned marks and collected relationships stay.
+_DELETE_INFERRED_EDGES = """
+    MATCH ()-[r]->()
+    WHERE r.inferred = true
+    WITH r LIMIT $batch_size
+    DELETE r
+    RETURN count(*) AS n
+    """
+
+
+def _delete_inferred_edges(session) -> None:
+    """Drop every derived relationship; the edge stage derives the current ones again."""
+    while session.run(_DELETE_INFERRED_EDGES, batch_size=_DELETE_BATCH_SIZE).single()["n"]:
+        pass
+
+
+_COUNT_UNLINKED = """
+    MATCH (n)
+    WHERE (n:CriticalFile OR n:XPC_Service) AND NOT (n)-[:FOUND_ON]->()
+    RETURN count(n) AS n
+    """
+
+
+def _warn_unlinked(session) -> None:
+    """Imports before the host links existed yield no rights without saying so."""
+    count = session.run(_COUNT_UNLINKED).single()["n"]
+    if count:
+        print(
+            f"WARNING: {count} files or XPC services are not linked to any Mac, so no rights "
+            "are derived from them. If an older version imported them, import the scan again.",
+            file=sys.stderr,
+        )
+
 
 def _run_all_inference(session, stage: str = "all") -> dict[str, int]:
     """Run the edge stage, the scoring stage, or both.
@@ -124,6 +160,8 @@ def _run_all_inference(session, stage: str = "all") -> dict[str, int]:
     """
     counts: dict[str, int] = {}
     if stage in ("edges", "all"):
+        _delete_inferred_edges(session)
+        _warn_unlinked(session)
         counts.update(_run_attack_path_inference(session))
         counts.update(_run_escalation_inference(session))
         counts.update(_run_sandbox_inference(session))
@@ -169,6 +207,9 @@ def main() -> int:
     args = parser.parse_args()
 
     driver = connect_from_args(args)
+    if refuse_legacy_graph(driver):
+        driver.close()
+        return 1
 
     print("\n" + "=" * 60)
     print("  ROOTSTOCK INFERENCE ENGINE")

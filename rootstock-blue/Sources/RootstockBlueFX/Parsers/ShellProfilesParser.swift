@@ -46,7 +46,7 @@ public struct ShellProfilesParser: ArtifactParser {
     public func parse(source: ImageSource) throws -> [EventEnvelope] {
         let root = ArtifactRoot(source: source)
         var seen = PathDeduper()
-        return systemProfileEvents(root, seen: &seen) + discoveredProfileEvents(root, seen: &seen)
+        return root.inEvidence(systemProfileEvents(root, seen: &seen) + discoveredProfileEvents(root, seen: &seen))
     }
 
     private func systemProfileEvents(_ root: ArtifactRoot, seen: inout PathDeduper) -> [EventEnvelope] {
@@ -63,29 +63,31 @@ public struct ShellProfilesParser: ArtifactParser {
 
     private func discoveredProfileEvents(_ root: ArtifactRoot, seen: inout PathDeduper) -> [EventEnvelope] {
         var events: [EventEnvelope] = []
-        for url in root.enumerate(matching: isProfileFile) {
+        for url in root.enumerate(matching: { isProfileFile($0, root: root) }) {
             if !seen.insert(url) { continue }
-            let user = profileUser(url)
-            let scope = profileScope(url, user: user)
+            let user = profileUser(url, root: root)
+            let scope = profileScope(url, user: user, root: root)
             events.append(contentsOf: parseProfile(at: url, scope: scope, user: user))
         }
         return events
     }
 
-    private func isProfileFile(_ url: URL) -> Bool {
+    private func isProfileFile(_ url: URL, root: ArtifactRoot) -> Bool {
         let name = url.lastPathComponent
-        return Self.profileNames.contains(name) || (url.path.contains("/profile.d/") && (name.hasSuffix(".sh") || name.hasSuffix(".zsh")))
+        return Self.profileNames.contains(name) || (root.relativePath(url).contains("/profile.d/") && (name.hasSuffix(".sh") || name.hasSuffix(".zsh")))
     }
 
-    private func profileUser(_ url: URL) -> String { inferUser(from: url) ?? (url.path.contains("/etc/") ? "root" : "unknown") }
-    private func profileScope(_ url: URL, user: String) -> String { user == "root" || url.path.contains("/etc/") ? "system" : "user" }
+    private func profileUser(_ url: URL, root: ArtifactRoot) -> String { root.user(of: url) ?? (root.relativePath(url).contains("/etc/") ? "root" : "unknown") }
+    private func profileScope(_ url: URL, user: String, root: ArtifactRoot) -> String {
+        user == "root" || root.relativePath(url).contains("/etc/") ? "system" : "user"
+    }
 
     private func parseProfile(at url: URL, scope: String, user: String) -> [EventEnvelope] {
         guard let text = ArtifactIO.text(contentsOf: url) else { return [] }
         let pathKey = ArtifactRoot.pathKey(url)
         let context = ProfileContext(url: url, path: pathKey, scope: scope, user: user)
-        let events = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).enumerated().compactMap {
-            lineEvent(String($0.element), lineNumber: $0.offset + 1, context: context)
+        let events = continuedShellLines(text).compactMap {
+            lineEvent($0.text, lineNumber: $0.number, context: context)
         }
         return events.isEmpty ? [emptyProfileEvent(context)] : events
     }
@@ -98,7 +100,7 @@ public struct ShellProfilesParser: ArtifactParser {
         let program = absoluteProgram(in: line)
         var fields = profileFields(profileLine)
         if let program { fields[FieldTaxonomy.processPath] = program; fields["persistence.program"] = program }
-        return EventEnvelope(
+        return parsedEvent(
             identity: EventEnvelope.Identity(
                 kind: "persistence.item",
                 label: "SHELLPROFILES"
@@ -113,14 +115,15 @@ public struct ShellProfilesParser: ArtifactParser {
                 properties: fields,
                 provenance: context.path,
                 confidence: risks.isEmpty ? 0.9 : 0.96
-            )
+            ),
+            fromFileTime: true
         )
     }
 
     private func absoluteProgram(in line: String) -> String? { line.split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "|" || $0 == ";" }).map(String.init).first { $0.hasPrefix("/") } }
     private func profileFields(_ line: ProfileLine) -> [String: String] { var fields = ["persistence.kind":"shell_profile", "persistence.path":line.context.path, "persistence.command":line.text, "persistence.line":String(line.number), "shell.profile_scope":line.context.scope, FieldTaxonomy.filePath:line.context.path, FieldTaxonomy.eventType:"persistence.item", FieldTaxonomy.userName:line.context.user]; if !line.risks.isEmpty { fields["persistence.risk_tags"] = line.risks.joined(separator:","); fields["shell.risk"] = line.risks.joined(separator:",") }; return fields }
     private func profileEntities(_ line: ProfileLine, program: String?) -> [EntityID] { var entities:[EntityID] = [EntityID(kind:.persistence,value:"shell_profile|\(line.context.path)|\(line.number)"),.file(path:line.context.path),.user(name:line.context.user)]; if let program { entities.append(.file(path:program)) }; return entities }
-    private func emptyProfileEvent(_ context: ProfileContext) -> EventEnvelope { EventEnvelope(
+    private func emptyProfileEvent(_ context: ProfileContext) -> EventEnvelope { parsedEvent(
         identity: EventEnvelope.Identity(
             kind: "persistence.item",
             label: "SHELLPROFILES"
@@ -135,24 +138,28 @@ public struct ShellProfilesParser: ArtifactParser {
             properties: ["persistence.kind":"shell_profile","persistence.path":context.path,"persistence.command":"(empty or comments only)","shell.profile_scope":context.scope,"shell.profile_name":context.url.lastPathComponent,FieldTaxonomy.filePath:context.path,FieldTaxonomy.eventType:"persistence.item",FieldTaxonomy.userName:context.user],
             provenance: context.path,
             confidence: 0.75
-        )
+        ),
+        fromFileTime: true
     ) }
 
     /// Heuristic risk tags for blue-team triage (not a full sandbox).
     private func riskTags(for line: String) -> [String] {
         let lower = line.lowercased()
-        return dyldRisk(lower) + curlRisk(lower) + wgetRisk(lower) + temporaryRisk(lower) + base64Risk(lower) + evalRisk(lower) + pathRisk(lower) + aliasRisk(lower)
+        return dyldRisk(lower) + curlRisk(line) + wgetRisk(line) + temporaryRisk(lower) + base64Risk(lower) + evalRisk(lower) + pathRisk(lower) + aliasRisk(lower)
     }
 
     private func dyldRisk(_ line: String) -> [String] { line.contains("dyld_insert_libraries") ? ["dyld_insert"] : [] }
-    private func curlRisk(_ line: String) -> [String] { line.contains("curl") && shellPipe(line) ? ["curl_pipe_shell"] : [] }
-    private func wgetRisk(_ line: String) -> [String] { line.contains("wget") && shellPipe(line) ? ["wget_pipe_shell"] : [] }
+    private func curlRisk(_ line: String) -> [String] { Self.feedsShell("curl", in: line) ? ["curl_pipe_shell"] : [] }
+    private func wgetRisk(_ line: String) -> [String] { Self.feedsShell("wget", in: line) ? ["wget_pipe_shell"] : [] }
     private func temporaryRisk(_ line: String) -> [String] { line.contains("/tmp/") || line.contains("/var/tmp/") || line.contains("/dev/shm") ? ["tmp_path"] : [] }
     private func base64Risk(_ line: String) -> [String] { line.contains("base64") && (line.contains("-d") || line.contains("decode")) ? ["base64_decode"] : [] }
     private func evalRisk(_ line: String) -> [String] { line.hasPrefix("eval ") || line.contains("$(curl") || line.contains("`curl") ? ["eval_remote"] : [] }
     private func pathRisk(_ line: String) -> [String] { line.contains("export path=") || line.hasPrefix("path=") ? ["path_override"] : [] }
     private func aliasRisk(_ line: String) -> [String] { line.contains("alias ") && (line.contains("sudo=") || line.contains("ssh=")) ? ["alias_hijack"] : [] }
-    private func shellPipe(_ line: String) -> Bool { line.contains("|sh") || line.contains("| bash") || line.contains("|bash") }
+
+    static func feedsShell(_ tool: String, in line: String) -> Bool {
+        ShellDownload.runs(tool, in: line)
+    }
 
     private func fileMTime(_ url: URL) -> Date {
         let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)

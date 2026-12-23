@@ -10,7 +10,15 @@ enum HostFileRead {
     case failed(String)
 }
 
+/// Whether a host path exists; a path that cannot be checked is not reported as absent.
+enum HostPathState {
+    case present
+    case absent
+    case failed(String)
+}
+
 typealias HostFileReader = (String) -> HostFileRead
+typealias HostPathProbe = (String) -> HostPathState
 typealias HostCommandRunner = (String, [String]) -> ShellOutcome
 
 extension ScanOrchestrator {
@@ -30,7 +38,8 @@ extension ScanOrchestrator {
     /// Each failed probe leaves its field nil and adds one recoverable `Host Posture` error.
     static func detectHostSecuritySettings(
         readFile: HostFileReader = readHostFile,
-        runCommand: HostCommandRunner = { Shell.execute($0, $1) }
+        runCommand: HostCommandRunner = { Shell.execute($0, $1) },
+        probePath: HostPathProbe = probeHostPath
     ) -> HostSettingsProbeResult {
         var errors: [CollectionError] = []
         let loginWindow = readPlist(loginWindowPlistPath, readFile: readFile, errors: &errors)
@@ -47,9 +56,7 @@ extension ScanOrchestrator {
         let settings = HostSecuritySettings(
             accounts: accounts,
             remoteAppleEventsEnabled: detectLaunchdService("com.apple.AEServer", runCommand: runCommand, errors: &errors),
-            remoteManagementEnabled: detectLaunchdService(
-                "com.apple.RemoteDesktop.agent", runCommand: runCommand, errors: &errors
-            ),
+            remoteManagementEnabled: detectRemoteManagement(probePath: probePath, errors: &errors),
             softwareUpdate: detectSoftwareUpdate(readFile: readFile, errors: &errors),
             malwareProtection: malwareProtection
         )
@@ -106,18 +113,26 @@ extension ScanOrchestrator {
         return nil
     }
 
-    /// Exit 0 → loaded; "Could not find service" → not loaded; anything else → unknown.
-    /// A "Bad request." line means launchd refused the query (sandboxed or restricted
-    /// caller), so the trailing "Could not find service" text proves nothing.
     static func launchdServiceLoaded(_ outcome: ShellOutcome) -> Bool? {
-        switch outcome {
-        case .success:
-            return true
-        case .nonZeroExit(let result):
-            let output = result.stdout + result.stderr
-            if output.contains("Bad request") { return nil }
-            return output.contains("Could not find service") ? false : nil
-        case .admissionTimedOut, .launchFailed, .executionTimedOut:
+        outcome.launchdServiceLoaded
+    }
+
+    // MARK: - Remote Management
+
+    /// The flag file that keeps the Remote Management agent running. The agent itself lives
+    /// in per-user domains, so `launchctl print system/...` cannot answer this.
+    static let remoteManagementFlagPath =
+        "/Library/Application Support/Apple/Remote Desktop/RemoteManagement.launchd"
+
+    private static func detectRemoteManagement(
+        probePath: HostPathProbe,
+        errors: inout [CollectionError]
+    ) -> Bool? {
+        switch probePath(remoteManagementFlagPath) {
+        case .present: return true
+        case .absent: return false
+        case .failed(let message):
+            errors.append(hostPostureError("Cannot check \(remoteManagementFlagPath): \(message)"))
             return nil
         }
     }
@@ -187,15 +202,27 @@ extension ScanOrchestrator {
         }
     }
 
-    static func readHostFile(_ path: String) -> HostFileRead {
+    static func probeHostPath(_ path: String) -> HostPathState {
         var info = stat()
-        if stat(path, &info) != 0 {
-            let code = errno
-            if code == ENOENT || code == ENOTDIR { return .absent }
-            return .failed(String(cString: strerror(code)))
+        if stat(path, &info) == 0 { return .present }
+        let code = errno
+        if code == ENOENT || code == ENOTDIR { return .absent }
+        return .failed(String(cString: strerror(code)))
+    }
+
+    /// Block lists make the hosts file large. It belongs to root; every other file keeps the default.
+    static func readLimit(for path: String) -> Int {
+        path == hostsFilePath ? 16 * 1024 * 1024 : BoundedFileReader.defaultLimit
+    }
+
+    static func readHostFile(_ path: String) -> HostFileRead {
+        switch probeHostPath(path) {
+        case .absent: return .absent
+        case .failed(let message): return .failed(message)
+        case .present: break
         }
         do {
-            return .data(try BoundedFileReader.read(path: path))
+            return .data(try BoundedFileReader.read(path: path, limit: readLimit(for: path)))
         } catch {
             return .failed(String(describing: error))
         }

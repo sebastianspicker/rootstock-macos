@@ -63,7 +63,7 @@ public struct ICloudParser: ArtifactParser {
         return ArtifactIO.dictionaryEntries(
             from: obj,
             nestedKeys: ["accounts", "items"],
-            identityKeys: []
+            identityKeys: [], of: url
         ).compactMap { makeAccountEvent(from: $0, sourceURL: url) }
     }
 
@@ -85,14 +85,14 @@ public struct ICloudParser: ArtifactParser {
         let details = accountDetails(item)
         guard hasPostureSignal(details, item: item) else { return nil }
         let risk = accountRisks(item, details: details)
-        return EventEnvelope(
+        return parsedEvent(
             identity: EventEnvelope.Identity(
                 kind: "cloud.sync_posture",
                 label: "ICLOUD"
             ),
             capture: EventEnvelope.Capture(
                 source: .parser,
-                eventTime: Date(),
+                eventTime: firstDate(item["last_sync"], item["timestamp"]) ?? Date(timeIntervalSince1970: 0),
                 collectedAt: Date()
             ),
             payload: EventEnvelope.Payload(

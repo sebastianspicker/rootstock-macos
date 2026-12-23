@@ -9,6 +9,7 @@ import RootstockCore
 public struct LoginItemMarkerLabAction: LabAction {
     public static let id = "lab.persist.loginitem_marker"
     public static let consent = ConsentPolicy.labDefault
+    public static let parameterNames: Set<String> = ["labRoot", "label"]
 
     public static let defaultLabel = "com.rootstock.red.lab.loginitem"
     public static let btmNote = """
@@ -37,7 +38,7 @@ public struct LoginItemMarkerLabAction: LabAction {
         case .install:
             return try apply(markerURL: markerURL, label: label, dryRun: context.dryRun)
         case .status:
-            return status(markerURL: markerURL, label: label)
+            return try status(markerURL: markerURL, label: label)
         case .remove:
             return try remove(markerURL: markerURL, label: label, dryRun: context.dryRun)
         }
@@ -75,6 +76,7 @@ public struct LoginItemMarkerLabAction: LabAction {
         ]
         let cleanup = ["Delete \(markerURL.path)", Self.btmNote]
 
+        _ = try LabMarkerLifecycle.ownedMarkerExists(at: markerURL)
         if dryRun {
             return ActionResult(
                 actionId: Self.id,
@@ -87,7 +89,6 @@ public struct LoginItemMarkerLabAction: LabAction {
             )
         }
 
-        try LabMarkerLifecycle.assertNoUnsafeSymlinks(to: markerURL)
         let fm = FileManager.default
         try fm.createDirectory(
             at: markerURL.deletingLastPathComponent(),
@@ -120,8 +121,8 @@ public struct LoginItemMarkerLabAction: LabAction {
         )
     }
 
-    private func status(markerURL: URL, label: String) -> ActionResult {
-        let exists = LabMarkerLifecycle.markerExists(at: markerURL)
+    private func status(markerURL: URL, label: String) throws -> ActionResult {
+        let exists = try LabMarkerLifecycle.ownedMarkerExists(at: markerURL)
         return ActionResult(
             actionId: Self.id,
             success: true,
@@ -136,7 +137,7 @@ public struct LoginItemMarkerLabAction: LabAction {
     }
 
     private func remove(markerURL: URL, label: String, dryRun: Bool) throws -> ActionResult {
-        let exists = try LabMarkerLifecycle.markerExistsChecked(at: markerURL)
+        let exists = try LabMarkerLifecycle.ownedMarkerExists(at: markerURL)
         let steps = ["Delete marker if present: \(markerURL.path)"]
 
         if dryRun {

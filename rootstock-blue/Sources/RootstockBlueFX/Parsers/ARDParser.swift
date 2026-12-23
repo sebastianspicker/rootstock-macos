@@ -25,18 +25,19 @@ public struct ARDParser: ArtifactParser {
         for relativePath in ["Library/Preferences/ard_inventory.json", "Library/Preferences/com.apple.RemoteManagement.json"] {
             guard let url = root.firstExisting([relativePath]) else { continue }
             guard let json = ArtifactIO.jsonObject(contentsOf: url), seen.insert(url) else { continue }
-            events.append(contentsOf: parseJSONInventory(json, rawRef: ArtifactRoot.pathKey(url)))
+            events.append(contentsOf: parseJSONInventory(json, url: url))
         }
         return events
     }
 
     private func collectKnownManagementSources(root: ArtifactRoot, seen: inout PathDeduper) -> [EventEnvelope] {
         var events: [EventEnvelope] = []
-        for relativePath in ["Library/Preferences/com.apple.RemoteManagement.plist", "Library/Preferences/com.apple.RemoteDesktop.plist", "var/db/RemoteManagement.launchd"] {
+        for relativePath in ["Library/Preferences/com.apple.RemoteManagement.plist", "Library/Preferences/com.apple.RemoteDesktop.plist"] + Self.markerPaths {
             guard let url = root.firstExisting([relativePath]), seen.insert(url) else { continue }
             if relativePath.hasSuffix(".plist") {
                 events.append(contentsOf: parseRemoteManagementPlist(at: url))
             } else {
+                // The file exists only while the service is on; every other tool here reads it so.
                 events.append(makeEvent(Observation(
                     enabled: true,
                     allLocalUsers: nil,
@@ -58,7 +59,7 @@ public struct ARDParser: ArtifactParser {
             if url.pathExtension == "plist" {
                 events.append(contentsOf: parseRemoteManagementPlist(at: url))
             } else if let json = ArtifactIO.jsonObject(contentsOf: url) {
-                events.append(contentsOf: parseJSONInventory(json, rawRef: ArtifactRoot.pathKey(url)))
+                events.append(contentsOf: parseJSONInventory(json, url: url))
             }
         }
         return events
@@ -86,11 +87,21 @@ public struct ARDParser: ArtifactParser {
             || stringish(dictionary["remote.service"])?.lowercased() == "ard"
     }
 
-    private func flag(_ value: Bool) -> String {
-        value ? "true" : "false"
+    /// Only these keys say whether Remote Management is on; access lists, menu settings and
+    /// Screen Sharing, which is another service, do not.
+    static let enabledKeys = ["enabled", "ard.enabled", "RemoteManagementEnabled"]
+
+    /// kickstart writes the first path; older exports used the second.
+    private static let markerPaths = [
+        "Library/Application Support/Apple/Remote Desktop/RemoteManagement.launchd",
+        "var/db/RemoteManagement.launchd",
+    ]
+
+    private func flag(_ value: Bool?) -> String {
+        value.map { $0 ? "true" : "false" } ?? "unknown"
     }
 
-    private func baseARDFields(enabled: Bool, sourceNote: String) -> [String: String] {
+    private func baseARDFields(enabled: Bool?, sourceNote: String) -> [String: String] {
         [
             "ard.enabled": flag(enabled),
             FieldTaxonomy.remoteService: "ard",
@@ -119,7 +130,7 @@ public struct ARDParser: ArtifactParser {
     }
 
     private func ardFields(
-        enabled: Bool,
+        enabled: Bool?,
         allLocalUsers: Bool?,
         allowVNC: Bool?,
         users: [String],
@@ -130,11 +141,11 @@ public struct ARDParser: ArtifactParser {
         return fields
     }
 
-    private func ardEntities(enabled: Bool, allLocalUsers: Bool?, rawRef: String) -> [EntityID] {
+    private func ardEntities(enabled: Bool?, allLocalUsers: Bool?, rawRef: String) -> [EntityID] {
         let access = allLocalUsers.map { $0 ? "all" : "restricted" } ?? "unknown"
         return [
             EntityID(kind: .host, value: "remote=ard"),
-            EntityID(kind: .host, value: "ard|\(enabled)|\(access)"),
+            EntityID(kind: .host, value: "ard|\(flag(enabled))|\(access)"),
             .file(path: rawRef),
         ]
     }
@@ -142,44 +153,34 @@ public struct ARDParser: ArtifactParser {
     public func parse(source: ImageSource) throws -> [EventEnvelope] {
         let root = ArtifactRoot(source: source)
         var seen = PathDeduper()
-        return collectJSONInventories(root: root, seen: &seen)
+        return root.inEvidence(collectJSONInventories(root: root, seen: &seen)
             + collectKnownManagementSources(root: root, seen: &seen)
-            + collectDiscoveredSources(root: root, seen: &seen)
+            + collectDiscoveredSources(root: root, seen: &seen))
     }
 
-    private func parseJSONInventory(_ json: Any, rawRef: String) -> [EventEnvelope] {
-        // Single posture object or list of configs
-        if let dict = json as? [String: Any] {
-            // Nested configs array
-            if let configs = dict["configs"] as? [[String: Any]] {
-                return configs.compactMap { dictEvent($0, rawRef: rawRef) }
-            }
-            if let items = dict["items"] as? [[String: Any]] {
-                return items.compactMap { dictEvent($0, rawRef: rawRef) }
-            }
-            if let ard = dict["ard"] as? [String: Any] {
-                return [dictEvent(ard, rawRef: rawRef)].compactMap { $0 }
-            }
-            if let event = dictEvent(dict, rawRef: rawRef) {
-                return [event]
-            }
+    private func parseJSONInventory(_ json: Any, url: URL) -> [EventEnvelope] {
+        let rawRef = ArtifactRoot.pathKey(url)
+        let dict = json as? [String: Any]
+        if let ard = dict?["ard"] as? [String: Any] {
+            return [dictEvent(ard, rawRef: rawRef)].compactMap { $0 }
         }
-        if let arr = json as? [[String: Any]] {
-            return arr.compactMap { dictEvent($0, rawRef: rawRef) }
+        if let dict, !ArtifactIO.hasRecordList(dict, keys: ["configs", "items"]), let event = dictEvent(dict, rawRef: rawRef) {
+            return [event]
         }
-        return []
+        return ArtifactIO.requiredRecordList(in: json, keys: ["configs", "items"], of: url)
+            .compactMap { dictEvent($0, rawRef: rawRef) }
     }
 
     private func dictEvent(_ dict: [String: Any], rawRef: String) -> EventEnvelope? {
-        let enabled = firstBool(in: dict, keys: ["enabled", "ard.enabled", "RemoteManagementEnabled", "ScreenSharingEnabled"])
+        let enabled = firstBool(in: dict, keys: Self.enabledKeys)
         let allLocal = firstBool(in: dict, keys: ["all_local_users", "ARD_AllLocalUsers", "ard.all_local_users"])
-        let allowVNC = firstBool(in: dict, keys: ["allow_vnc", "VNCEnabled", "ard.allow_vnc", "AllowVNC"])
+        let allowVNC = firstBool(in: dict, keys: ["allow_vnc", "VNCLegacyConnectionsEnabled", "VNCEnabled", "ard.allow_vnc", "AllowVNC"])
         let users = inventoryUsers(in: dict)
         guard hasARDEvidence(enabled: enabled, allLocalUsers: allLocal, allowVNC: allowVNC, users: users, dictionary: dict) else {
             return nil
         }
         return makeEvent(Observation(
-            enabled: enabled ?? true,
+            enabled: enabled,
             allLocalUsers: allLocal,
             allowVNC: allowVNC,
             users: users,
@@ -191,13 +192,12 @@ public struct ARDParser: ArtifactParser {
     private func parseRemoteManagementPlist(at url: URL) -> [EventEnvelope] {
         guard let dict = ArtifactIO.jsonOrPlistDict(contentsOf: url) else { return [] }
         let allLocal = boolish(dict["ARD_AllLocalUsers"])
-        let screenSharing = boolish(dict["ScreenSharingEnabled"])
-        let allowVNC = boolish(dict["VNCEnabled"]) ?? boolish(dict["LoadRemoteManagementMenuExtra"])
+        let allowVNC = firstBool(in: dict, keys: ["VNCLegacyConnectionsEnabled", "VNCEnabled"])
         let users = stringArray(dict["ARD_Users"]) + stringArray(dict["AllowList"])
         return [makeEvent(Observation(
-            enabled: screenSharing ?? allLocal ?? (allowVNC == true ? true : nil) ?? true,
+            enabled: firstBool(in: dict, keys: Self.enabledKeys),
             allLocalUsers: allLocal,
-            allowVNC: allowVNC ?? screenSharing,
+            allowVNC: allowVNC,
             users: users,
             rawRef: ArtifactRoot.pathKey(url),
             sourceNote: "plist"
@@ -205,8 +205,8 @@ public struct ARDParser: ArtifactParser {
     }
 
     private func makeEvent(_ observation: Observation) -> EventEnvelope {
-        let enabled = observation.enabled ?? false
-        return EventEnvelope(
+        let enabled = observation.enabled
+        return parsedEvent(
             identity: EventEnvelope.Identity(
                 kind: "remote.management",
                 label: "ARD"

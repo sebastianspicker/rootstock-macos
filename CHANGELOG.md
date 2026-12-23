@@ -1,5 +1,285 @@
 # Changelog
 
+## Unreleased — fourth audit pass (2026-12-23)
+
+Start with a fresh graph database: run `rootstock-graph-setup-schema`, import every
+scan again, and run the CVE refresh and import once. The import refuses a database of
+an earlier version. Remove earlier BloodHound uploads before you upload again.
+
+- Graph:
+  - Accounts, groups, launch items, services, keychain items, critical files, sudo rules
+    and other entries of one Mac are kept separately for each Mac. Before, Macs in one
+    database shared them, and the last import won. An entry is found again when the same
+    Mac is scanned again, so owned marks stay.
+  - Saved queries say which Mac a row comes from and no longer join one Mac's data to
+    another's. Queries 52 and 53 still compare Macs.
+  - `mark-owned`, `clear-owned` and the API ask for the Mac (`--host`, `host`) when a name
+    exists on several.
+  - A rescan also removes run-as, hijack, session, Kerberos and AD group links that the
+    Mac no longer has. Removed monitoring extensions stop counting, and a management
+    profile counts only on the Macs that have it.
+  - AD users are linked to the accounts of a Mac that is imported later.
+  - OpenGraph node IDs name the Mac, are unique and stay the same across scans. Two
+    copies of an app are two nodes.
+  - Reports with incomplete data say "at least MEDIUM/HIGH/CRITICAL", or "NOT
+    ASSESSED" where the result would have been LOW. They name the gaps and show
+    every host's posture. Only gaps that can change the rating count, and notes of
+    the collector are no errors.
+  - A report names every rated host setting that was not read, and is not rated LOW
+    when those settings could raise the rating (`posture_possible_level`). Proxy
+    settings and a hosts file that could not be read no longer count as empty.
+  - Passwordless sudo is judged per target user, as sudo does it: a later rule that
+    asks for a password for root counts, and one that excludes root does not hide an
+    earlier rule that allows it.
+  - A cve-scan import is one transaction, so an import that stops leaves nothing.
+  - macOS CVE matching flags hosts on a point release below the patched version.
+    CVEs whose version bound cannot be compared are listed as candidates, and
+    Microsoft Office is listed as not covered.
+  - "Known exploited" (KEV) status is "unknown" without current KEV data. A KEV
+    answer without entries no longer replaces the cache.
+  - A fully failed NVD fetch is an error; single failed lookups are retried on the
+    next run, and an interrupted fetch keeps what it finished. `pipeline.sh
+    --refresh-cve` continues with cached data when the refresh fails.
+  - Electron apps with the RunAsNode fuse off are no longer reported as inheriting
+    TCC grants. An allowed TCC or MDM row is no longer overwritten by a denied one.
+  - TCC grant origins are named `user_consent`, `user_set`, `system_set`,
+    `service_policy`, `mdm` and `entitled`; `auth_reason_code` keeps the raw code.
+  - Accounts named in file ACLs get write relationships, and running inference
+    again replaces outdated ones. Writable critical files without a known writer
+    and Macs with unread settings are listed instead of left out.
+  - Queries 49, 51, 53, 57, 64, 66, 67, 69, 75, 95, 99 and 100 return corrected
+    results. Queries that reach their row limit say so.
+  - `rootstock-graph-query --param` keeps text values as text and rejects unknown
+    parameters.
+  - Reports, CSV files and terminal output escape scan data; CSV neutralises
+    spreadsheet formulas. `--scan-json` must belong to a scan in the graph.
+  - The API rejects Cypher with `\u` escapes and write functions written with
+    spaces, backticks or comments.
+  - The previous scan of a Mac is removed only after the new one is imported, and an
+    interrupted import is shown as such. Findings that no longer apply disappear when
+    inference runs again.
+  - Rights on files, shell profiles and XPC services stay with the Mac they were seen
+    on. Negated, quoted and alias sudoers principals grant no right, and a rule that
+    runs as another account than root is no passwordless root. Query 36 lists both.
+  - The scan diff compares more areas. What one scan could not read is reported as
+    "no longer observed", "newly visible" or "not comparable", and a failed signature
+    check is not a fix.
+  - JSON and CSV output of `rootstock-graph-query` holds data only. `--run` with
+    several queries prints one JSON object keyed by query.
+  - cve-scan queries show the export of a scope that was imported last. Importing an
+    older one gives a warning. Query 102 shows each CVE with its own severity.
+  - `rootstock-graph-opengraph-export --format bloodhound` writes BloodHound CE's
+    format without denied grants. The BloodHound import reads the SID correctly.
+  - All graph commands read `NEO4J_URI` and `NEO4J_USER`. Exports never overwrite
+    their input or a write-protected file, and are replaced in one step.
+- Viewer:
+  - Results are dropped when the question changes. Host posture is shown per Mac,
+    and hosts without a score are labelled as such.
+  - Derived, guessed and name-matched relationships are labelled inferred. Live
+    question 02 no longer draws a path that its result does not contain.
+  - "Highlight node", "Mark owned", the `days` parameter and CVE remediations act
+    on the right nodes. A failed graph load is shown on the Scope page.
+  - The Markdown summary escapes scan data and orders host advice by priority.
+- cve-scan:
+  - The feed index stores each vulnerability once, in one file. Before, a record was
+    repeated for every product it affects, so a real NVD file above about 40 MB never
+    fitted; the whole year 2024 now takes 87 MB. Run `update-feeds` once.
+  - Your own `nvd.json` or `nvd.json.gz`, directly in the feed cache, may hold 300 MB
+    (50 MB compressed), about one NVD year. `update-feeds` names the file and the
+    reason when its only feed does not fit.
+  - A known exploited vulnerability (CISA KEV) is ranked at least like a high severity
+    one with the same confidence and exposure, and is due within 14 days.
+  - Export version 8: things whose names differ only in `/`, `:` or blanks no longer
+    share a graph node. The importer takes only version 8; run `cve-scan
+    export-rootstock <run directory>` for earlier runs and import them again.
+  - `cve-scan scan --allow-local-inventory` runs the Homebrew, pip, npm and Docker
+    inventory that the scope asks for. SSH and WinRM stay off.
+  - Commands of local Docker images are not stored, and the text of a failed inventory
+    command is cut short and cleaned of URL secrets.
+  - Unknown scope keys, `exclude_hosts` entries that can never match, credentials
+    in URLs and unusable host names are errors.
+  - Exclusions apply to every spelling of an address and to the address actually
+    connected to. With address exclusions, a name that does not resolve is
+    excluded and reported.
+  - `rate_limit_per_second` covers port and TLS probes too, so large scopes take
+    longer.
+  - Coverage lists refused, timed-out, unresolved and excluded targets, unsent
+    probes, cut-off bodies and unidentified services.
+  - Cookies, secret headers, URL passwords, tokens and the contents of exposed
+    files are no longer stored.
+  - Web checks search the whole bounded body and find exposed files of any content
+    type. Untrusted certificates are reported again, and international host names
+    no longer give a false mismatch.
+  - Matching tests every entry that names a product, so entries and feeds no longer
+    hide each other's matches. Versions follow the order of Debian, RPM, Alpine,
+    PyPI, Maven, RubyGems, Composer and semver packages.
+  - Version texts that cannot be read are reported with low confidence instead of
+    being dropped or read as every version.
+  - `update-feeds` keeps the previous copy when a download is unusable, skips files
+    it cannot read, and removes only cache folders it created. Every scan profile
+    warns about missing or old vulnerability data.
+  - The feed index has a new format. Run `update-feeds` once; until then a scan loads
+    the full cache and warns.
+  - The graph export no longer fails when assets share a node, a finding is seen
+    twice or a certificate has no common name, and shared nodes no longer mix values
+    of different assets. Certificate nodes get a new ID once.
+  - One malformed manifest no longer ends a scan. Dependency files that are not
+    supported and ecosystems without advisories are reported, `-r` includes are
+    followed, and `*.cdx.json`, `*.spdx.json` and `npm-shrinkwrap.json` are read.
+  - Dependency paths are limited in number and shortest first; npm lock files give
+    transitive paths.
+  - More Terraform, Compose, Dockerfile and SBOM layouts are read. Terraform nested
+    too deeply to read is reported.
+  - Trusted package sources are compared by host and path. Credentials in source
+    URLs, SBOM references and older baselines are redacted.
+  - The baseline diff calls a finding or queue fixed only when this run could have
+    seen it again; the rest is listed as "Not checked". Moved lines no longer create
+    new findings, a further exposure in a flagged file is new, and queues can become
+    overdue.
+  - Reports escape scanned text. SARIF and VDR files follow their formats, and SARIF
+    names network, TLS and web findings without a URL scheme that GitHub code scanning
+    rejects.
+  - Ambiguous scope entries are errors, and `init` no longer writes
+    `.cve-scan/config.yml`.
+- Collector:
+  - File writability follows symbolic links, ACL order and parent folders, and
+    covers cron jobs and login items. A job is not reported for a program that the
+    job's own account owns. `/Applications` with group `admin` write alone is not a
+    weakness.
+  - Paths that need root to inspect are reported as collection errors.
+  - SSH and sudoers parsing follows comments, quoting, includes, aliases, host
+    groups, rule order and `!authenticate`; unread includes and lines are reported.
+  - Cron jobs name the program behind `cd &&`, `sudo`, interpreters and
+    redirections.
+  - More secrets are redacted, login hooks included, and long arguments no longer
+    stall a scan.
+  - Hidden apps are listed, and blank names no longer break the import. An empty
+    module selection, or `--modules codesigning` without `entitlements`, is an
+    error.
+  - Remote Management, Remote Apple Events, iCloud Drive and Keychain, Lockdown Mode
+    and Active Directory options are read correctly. FileVault with deferred
+    enablement is reported as off.
+  - Members of nested groups are listed. Without an SSH access group, every local
+    human account is listed as allowed to log in.
+  - System extensions that are disabled, waiting or without a team ID are listed and
+    typed by their category.
+  - Login items have the right type, program and disabled state. An empty answer of
+    `sfltool` is an error, and a leftover store of an older macOS no longer hides
+    them.
+  - Unpacked Chromium extensions are listed. Sandbox rules with several operations
+    are recorded for each of them, with their filter.
+  - As root, state that belongs to a user's own session is reported as unknown
+    instead of root's.
+  - Passwords attached to `-p` of MySQL and MariaDB programs are redacted. Sudo rules
+    record their run-as users (`run_as`).
+  - Entries in `errors` that only explain a value carry `"note": true`.
+  - A hosts file of up to 16 MiB is read (1 MiB before). Names that a block list sends
+    nowhere are counted in a note; entries that point to another host, or block an
+    Apple host, are listed.
+  - The Secure Boot level is read, also without root. Earlier builds looked for
+    `bputil` in the wrong folder and never reported a level.
+  - Entitlements with the value `false` are no longer listed for XPC services and
+    sandbox exceptions.
+- Rootstock Red:
+  - Lab actions refuse parameters they do not read and empty paths. Lab markers are
+    never written over, or removed from under, a file without the lab tag; dry
+    runs and `status` refuse the same paths as real runs.
+  - Real lab runs are audited with their parameters and an outcome record. More
+    shell startup files are protected, in every spelling.
+  - `export-family` needs a project with a known host and includes system launch
+    agents and daemons.
+  - Reports count cut-off evidence and show control characters as text;
+    `artifacts.json` keeps paths with spaces.
+  - Unsigned apps are reported as unsigned and unreadable ones as not determined.
+    Findings from a sample say how many apps were inspected. iOS apps are not
+    reported as lacking the hardened runtime or sandbox.
+  - Folders that could not be listed are reported as denied instead of empty, and
+    `audit` names each once on stderr.
+  - MDM enrollment needs evidence that names one. A Mac with managed preferences, or
+    ones that could not be read, is not called unmanaged.
+  - What every Mac has (Apple's own apps and folders, the background item store, the
+    Endpoint Security daemon) is `info` at most. A higher rating needs an observed
+    setting or something that is not on every Mac, and each fact is rated by one
+    finding. Profile checks need a profile file. The findings
+    `framework_only_high_value` and `quarantine_hits` are gone.
+  - Notes, the account and Full Disk Access of the scan itself, unknown enrollment and
+    sources that were not collected no longer raise a rating.
+  - Management agents, VPN clients and firewalls do not count as endpoint sensors. A
+    system extension of unknown kind leaves the sensor state unknown.
+  - A disabled `syspolicy` or `xprotectd` job is reported; other Apple jobs in that
+    namespace are not.
+  - The LOOBin inventory lists only ATT&CK technique IDs, and HomeKit findings no
+    longer list an industrial control technique.
+  - Launch constraints are not determined instead of guessed from a stapled ticket.
+  - Secrets in launch item arguments are redacted. Under sudo the report names the
+    assessed user and says that it ran as root.
+- Rootstock Blue:
+  - `case unlock` clears the lock of a write that was stopped while it was still checking
+    the case, if no process uses the case and a full check passes, and records that in
+    the custody log. Every other lock stays, also those of earlier versions.
+  - The new collection `shell-history` runs only when you name it, because history can
+    hold passwords. Triage collections say that they did not collect it.
+  - `query` prints a note when it reads one of the six tables this version never fills.
+  - The family export no longer holds the path of the evidence folder on your Mac. IDs of
+    launch items without a label change.
+  - `collect` exits with 2 when evidence is partial, and with 1 on errors and when
+    a whole pack finds nothing. It names what it could not copy or find.
+  - A file that cannot be copied, a full disk or a very large batch no longer
+    leaves a case that cannot be verified or opened.
+  - More sources are collected: per-user TCC and quarantine databases, install
+    history, bookmarks and other sources that were parsed but not collected. Files
+    of `at` jobs, browser web storage, sign-in files and raw `.fseventsd` logs are
+    left out, because they can hold secrets or cannot be parsed.
+  - Artifacts that cannot be decoded are recorded as failures instead of read as
+    empty. Events without a time of their own are marked `timestamp_missing` or
+    `timestamp_source=file_mtime`.
+  - Records are no longer attributed to a user from a folder above the evidence.
+  - Chrome and Safari bookmarks and background item archives are read. Remote
+    Management is reported as on or off only when a setting or its state file says so.
+  - Crontab and `at` commands are no longer hidden by setup lines, and login
+    records are reported once.
+  - `import scan-json` names everything it could not import. Records without a
+    usable time are marked instead of dated at import.
+  - The family export has one Host per imported scan, keeps what each Mac reported
+    on the relationship, and holds only failed or warned hardening results.
+  - `santa ingest` reads Santa's own `action=EXEC|...` and JSON lines and reports
+    unknown lines. Comma-separated input is no longer accepted.
+  - `uls parse` uses the options of `unifiedlog_iterator`, treats an empty result as
+    an error and passes Ctrl-C on.
+  - Rule files with unknown keys or unsupported YAML are refused with file and line.
+  - Unknown or misplaced options are errors. `query` takes one SELECT statement,
+    keeps columns of the same name and says when it shows only the first rows.
+  - Reports and terminal output escape text from the evidence. Exports work on
+    volumes without hard links.
+  - `ir harden` always lists SIP, firewall, Gatekeeper, FileVault, accounts, software
+    updates, Lockdown Mode, remote services and system extensions. Without evidence
+    they are `unknown`, and a `pass` names its source.
+  - The mere presence of an app or file is `info`, or `warn` with a risk tag, and no
+    longer a failed control.
+  - macOS files take precedence over a prepared `security_posture.json`, and
+    differences are reported. Only http(s) hosts on apple.com count as Apple's update
+    catalog.
+  - Live system extensions are read by column. TCC databases and Lockdown Mode are
+    reported for every user.
+  - The `ir` commands list artifacts they could not read and exit non-zero after
+    writing the case. Offline posture events no longer carry the time of analysis.
+  - `parse` reads the evidence folder once, names folders it cannot open and shows
+    paths inside the evidence. Stores it does not support are notes, and a run that
+    finds nothing says where the evidence must start.
+  - Suspicious hosts are judged by whole host labels and names by whole words, so
+    harmless names no longer match.
+  - Downloads by curl or wget that a shell or interpreter runs are found through
+    pipes, substitutions, saved files, keywords and wrapper commands. History and
+    profile lines are read as each shell writes them, and a comment no longer hides
+    the next line.
+  - New rules rate launch items with a program or argument in a system temporary
+    folder or `/Users/Shared` as high. Mere presence is low, and TCC rules need an
+    allowed or limited grant.
+  - A trashed file is reported once and for the user whose Trash holds it.
+  - Current XProtect signature names, browser extension host access, emond arguments,
+    system extension details and known Wi-Fi networks are read.
+  - `import scan-json` lists the collector's notes apart from its errors.
+
 ## Unreleased — third audit pass (2026-11-09)
 
 - Graph:

@@ -43,14 +43,12 @@ public struct LocalDataProtectionClusterCheck: Check {
     private static func proximitySensitive(state: CollectedState) -> Finding? {
         let surface = state.continuityAirDrop?.proximitySurfacePresent == true
             || (state.continuityAirDrop?.airdropPrefPaths.count ?? 0) > 0
-            || state.collectorNotes["collect.continuity_airdrop"] != nil
         let sensitive =
             state.browserMeta.contains(where: \.exists)
             || state.credPaths.contains(where: \.exists)
-            || state.tcc?.fullDiskAccessLikely == true
         guard surface && sensitive else { return nil }
 
-        return Finding(id: "\(id).proximity_sensitive", title: "Local data-protection cluster: proximity transfer surface near sensitive path inventory", severity: .medium, category: .network, resolution: .init(evidence: [
+        return Finding(id: "\(id).proximity_sensitive", title: "Local data-protection cluster: proximity transfer surface near sensitive path inventory", severity: .info, category: .network, resolution: .init(evidence: [
                 Evidence(
                     type: "proximity",
                     detail:
@@ -67,7 +65,7 @@ public struct LocalDataProtectionClusterCheck: Check {
             ], attackTechniques: ["T1091", "T1005"], remediation: [
                 "Disable open AirDrop receive on high-value hosts",
                 "Minimize FDA grants; protect session artifact paths",
-            ]), runtime: .init(confidence: .low, dryRunSafe: true, opsecScore: 15, tccDomains: state.tcc?.fullDiskAccessLikely == true ? ["FullDiskAccess"] : [], esfExpected: ["OPEN"]))
+            ]), runtime: .init(confidence: .low, dryRunSafe: true, opsecScore: 15, esfExpected: ["OPEN"]))
     }
 
     private static func virtWithWeakDisk(state: CollectedState) -> Finding? {

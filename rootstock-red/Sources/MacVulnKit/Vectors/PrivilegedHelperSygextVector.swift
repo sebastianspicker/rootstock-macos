@@ -55,9 +55,9 @@ public struct PrivilegedHelperSygextVector: Check {
             return Presentation(title: "Privileged helper / system-extension vector: user-writable surface (\(writableCount))", severity: .high, confidence: .medium, opsecScore: 55)
         }
         if helperCount + extensionCount >= 3 {
-            return Presentation(title: "Privileged helper / system-extension persistence surface (\(helperCount) helpers, \(extensionCount) extensions)", severity: .medium, confidence: .medium, opsecScore: 20)
+            return Presentation(title: "Privileged helper / system-extension persistence surface (\(helperCount) helpers, \(extensionCount) extensions)", severity: .low, confidence: .medium, opsecScore: 20)
         }
-        return Presentation(title: "Privileged helper / system-extension inventory surface (\(helperCount + extensionCount) paths)", severity: .low, confidence: .medium, opsecScore: 20)
+        return Presentation(title: "Privileged helper / system-extension inventory surface (\(helperCount + extensionCount) paths)", severity: .info, confidence: .medium, opsecScore: 20)
     }
 
     private static func finding(scan: SurfaceScan, presentation: Presentation) -> Finding {

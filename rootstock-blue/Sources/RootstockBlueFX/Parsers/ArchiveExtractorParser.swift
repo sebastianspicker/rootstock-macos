@@ -10,42 +10,22 @@ public struct ArchiveExtractorParser: ArtifactParser {
 
     public init() {}
 
+    private static let exportPaths = [
+        "Library/Preferences/archive_extractors.json",
+        "Library/Logs/archive_extractors.jsonl"
+    ]
+
+    private static let exportNames: Set<String> = [
+        "archive_extractors.json",
+        "archive_extractors.jsonl"
+    ]
+
     public func parse(source: ImageSource) throws -> [EventEnvelope] {
         let root = ArtifactRoot(source: source)
-        var events: [EventEnvelope] = []
-        var seen = PathDeduper()
-
-        for rel in [
-            "Library/Preferences/archive_extractors.json",
-            "Library/Logs/archive_extractors.jsonl",
-        ] {
-            if let url = root.firstExisting([rel]) {
-                if seen.insert(url) {
-                    events.append(contentsOf: parseFile(at: url))
-                }
-            }
+        return root.artifacts(at: Self.exportPaths, named: Self.exportNames).flatMap { url in
+            ArtifactIO.exportEntries(contentsOf: url, nestedKeys: ["extractors", "items", "entries"], identityKeys: ["extractor_name", "name", "extractor_path", "path"])
+                .compactMap { makeEvent(from: $0, sourceURL: url, root: root) }
         }
-
-        for url in root.enumerate(matching: { url in
-            let name = url.lastPathComponent
-            return name == "archive_extractors.json" || name == "archive_extractors.jsonl"
-        }) where seen.insert(url) {
-                events.append(contentsOf: parseFile(at: url))
-        }
-
-        return events
-    }
-
-    private func parseFile(at url: URL) -> [EventEnvelope] {
-        if url.pathExtension == "jsonl" {
-            return ArtifactIO.jsonlDictionaries(contentsOf: url)
-                .compactMap { makeEvent(from: $0, sourceURL: url) }
-        }
-        return ArtifactIO.jsonDictionaryEntries(
-            contentsOf: url,
-            nestedKeys: ["extractors", "items", "entries"],
-            identityKeys: ["extractor_name", "name", "extractor_path", "path"]
-        ).compactMap { makeEvent(from: $0, sourceURL: url) }
     }
 
     private struct ArchiveDetails {
@@ -86,7 +66,7 @@ public struct ArchiveExtractorParser: ArtifactParser {
         return fields
     }
 
-    private func makeEvent(from item: [String: Any], sourceURL: URL) -> EventEnvelope? {
+    private func makeEvent(from item: [String: Any], sourceURL: URL, root: ArtifactRoot) -> EventEnvelope? {
         var name = itemString(item, keys: ["extractor_name", "name", "app"]) ?? ""
         let path = itemString(item, keys: ["extractor_path", "path", "app_path"]) ?? ""
         if name.isEmpty, !path.isEmpty {
@@ -100,11 +80,11 @@ public struct ArchiveExtractorParser: ArtifactParser {
             path: path,
             thirdParty: thirdParty,
             dropHint: itemString(item, keys: ["drop_hint", "drop_path", "downloads_hint"]) ?? "",
-            user: itemString(item, keys: ["user"]) ?? inferUser(from: sourceURL.path) ?? "",
+            user: itemString(item, keys: ["user"]) ?? root.user(of: sourceURL) ?? "",
             risk: riskTags(item, thirdParty: thirdParty)
         )
-        return recordEvent(at: item["timestamp"] ?? item["seen_at"]) { time in
-            EventEnvelope(
+        return recordEvent(at: firstDate(item["timestamp"], item["seen_at"])) { time in
+            parsedEvent(
                 identity: EventEnvelope.Identity(
                     kind: "archive.extractor",
                     label: "ARCHIVEEXTRACTOR"

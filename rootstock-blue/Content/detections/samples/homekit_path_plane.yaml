@@ -1,9 +1,8 @@
 id: sample.homekit_path_plane
 title: HomeKit residual path plane surface present
-severity: high
-description: HomeKit path plane markers indicate IR surface.
+severity: low
+description: HomeKit path plane markers indicate IR surface. Presence marker: every homekit.path record matches.
 attack_techniques:
-  - T0883
   - T1005
   - T1083
 match:

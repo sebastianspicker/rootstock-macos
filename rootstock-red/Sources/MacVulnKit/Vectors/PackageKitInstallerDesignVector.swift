@@ -22,8 +22,7 @@ public struct PackageKitInstallerDesignVector: Check {
         let receipts = pk?.receiptAndHistoryPaths.count ?? 0
         let tooling = pk?.toolingPaths.count ?? 0
         let surface = pk?.designSurfacePresent == true || services > 0 || receipts > 0 || tooling >= 2
-        let note = state.collectorNotes["collect.packagekit_installer_design"] != nil
-        return surface || note
+        return surface
     }
 
     private func hasInventory(_ state: CollectedState) -> Bool {
@@ -75,23 +74,11 @@ public struct PackageKitInstallerDesignVector: Check {
     }
 
     private static func finding(for state: CollectedState, evidence: [Evidence]) -> Finding {
-        let services = state.packageKitInstallerDesign?.installerServicePaths.count ?? 0
-        let receipts = state.packageKitInstallerDesign?.receiptAndHistoryPaths.count ?? 0
-        let remote = state.network?.remoteLoginSSH == true || state.network?.screenSharingARD == true
-        let isRoot = state.host?.isRoot == true
-        let sipOff = state.protections?.sipEnabled == false
-        let severity: Severity
-        if remote && services >= 1 && (sipOff || isRoot) {
-            severity = .high
-        } else if services >= 1 || (receipts >= 2 && remote) {
-            severity = .medium
-        } else {
-            severity = .low
-        }
+        let remote = remoteAccessEnabled(state)
 
         return Finding(id: Self.id, title: remote
                     ? "PackageKit installer design surface on remotely reachable host"
-                    : "PackageKit installer design-based persistence posture", severity: severity, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1546", "T1059", "T1072"], remediation: [
+                    : "PackageKit installer design-based persistence posture", severity: .info, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1546", "T1059", "T1072"], remediation: [
                     "Monitor package_script_service / installd executions and unexpected receipt changes",
                     "Restrict installer rights via MDM where policy allows; review Installer Plugins directories",
                     "Prefer notarized, MDM-distributed software over ad-hoc local pkg installs",

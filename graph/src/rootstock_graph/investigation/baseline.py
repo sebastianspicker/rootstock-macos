@@ -25,6 +25,7 @@ DURABLE_KINDS = {
     "sudoers_rules",
     "mdm_profiles",
     "local_groups",
+    "user_details",
 }
 
 

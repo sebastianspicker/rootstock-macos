@@ -12,7 +12,7 @@ extension HostIRPosture {
         else { return [] }
 
         let rawRef = ArtifactRoot.pathKey(url)
-        return offlineBasicProtectionEvents(json: json, rawRef: rawRef)
+        let events = offlineBasicProtectionEvents(json: json, rawRef: rawRef)
             + offlineVersionProtectionEvents(json: json, rawRef: rawRef)
             + offlineFDAEvents(json: json, rawRef: rawRef)
             + offlineSystemExtensionEvents(json: json, rawRef: rawRef)
@@ -21,6 +21,11 @@ extension HostIRPosture {
             + offlineAccountEvents(json: json, rawRef: rawRef)
             + offlineLockdownEvents(json: json, rawRef: rawRef)
             + offlineSoftwareUpdateEvents(json: json, rawRef: rawRef)
+        return events.map { event in
+            var event = event
+            event.fields[FieldTaxonomy.protectionSourceNote] = "security_posture.json is a prepared input, not a macOS file; unverified"
+            return event
+        }
     }
 
     static func offlineBasicProtectionEvents(json: [String: Any], rawRef: String) -> [EventEnvelope] {
@@ -94,19 +99,9 @@ extension HostIRPosture {
         guard let apps = json["fda_apps"] as? [Any] else { return [] }
         let names = apps.compactMap { stringish($0) }.joined(separator: ",")
         guard !names.isEmpty else { return [] }
-        return [EventEnvelope(
-            identity: EventEnvelope.Identity(
-                kind: "ir.posture.fda_hint",
-                label: "IRPOSTURE"
-            ),
-            capture: EventEnvelope.Capture(
-                source: .collect,
-                eventTime: Date(),
-                collectedAt: Date()
-            ),
-            payload: EventEnvelope.Payload(
-                entityRefs: [EntityID(kind: .host, value: "protection=fda")],
-                properties: [
+        return [postureEvent("ir.posture.fda_hint", payload: EventEnvelope.Payload(
+            entityRefs: [EntityID(kind: .host, value: "protection=fda")],
+            properties: [
                 "ir.mode": "offline",
                 "protection.name": "FDA",
                 "protection.fda_apps": names,
@@ -114,10 +109,9 @@ extension HostIRPosture {
                 "protection.source": "security_posture.json",
                 FieldTaxonomy.eventType: "ir.posture.fda_hint",
             ],
-                provenance: rawRef,
-                confidence: 0.75
-            )
-        )]
+            provenance: rawRef,
+            confidence: 0.75
+        ))]
     }
 
     static func offlineSystemExtensionEvents(json: [String: Any], rawRef: String) -> [EventEnvelope] {
@@ -144,26 +138,15 @@ extension HostIRPosture {
             FieldTaxonomy.eventType: "ir.posture.system_extension",
         ]
         if !team.isEmpty { fields["sysext.team_id"] = team }
-        return EventEnvelope(
-            identity: EventEnvelope.Identity(
-                kind: "ir.posture.system_extension",
-                label: "IRPOSTURE"
-            ),
-            capture: EventEnvelope.Capture(
-                source: .collect,
-                eventTime: Date(),
-                collectedAt: Date()
-            ),
-            payload: EventEnvelope.Payload(
-                entityRefs: [
+        return postureEvent("ir.posture.system_extension", payload: EventEnvelope.Payload(
+            entityRefs: [
                 EntityID(kind: .host, value: "sysext=\(name)"),
                 EntityID(kind: .persistence, value: "sysext|\(name)"),
             ],
-                properties: fields,
-                provenance: rawRef,
-                confidence: 0.8
-            )
-        )
+            properties: fields,
+            provenance: rawRef,
+            confidence: 0.8
+        ))
     }
 
     static func offlineRemoteAccessEvents(json: [String: Any], rawRef: String) -> [EventEnvelope] {
@@ -191,27 +174,9 @@ extension HostIRPosture {
     static func offlineGatekeeperAssessmentEvents(json: [String: Any], rawRef: String) -> [EventEnvelope] {
         guard let assessments = json["gatekeeper_assessments"] as? [Any] else { return [] }
         return assessments.enumerated().compactMap { index, item in
-            guard let assessment = item as? [String: Any] else { return nil }
-            let path = stringish(assessment["path"]) ?? ""
-            let result = stringish(assessment["result"]) ?? "unknown"
-            let override = boolish(assessment["override"]) ?? false
-            return EventEnvelope(
-                identity: EventEnvelope.Identity(
-                    kind: "ir.posture.gatekeeper_assessment",
-                    label: "IRPOSTURE"
-                ),
-                capture: EventEnvelope.Capture(
-                    source: .collect,
-                    eventTime: Date(),
-                    collectedAt: Date()
-                ),
-                payload: EventEnvelope.Payload(
-                    entityRefs: [EntityID(kind: .host, value: "gatekeeper=assessment"), path.isEmpty ? EntityID(kind: .host, value: "gk=\(index)") : .file(path: path)],
-                    properties: ["ir.mode": "offline", "protection.name": "Gatekeeper", "gatekeeper.path": path, "gatekeeper.result": result, "gatekeeper.override": override ? "true" : "false", "protection.source": "security_posture.json", FieldTaxonomy.filePath: path, FieldTaxonomy.eventType: "ir.posture.gatekeeper_assessment"],
-                    provenance: rawRef,
-                    confidence: 0.8
-                )
-            )
+            (item as? [String: Any]).map {
+                gatekeeperAssessmentEvent($0, index: index, source: "security_posture.json", rawRef: rawRef)
+            }
         }
     }
 
@@ -261,24 +226,7 @@ extension HostIRPosture {
             events.append(protectionEvent(name: "SoftwareUpdateAuto", enabled: enabled ? "true" : "false", mode: "offline", extra: ["su.automatic_check": enabled ? "true" : "false", "protection.source": "security_posture.json", "protection.note": "Offline software update automatic check flag"], rawRef: rawRef, confidence: 0.85))
         }
         guard let catalog = stringish(json["software_update_catalog_url"]), !catalog.isEmpty else { return events }
-        let isApple = catalog.contains("swscan.apple.com") || catalog.contains("swcdn.apple.com")
-        events.append(EventEnvelope(
-            identity: EventEnvelope.Identity(
-                kind: "ir.posture.software_update",
-                label: "IRPOSTURE"
-            ),
-            capture: EventEnvelope.Capture(
-                source: .collect,
-                eventTime: Date(),
-                collectedAt: Date()
-            ),
-            payload: EventEnvelope.Payload(
-                entityRefs: [EntityID(kind: .host, value: "su=catalog")],
-                properties: ["ir.mode": "offline", "protection.name": "SoftwareUpdateCatalog", "protection.enabled": isApple ? "apple_default" : "custom", "su.catalog_url": catalog, "su.catalog_non_apple": isApple ? "false" : "true", "protection.source": "security_posture.json", FieldTaxonomy.eventType: "ir.posture.software_update"],
-                provenance: rawRef,
-                confidence: 0.9
-            )
-        ))
+        events.append(softwareUpdateCatalogEvent(catalog, source: "security_posture.json", rawRef: rawRef, confidence: 0.9))
         return events
     }
 

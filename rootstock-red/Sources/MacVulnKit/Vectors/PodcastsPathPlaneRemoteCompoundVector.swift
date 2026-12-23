@@ -12,7 +12,7 @@ public struct PodcastsPathPlaneRemoteCompoundVector: Check {
         let b = s?.podcastsStorePaths.count ?? 0
         guard a >= 1, b >= 1 || a >= 2 else { return [] }
         let compound = RemoteCompoundSignals(state: state)
-        guard admitsRemoteCompound(compound, primaryCount: a, secondaryCount: b) else { return [] }
+        guard compound.remote else { return [] }
         var evidence: [Evidence] = [
             Evidence(type: "podcasts_path_plane_compound", detail: "a=\(a) b=\(b) remote=\(compound.remote) fda=\(compound.fullDiskAccess) sensorThin=\(compound.sensorThin)"),
         ]
@@ -22,9 +22,8 @@ public struct PodcastsPathPlaneRemoteCompoundVector: Check {
             }
         }
         evidence.append(Evidence(type: "honesty", detail: "never dumps podcast episode files or account tokens."))
-        let severity = compound.severity
-        return [Finding(id: Self.id, title: compound.remote ? "Podcasts path plane × remote compound" : "Podcasts path plane × impact compound", severity: severity, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1005", "T1083", "T1119"], remediation: [
-                "Prioritize hosts co-locating Podcasts path plane with remote/FDA amplifiers",
+        return [Finding(id: Self.id, title: "Podcasts path plane × remote compound", severity: .info, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1005", "T1083", "T1119"], remediation: [
+                "Prioritize hosts co-locating Podcasts path plane with remote access",
                 "Use corresponding lab plans under ROE for purple validation",
                 "OPSEC: path-to-impact ranking only - not an auto-exploit chain",
             ], falsePositiveNotes: "Developer hosts may co-locate dual-use paths; rank production remote hosts first."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 27, esfExpected: ["OPEN", "EXEC", "READ"]))]

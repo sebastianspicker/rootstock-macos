@@ -18,6 +18,8 @@ def investigate(scan: ScanResult, baseline: ScanResult | None = None) -> dict:
         "Review priorities are triage guidance, not malware verdicts or proof of exploitation",
         "A scan is a non-atomic snapshot; path and PID associations are not execution attribution",
         "Legacy scan coverage is incomplete: empty collections and missing values remain unknown",
+        "Not evaluated by this report: Kerberos artifacts, keychain ACLs, login sessions, "
+        "Bluetooth devices, Active Directory binding and sandbox profiles",
     ]
     comparison = None
     if baseline:
@@ -61,7 +63,12 @@ def investigate(scan: ScanResult, baseline: ScanResult | None = None) -> dict:
             "relationships": len(links),
         },
         "limitations": warnings,
-        "collection_errors": [error.model_dump() for error in scan.errors],
+        "collection_errors": [error.model_dump(exclude={"note"}) for error in scan.problems],
+        "collection_notes": [
+            {"source": entry.source, "message": entry.message}
+            for entry in scan.errors
+            if entry.note
+        ],
         "coverage": coverage,
         "cve_coverage": cve_coverage,
         "findings": findings,

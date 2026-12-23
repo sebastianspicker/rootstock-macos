@@ -60,3 +60,6 @@ artifacts:
   - idevice_backup
   - msrdc
   - cloud_sync
+  # fseventsd takes only an export (.fseventsd/export.jsonl) made beforehand;
+  # the raw event logs are not collected.
+  - fseventsd

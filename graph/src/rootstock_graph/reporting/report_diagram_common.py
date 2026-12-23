@@ -20,5 +20,7 @@ def truncate(text: str, max_len: int = 30) -> str:
 
 def safe_label(value: object, max_len: int = 30) -> str:
     """Return a bounded, Mermaid-safe label without changing rendered output."""
-    label = truncate(str(value), max_len).replace('"', "'")
+    # One line, without quotes or backticks, so a name cannot leave its label or fence.
+    text = " ".join(str(value).splitlines())
+    label = truncate(text, max_len).replace('"', "'").replace("`", "'")
     return html_mod.escape(label, quote=True)

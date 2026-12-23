@@ -19,7 +19,7 @@ public struct SecurityProductGapVector: Check {
 
 
     private static func hasCoverageGap(_ state: CollectedState) -> Bool {
-        state.securityProducts.filter(\.present).isEmpty || state.securityProducts.isEmpty
+        sensorPresence(state) == .none
     }
 
     private static func hasSupportingSurface(_ state: CollectedState) -> Bool {
@@ -52,8 +52,8 @@ public struct SecurityProductGapVector: Check {
     }
 
     private static func finding(for state: CollectedState, evidence: [Evidence]) -> Finding {
-        let noCoverage = state.securityProducts.filter(\.present).isEmpty, remote = remoteAccess(state), weak = weakProtections(state), inject = state.injectabilityHits.contains { !$0.riskFlags.isEmpty }
+        let noCoverage = sensorPresence(state) == .none, remote = remoteAccess(state), weak = weakProtections(state)
         let title = noCoverage && remote ? "EDR/security-product gap: no path hits with remote access surface" : (noCoverage && weak ? "EDR/security-product gap: no path hits with weak protections" : "EDR/security-product coverage thin or undetected with supporting attack surface")
-        return Finding(id: Self.id, title: title, severity: (remote && weak) || (noCoverage && inject) ? .medium : .low, category: .securityProduct, resolution: .init(evidence: evidence, attackTechniques: ["T1518.001", "T1562.001", "T1082"], remediation: ["Confirm endpoint security via MDM inventory and System Extension lists - not only path probes", "Deploy managed EDR/XDR on high-value and remotely accessible hosts", "Treat assess OPSEC carefully when coverage is unknown (assume ESF consumers exist)", "OPSEC: this finding is a coverage gap signal for operators, not a stealth claim"], falsePositiveNotes: "Many commercial agents use non-catalog paths or pure system extensions. " + "False negatives expected; verify with enterprise inventory before remediating."), runtime: .init(confidence: .low, dryRunSafe: true, opsecScore: 12, esfExpected: ["OPEN"]))
+        return Finding(id: Self.id, title: title, severity: .info, category: .securityProduct, resolution: .init(evidence: evidence, attackTechniques: ["T1518.001", "T1562.001", "T1082"], remediation: ["Confirm endpoint security via MDM inventory and System Extension lists - not only path probes", "Deploy managed EDR/XDR on high-value and remotely accessible hosts", "Treat assess OPSEC carefully when coverage is unknown (assume ESF consumers exist)", "OPSEC: this finding is a coverage gap signal for operators, not a stealth claim"], falsePositiveNotes: "Many commercial agents use non-catalog paths or pure system extensions. " + "False negatives expected; verify with enterprise inventory before remediating."), runtime: .init(confidence: .low, dryRunSafe: true, opsecScore: 12, esfExpected: ["OPEN"]))
     }
 }

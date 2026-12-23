@@ -33,7 +33,7 @@ FAMILY_PRODUCER_EDGE_VOCABULARY = [
 SCHEMA_IDS = {
     "collector": "https://rootstock.dev/schema/scan-result.schema.json",
     "family": "https://rootstock.dev/contracts/family-open-export/v1/schema.json",
-    "cve": "https://rootstock.dev/contracts/cve-scan-export/v7/schema.json",
+    "cve": "https://rootstock.dev/contracts/cve-scan-export/v8/schema.json",
     "red_finding": "https://rootstock.dev/contracts/red-findings-to-blue-jsonl/v1/red-finding.schema.json",
     "blue_input": "https://rootstock.dev/contracts/red-findings-to-blue-jsonl/v1/blue-import-input.schema.json",
 }
@@ -314,7 +314,7 @@ def assert_family_runtime_invalid(
 def main() -> int:
     collector_schema = CONTRACTS / "collector-scan" / "legacy-unversioned.schema.json"
     family_schema = CONTRACTS / "family-open-export" / "v1" / "schema.json"
-    cve_schema = CONTRACTS / "cve-scan-export" / "v7" / "schema.json"
+    cve_schema = CONTRACTS / "cve-scan-export" / "v8" / "schema.json"
     red_schema = CONTRACTS / "red-findings-to-blue-jsonl" / "v1" / "red-finding.schema.json"
     blue_input_schema = (
         CONTRACTS / "red-findings-to-blue-jsonl" / "v1" / "blue-import-input.schema.json"
@@ -415,21 +415,21 @@ def main() -> int:
         )
 
         assert_valid(
-            "cve-scan v7 minimal fixture",
+            "cve-scan v8 minimal fixture",
             cve_schema,
-            load_json(CONTRACTS / "cve-scan-export" / "v7" / "fixtures" / "valid-minimal.json"),
+            load_json(CONTRACTS / "cve-scan-export" / "v8" / "fixtures" / "valid-minimal.json"),
             cve_graph_invariants,
         )
         assert_valid(
-            "cve-scan v7 public example",
+            "cve-scan v8 public example",
             cve_schema,
             load_json(ROOT / "examples" / "cve-scan-export.json"),
             cve_graph_invariants,
         )
         assert_invalid(
-            "cve-scan v7 count mismatch fixture",
+            "cve-scan v8 count mismatch fixture",
             cve_schema,
-            load_json(CONTRACTS / "cve-scan-export" / "v7" / "fixtures" / "invalid-count.json"),
+            load_json(CONTRACTS / "cve-scan-export" / "v8" / "fixtures" / "invalid-count.json"),
             cve_graph_invariants,
         )
 

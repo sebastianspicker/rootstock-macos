@@ -1,8 +1,9 @@
 /** Searchable semantic query results with installation-specific evidence selection. */
 import type { GraphModel, QueryResult, ViewerNode } from "./types";
-import { value, matchApplication } from "./folio-data";
+import { value, matchApplication, shortestFdaPath } from "./folio-data";
+import { returnedChain } from "./folio-live-path";
 import { resultNode } from "./folio-host-answers";
-import { el, para, button } from "./folio-ui";
+import { el, para, button, pathFigure } from "./folio-ui";
 interface ResultsView {
   graph: GraphModel;
   live: boolean;
@@ -10,6 +11,36 @@ interface ResultsView {
   select(node: ViewerNode | undefined): void;
   /** Opens a non-application row's node in Graph tools. */
   inspect(node: ViewerNode): void;
+}
+const DEPTH_NOTE = "Live query 02 follows at most 5 relationships; a longer chain is not listed.";
+const UNDRAWN_NOTE = "The path is listed below but cannot be drawn from the loaded graph.";
+const FIGURE = "Shortest modeled path to Full Disk Access";
+
+function offlineFigure(graph: GraphModel): HTMLElement | undefined {
+  const ids = shortestFdaPath(graph).map((node) => node.id);
+  return ids.length ? pathFigure(graph, ids, FIGURE) : undefined;
+}
+
+/** Live mode draws the path the query returned: the offline search has another depth and kinds. */
+function liveFigure(graph: GraphModel, rows: Record<string, unknown>[]): HTMLElement {
+  if (!rows.length) return para(DEPTH_NOTE, "folio-note");
+  for (const row of rows) {
+    const chain = returnedChain(graph, row);
+    if (chain) return pathFigure(graph, chain.ids, FIGURE, chain.edges);
+  }
+  return para(UNDRAWN_NOTE, "folio-note");
+}
+
+/** Question 02 shows the path itself above its one-row result. */
+export function shortestPathFigure(
+  parent: HTMLElement,
+  view: Pick<ResultsView, "graph" | "live" | "result"> & { question: string },
+): void {
+  if (view.question !== "02") return;
+  const figure = view.live
+    ? liveFigure(view.graph, view.result?.rows ?? [])
+    : offlineFigure(view.graph);
+  if (figure) parent.append(figure);
 }
 export function renderResults(parent: HTMLElement, view: ResultsView): void {
   const rows = view.result?.rows ?? [];

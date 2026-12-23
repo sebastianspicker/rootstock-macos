@@ -1,7 +1,7 @@
 id: sample.persistence_launchagent
-title: LaunchAgent persistence write
+title: LaunchAgent persistence write (demonstration)
 severity: medium
-description: File creation under a LaunchAgents directory.
+description: Demonstration rule. Needs NOTIFY_CREATE events, which only synthetic injection produces.
 attack_techniques:
   - T1543.001
 match:

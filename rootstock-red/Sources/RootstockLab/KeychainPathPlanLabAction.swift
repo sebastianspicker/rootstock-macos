@@ -8,6 +8,7 @@ import RootstockCore
 public struct KeychainPathPlanLabAction: LabAction {
     public static let id = "lab.surface.keychain_path_plan"
     public static let consent = ConsentPolicy.labDefault
+    public static let parameterNames: Set<String> = ["labRoot"]
 
     public static let techniqueNote = """
     Technique documentation (alpha - path assessment only): operators assess presence of \

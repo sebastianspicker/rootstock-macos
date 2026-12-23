@@ -62,16 +62,17 @@ public struct SecurityMgmtPlaneCollector: Collector {
 
         var helpers: [String] = []
         var unloadHints: [String] = []
+        var denied: [String] = []
         for root in Self.privilegedHelperRoots {
             guard fm.fileExists(atPath: root) else { continue }
             unloadHints.append(root)
             notes.append("mgmt_root: \(root)")
-            if let entries = try? fm.contentsOfDirectory(atPath: root) {
-                for entry in entries.prefix(80) where Self.isSecurityHelperName(entry) {
-                    let full = (root as NSString).appendingPathComponent(entry)
-                    helpers.append(full)
-                    notes.append("security_helper_hint: \(full)")
-                }
+            let matches = DirectoryListing.names(in: root, fileManager: fm, denied: &denied)
+                .filter(Self.isSecurityHelperName)
+            for entry in DirectoryListing.capped(matches, limit: 80, label: "security helpers in \(root)", notes: &notes) {
+                let full = (root as NSString).appendingPathComponent(entry)
+                helpers.append(full)
+                notes.append("security_helper_hint: \(full)")
             }
         }
 
@@ -98,6 +99,7 @@ public struct SecurityMgmtPlaneCollector: Collector {
         state.collectorNotes[Self.id] =
             "mgmt=\(mgmt.count) helpers=\(helpers.count) "
             + "unloadHints=\(unloadHints.count) surface=\(surface)"
+        state.recordDenied(denied, collector: Self.id)
         return state
     }
 

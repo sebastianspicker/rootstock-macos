@@ -9,6 +9,7 @@ import RootstockCore
 public struct XPCHelperPlanLabAction: LabAction {
     public static let id = "lab.surface.xpc_helper_plan"
     public static let consent = ConsentPolicy.labDefault
+    public static let parameterNames: Set<String> = ["labRoot", "helper"]
 
     public static let techniqueNote = """
     Technique documentation (alpha - no real helper install): abusing a weak Privileged Helper \

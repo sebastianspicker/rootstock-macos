@@ -20,12 +20,11 @@ public struct TCCGraphClusterCheck: Check {
     }
 
     private static func fdaPlusBrowser(state: CollectedState) -> Finding? {
-        guard state.tcc?.fullDiskAccessLikely == true else { return nil }
         let browsers = state.browserMeta.filter(\.exists)
         guard !browsers.isEmpty else { return nil }
 
-        return Finding(id: "\(id).fda_plus_browser_meta", title: "TCC graph cluster: FDA likely with browser session metadata paths", severity: .high, category: .tcc, resolution: .init(evidence: [
-                Evidence(type: "fda", detail: "fullDiskAccessLikely=true"),
+        return Finding(id: "\(id).fda_plus_browser_meta", title: "TCC graph cluster: browser session metadata paths", severity: .info, category: .tcc, resolution: .init(evidence: [
+                Evidence(type: "fda", detail: "fullDiskAccessLikely=\((state.tcc?.fullDiskAccessLikely).rootstockDescribe)"),
                 Evidence(
                     type: "browser_meta",
                     detail: "present=\(browsers.count) (paths only - no cookie/password rows)"
@@ -33,7 +32,7 @@ public struct TCCGraphClusterCheck: Check {
             ], attackTechniques: ["T1530", "T1005", "T1083"], remediation: [
                 "Revoke unexpected FDA; prefer PPPC allowlists",
                 "Browser DBs remain high-value even when assess never reads rows",
-            ]), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 36, tccDomains: ["FullDiskAccess"], esfExpected: ["OPEN"]))
+            ]), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 36, esfExpected: ["OPEN"]))
     }
 
     private static func automationPlusPersistBins(state: CollectedState) -> Finding? {
@@ -46,7 +45,7 @@ public struct TCCGraphClusterCheck: Check {
         }
         guard automation && launchctl else { return nil }
 
-        return Finding(id: "\(id).automation_persist_bins", title: "TCC graph cluster: Automation (osascript) + launchctl dual-use pair", severity: .medium, category: .tcc, resolution: .init(evidence: [
+        return Finding(id: "\(id).automation_persist_bins", title: "TCC graph cluster: Automation (osascript) + launchctl dual-use pair", severity: .info, category: .tcc, resolution: .init(evidence: [
                 Evidence(type: "automation", detail: "osascript present"),
                 Evidence(type: "persist", detail: "launchctl present"),
                 Evidence(
@@ -61,17 +60,15 @@ public struct TCCGraphClusterCheck: Check {
 
     private static func screenPlusRemote(state: CollectedState) -> Finding? {
         let signals = state.tcc?.domainSignals ?? []
-        let note = state.collectorNotes["tcc.screen_accessibility"] ?? ""
         let screen =
             signals.contains { $0.localizedCaseInsensitiveContains("ScreenCapture=tool_present") }
-            || note.localizedCaseInsensitiveContains("screen_recording=tool_present")
             || state.loobins.contains { $0.present && $0.name.lowercased() == "screencapture" }
         let remote =
             state.network?.remoteLoginSSH == true
             || state.network?.screenSharingARD == true
         guard screen && remote else { return nil }
 
-        return Finding(id: "\(id).screen_plus_remote", title: "TCC graph cluster: screen-capture dual-use with remote access posture", severity: .medium, category: .tcc, resolution: .init(evidence: [
+        return Finding(id: "\(id).screen_plus_remote", title: "TCC graph cluster: screen-capture dual-use with remote access posture", severity: .info, category: .tcc, resolution: .init(evidence: [
                 Evidence(type: "screen", detail: "screencapture/tool surface indicated"),
                 Evidence(
                     type: "remote",

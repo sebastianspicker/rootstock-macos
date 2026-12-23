@@ -33,8 +33,8 @@ public struct ProtectionsWeakVector: Check {
         let otherMisconfig = hasOtherMisconfiguration(in: state)
         var evidence = protections?.notes.prefix(10).map { Evidence(type: "note", detail: $0) } ?? []
         evidence += [Evidence(type: "sip", detail: "sipEnabled=\(sip.rootstockDescribe)"), Evidence(type: "gatekeeper", detail: "gatekeeperEnabled=\(gatekeeper.rootstockDescribe)"), Evidence(type: "filevault", detail: "fileVaultOn=\(fileVault.rootstockDescribe)")]
-        if state.host?.isRoot == true { evidence.append(Evidence(type: "context", detail: "process isRoot=true - elevated assess context")) }
-        if otherMisconfig && disabled.isEmpty { evidence.append(Evidence(type: "path_to_impact", detail: "Protections unknown/uncollected while other misconfig signals exist (inject surface, weak dylibs, remote access, or root context)")) }
+        if state.host?.isRoot == true { evidence.append(Evidence(type: "context", detail: "process isRoot=true - assessing process, not rated")) }
+        if otherMisconfig && disabled.isEmpty { evidence.append(Evidence(type: "path_to_impact", detail: "Protections unknown/uncollected while other misconfig signals exist (inject surface, weak dylibs, or remote access)")) }
         return Posture(disabled: disabled, allUnknown: sip == nil && gatekeeper == nil && fileVault == nil, otherMisconfig: otherMisconfig, evidence: evidence)
     }
 
@@ -43,7 +43,7 @@ public struct ProtectionsWeakVector: Check {
     }
 
     private static func hasOtherMisconfiguration(in state: CollectedState) -> Bool {
-        state.host?.isRoot == true || state.injectabilityHits.contains { !$0.riskFlags.isEmpty } || !state.dylibRiskHits.filter({ !$0.weakDylibs.isEmpty }).isEmpty || state.network?.remoteLoginSSH == true || state.network?.screenSharingARD == true
+        state.injectabilityHits.contains { !$0.riskFlags.isEmpty } || !state.dylibRiskHits.filter({ !$0.weakDylibs.isEmpty }).isEmpty || state.network?.remoteLoginSSH == true || state.network?.screenSharingARD == true
     }
 
     private static func finding(for posture: Posture) -> Finding {
@@ -52,7 +52,7 @@ public struct ProtectionsWeakVector: Check {
         var techniques = Set(["T1082", "T1562.001"])
         posture.disabled.forEach { techniques.insert($0.technique) }
         if sipDisabled { techniques.insert("T1548") }
-        return Finding(id: Self.id, title: title, severity: sipDisabled ? .high : posture.disabled.isEmpty ? .low : .medium, category: .misconfig, resolution: .init(evidence: posture.evidence, attackTechniques: techniques.sorted(), remediation: ["Re-enable SIP (csrutil), Gatekeeper (spctl), and FileVault via MDM/compliance", "Treat disabled SIP as high-priority host integrity failure", "OPSEC: assessing protections via csrutil/spctl may itself be logged - prefer MDM inventory"], falsePositiveNotes: posture.disabled.isEmpty ? "Unknown is not proof of disabled protections; corroborate with admin tooling" : "Verify disabled flags with privileged host tooling before remediating"), runtime: .init(confidence: posture.disabled.isEmpty ? .low : .medium, dryRunSafe: true, opsecScore: 18, esfExpected: ["OPEN"]))
+        return Finding(id: Self.id, title: title, severity: sipDisabled ? .high : posture.disabled.isEmpty ? .info : .medium, category: .misconfig, resolution: .init(evidence: posture.evidence, attackTechniques: techniques.sorted(), remediation: ["Re-enable SIP (csrutil), Gatekeeper (spctl), and FileVault via MDM/compliance", "Treat disabled SIP as high-priority host integrity failure", "OPSEC: assessing protections via csrutil/spctl may itself be logged - prefer MDM inventory"], falsePositiveNotes: posture.disabled.isEmpty ? "Unknown is not proof of disabled protections; corroborate with admin tooling" : "Verify disabled flags with privileged host tooling before remediating"), runtime: .init(confidence: posture.disabled.isEmpty ? .low : .medium, dryRunSafe: true, opsecScore: 18, esfExpected: ["OPEN"]))
     }
 
 }

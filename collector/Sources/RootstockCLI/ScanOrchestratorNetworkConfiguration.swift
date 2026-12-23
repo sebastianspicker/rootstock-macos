@@ -167,21 +167,54 @@ extension ScanOrchestrator {
             errors.append(hostPostureError("Cannot read \(hostsFilePath): \(message)"))
             return []
         case .data(let data):
-            return parseHostsFile(String(decoding: data, as: UTF8.self))
+            let file = parseHostsFile(String(decoding: data, as: UTF8.self))
+            if file.blockedNames > 0 {
+                errors.append(CollectionError(
+                    source: "Host Posture",
+                    message: "\(hostsFilePath) blocks \(file.blockedNames) host name(s); only entries that point "
+                        + "elsewhere or name an Apple host are listed",
+                    recoverable: true, note: true
+                ))
+            }
+            return file.entries
         }
     }
 
-    /// Non-comment `/etc/hosts` lines other than the three macOS defaults.
-    static func parseHostsFile(_ contents: String) -> [HostsEntry] {
-        contents.split(whereSeparator: \.isNewline).compactMap { line in
-            let content = line.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).first ?? ""
-            let tokens = content.split(whereSeparator: \.isWhitespace).map(String.init)
-            guard tokens.count >= 2 else { return nil }
-            let hostnames = Array(tokens.dropFirst())
-            guard !defaultHostsEntries.contains("\(tokens[0]) \(hostnames.joined(separator: " "))") else {
-                return nil
-            }
-            return HostsEntry(address: tokens[0], hostnames: hostnames)
+    struct HostsFile {
+        var entries: [HostsEntry] = []
+        /// Names sent to this Mac or nowhere, which is how block lists work.
+        var blockedNames = 0
+    }
+
+    /// Lines that point somewhere else, and blocks of Apple's own hosts, which updates and
+    /// malware protection depend on. Other blocked names are counted: lists hold many thousands.
+    static func parseHostsFile(_ contents: String) -> HostsFile {
+        var file = HostsFile()
+        for line in contents.utf8.split(whereSeparator: { $0 == 10 || $0 == 13 }) {
+            let tokens = line.prefix { $0 != UInt8(ascii: "#") }
+                .split { $0 == 32 || $0 == 9 }
+                .map { String(Substring($0)) }
+            guard tokens.count >= 2 else { continue }
+            add(address: tokens[0], hostnames: Array(tokens.dropFirst()), to: &file)
         }
+        return file
+    }
+
+    private static func add(address: String, hostnames: [String], to file: inout HostsFile) {
+        guard !defaultHostsEntries.contains("\(address) \(hostnames.joined(separator: " "))") else { return }
+        if blocks(address), !hostnames.contains(where: isAppleHost) {
+            file.blockedNames += hostnames.filter { $0 != "localhost" }.count
+        } else {
+            file.entries.append(HostsEntry(address: address, hostnames: hostnames))
+        }
+    }
+
+    private static func blocks(_ address: String) -> Bool {
+        ["0.0.0.0", "::", "::1"].contains(address) || address.hasPrefix("127.")
+    }
+
+    private static func isAppleHost(_ name: String) -> Bool {
+        let name = "." + name.lowercased()
+        return [".apple.com", ".icloud.com"].contains { name.hasSuffix($0) || name.hasSuffix($0 + ".") }
     }
 }

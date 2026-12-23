@@ -2,39 +2,42 @@
 
 from __future__ import annotations
 
-from ..models import ScanResult
+from ..ingestion.import_vulnerabilities_matching import precise_record_is_affected
+from ..models import ApplicationData, ScanResult
+from ..vulnerability.version_matcher import extract_macos_max_version
 from .diff_models import VulnerabilityDiff
 
 
 def diff_vulnerabilities(before: ScanResult, after: ScanResult) -> VulnerabilityDiff:
     """Compare vulnerability associations between scans.
 
-    Uses the enriched CVE registry to determine which apps gained or lost
-    CVE associations based on changes in their injection surface, TCC grants,
-    and other properties that drive category matching.
+    An app that became (or stopped being) injectable is linked only to injection
+    CVEs whose version range covers that app or that scan's macOS.
     """
     loaded = _load_vulnerability_diff_registry()
     if loaded is None:
         return VulnerabilityDiff()
     enriched, registry = loaded
 
-    before_injectable = {a.bundle_id for a in before.applications if a.injection_methods}
-    after_injectable = {a.bundle_id for a in after.applications if a.injection_methods}
-
-    after_names = {a.bundle_id: a.name for a in after.applications}
-    before_names = {a.bundle_id: a.name for a in before.applications}
+    before_injectable = {a.bundle_id: a for a in before.applications if a.injection_methods}
+    after_injectable = {a.bundle_id: a for a in after.applications if a.injection_methods}
+    injection_ids = _injection_cve_ids(registry)
+    candidates = [entry for cve_id, entry in enriched.items() if cve_id in injection_ids]
 
     new_associations = _new_injection_cve_associations(
-        sorted(after_injectable - before_injectable),
-        after_names,
-        enriched,
-        _injection_cve_ids(registry),
+        [after_injectable[b] for b in sorted(after_injectable.keys() - before_injectable.keys())],
+        after.macos_version,
+        candidates,
     )
     return VulnerabilityDiff(
         new_cve_associations=new_associations,
         resolved_cve_associations=_resolved_injection_cve_associations(
-            sorted(before_injectable - after_injectable),
-            before_names,
+            [
+                before_injectable[b]
+                for b in sorted(before_injectable.keys() - after_injectable.keys())
+            ],
+            before.macos_version,
+            candidates,
         ),
         new_kev_entries=_new_kev_entries(
             enriched,
@@ -42,6 +45,7 @@ def diff_vulnerabilities(before: ScanResult, after: ScanResult) -> Vulnerability
             {a.bundle_id for a in before.applications},
             {assoc["cve_id"] for assoc in new_associations},
         ),
+        kev_status_unknown=any(entry.in_kev is None for entry in enriched.values()),
     )
 
 
@@ -74,40 +78,52 @@ def _injection_cve_ids(registry: dict) -> set[str]:
     }
 
 
+def _affects(entry, app: ApplicationData, macos_version: str) -> bool:
+    """Whether this version of the app or of macOS is in the CVE's range."""
+    cve = entry.base
+    is_macos = extract_macos_max_version(cve.affected_versions) is not None
+    if cve.affected_bundle_ids and app.bundle_id not in cve.affected_bundle_ids:
+        return False
+    if not is_macos and not cve.affected_bundle_ids:
+        return False
+    record = {"app_version": app.version, "bundle_id": app.bundle_id}
+    return precise_record_is_affected(
+        cve, record | {"macos_version": macos_version}, is_macos=is_macos
+    )
+
+
 def _new_injection_cve_associations(
-    newly_injectable: list[str],
-    after_names: dict[str, str],
-    enriched: dict,
-    injection_cve_ids: set[str],
-) -> list[dict]:
-    associations: list[dict] = []
-    for bundle_id in newly_injectable:
-        name = after_names.get(bundle_id, bundle_id)
-        for cve_id, entry in enriched.items():
-            if cve_id in injection_cve_ids:
-                associations.append(
-                    {
-                        "app": name,
-                        "bundle_id": bundle_id,
-                        "cve_id": entry.base.cve_id,
-                        "cvss_score": entry.base.cvss_score,
-                        "reason": "app_became_injectable",
-                    }
-                )
-    return associations
-
-
-def _resolved_injection_cve_associations(
-    no_longer_injectable: list[str],
-    before_names: dict[str, str],
+    newly_injectable: list[ApplicationData],
+    macos_version: str,
+    candidates: list,
 ) -> list[dict]:
     return [
         {
-            "app": before_names.get(bundle_id, bundle_id),
-            "bundle_id": bundle_id,
+            "app": app.name,
+            "bundle_id": app.bundle_id,
+            "cve_id": entry.base.cve_id,
+            "cvss_score": entry.base.cvss_score,
+            "reason": "app_became_injectable",
+        }
+        for app in newly_injectable
+        for entry in candidates
+        if _affects(entry, app, macos_version)
+    ]
+
+
+def _resolved_injection_cve_associations(
+    no_longer_injectable: list[ApplicationData],
+    macos_version: str,
+    candidates: list,
+) -> list[dict]:
+    return [
+        {
+            "app": app.name,
+            "bundle_id": app.bundle_id,
             "reason": "app_no_longer_injectable",
         }
-        for bundle_id in no_longer_injectable
+        for app in no_longer_injectable
+        if any(_affects(entry, app, macos_version) for entry in candidates)
     ]
 
 

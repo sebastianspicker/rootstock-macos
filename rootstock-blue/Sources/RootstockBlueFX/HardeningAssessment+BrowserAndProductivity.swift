@@ -216,28 +216,28 @@ extension HardeningAssessment {
     private static func isRiskyCookie(_ event: EventEnvelope) -> Bool {
         let fields = event.fields
         return containsAny((fields["cookie.risk_tags"] ?? "").lowercased(), terms: ["evil_domain", "suspicious_domain"])
-            || containsAny((fields["cookie.domain"] ?? "").lowercased(), terms: ["evil", "malware", "c2."])
+            || namesSuspectHost(fields["cookie.domain"] ?? "")
     }
 
     private static func isRiskyBookmark(_ event: EventEnvelope) -> Bool {
         let fields = event.fields
         let url = (fields["bookmark.url"] ?? "").lowercased()
         return containsAny((fields["bookmark.risk_tags"] ?? "").lowercased(), terms: ["evil_domain", "suspicious_domain", "script_bookmark"])
-            || containsAny(url, terms: ["evil", "malware"])
+            || namesSuspectHost(url)
             || url.hasPrefix("javascript:")
     }
 
     private static func isRiskyOfficeMRU(_ event: EventEnvelope) -> Bool {
         let fields = event.fields
         return containsAny((fields["office.risk_tags"] ?? "").lowercased(), terms: ["sensitive", "tmp_path", "suspicious"])
-            || containsAny((fields["office.path"] ?? "").lowercased(), terms: ["/tmp/", "password", "evil"])
+            || containsAny((fields["office.path"] ?? "").lowercased(), terms: ["/tmp/", "password"])
             || containsAny((fields["office.title"] ?? "").lowercased(), terms: ["password", "secret"])
     }
 
     private static func isRiskyPrintJob(_ event: EventEnvelope) -> Bool {
         let fields = event.fields
         return containsAny((fields["print.risk_tags"] ?? "").lowercased(), terms: ["sensitive", "suspicious"])
-            || containsAny((fields["print.document"] ?? "").lowercased(), terms: ["password", "secret", "payroll", "credential", "evil"])
+            || containsAny((fields["print.document"] ?? "").lowercased(), terms: ["password", "secret", "payroll", "credential"])
     }
 
     private static func isRiskyNotesMarker(_ event: EventEnvelope) -> Bool {
@@ -250,7 +250,6 @@ extension HardeningAssessment {
         let fields = event.fields
         let host = (fields["rdp.host"] ?? "").lowercased()
         return containsAny((fields["rdp.risk_tags"] ?? "").lowercased(), terms: ["remote_connection", "suspicious_host", "external_host"])
-            || containsAny(host, terms: ["evil", "c2"])
             || !host.isEmpty
     }
 }

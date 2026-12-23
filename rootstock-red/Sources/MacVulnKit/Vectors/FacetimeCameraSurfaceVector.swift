@@ -12,8 +12,7 @@ public struct FacetimeCameraSurfaceVector: Check {
         let b = s?.avConferencePaths.count ?? 0
         let c = s?.facetimePrefPaths.count ?? 0
         let surface = s?.facetimeSurfacePresent == true || a + b + c >= 2
-        let note = state.collectorNotes["collect.facetime_camera_surface"] != nil
-        guard surface || note else { return [] }
+        guard surface else { return [] }
         guard a >= 1 || b >= 1 else { return [] }
         let compound = RemoteCompoundSignals(state: state)
         var evidence: [Evidence] = [
@@ -24,12 +23,11 @@ public struct FacetimeCameraSurfaceVector: Check {
             evidence += VectorEvidence.notes(s.notes, type: "facetime_camera_surface_note", limit: 4)
         }
         evidence.append(Evidence(type: "honesty", detail: "Assess never activates camera/mic or dumps FaceTime call history contents."))
-        let severity = compound.surfaceSeverity(pathPairCount: a + b)
-        return [Finding(id: Self.id, title: compound.remote ? "FaceTime camera dual-use with remote amplifier" : "FaceTime / camera pipeline dual-use surface", severity: severity, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1125", "T1123", "T1113"], remediation: [
+        return [Finding(id: Self.id, title: compound.remote ? "FaceTime camera dual-use with remote amplifier" : "FaceTime / camera pipeline dual-use surface", severity: .info, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1125", "T1123", "T1113"], remediation: [
                 "Inventory and baseline FaceTime camera dual-use paths via MDM/EDR",
                 "Correlate unexpected co-presence with delivery timelines",
-                "Prioritize hosts with remote/FDA amplifiers",
+                "Prioritize hosts with remote access enabled",
                 "OPSEC: Rootstock Red never activates camera/mic or dumps FaceTime call history contents",
-            ], falsePositiveNotes: "Stock paths often exist. Elevate multi-path co-presence with remote/FDA."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 25, esfExpected: ["OPEN", "READ", "EXEC"]))]
+            ], falsePositiveNotes: "Stock paths often exist. Only remote access raises them."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 25, esfExpected: ["OPEN", "READ", "EXEC"]))]
     }
 }

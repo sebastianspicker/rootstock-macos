@@ -1,7 +1,7 @@
 id: sample.wallet_pass_path
 title: Wallet / pass residual path plane surface present
-severity: high
-description: Wallet pass path markers indicate IR surface.
+severity: low
+description: Wallet pass path markers indicate IR surface. Presence marker: every wallet.pass record matches.
 attack_techniques:
   - T1005
   - T1555

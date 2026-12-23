@@ -5,10 +5,10 @@ those tools separate and use their documented interfaces.
 
 | Integration | Blue behavior |
 |---|---|
-| [Santa](santa.md) | Parse supported decision-log fields into timeline events and produce manual rule suggestions |
+| [Santa](santa.md) | Parse execution decisions from Santa logs into timeline events |
 | Velociraptor / UAC | Parse an already-extracted collection tree with the offline parsers |
 | [Mandiant macos-UnifiedLogs](../../Tools/sidecars/macos-unifiedlogs/README.md) | Run a separately installed parser selected through `ROOTSTOCK_BLUE_ULS_BINARY` |
-| [Fleet / osquery](fleet-osquery.md) | Convert event envelopes to osquery-shaped rows or export a case timeline as JSONL |
+| [Fleet / osquery](fleet-osquery.md) | No adapter; export a case timeline as JSONL |
 
 Do not vendor AGPL server code into a privileged process without a license
 review. An external executable runs with the same identity and access as Blue,

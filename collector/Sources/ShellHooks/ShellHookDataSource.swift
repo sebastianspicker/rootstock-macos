@@ -19,28 +19,37 @@ public struct ShellHookDataSource: DataSource {
         "~/.zshenv",
         "~/.zprofile",
         "~/.bash_profile",
+        "~/.bash_login",
+        "~/.zlogin",
         "~/.ssh/rc",
         "/etc/zshrc",
         "/etc/profile",
         "/etc/zshenv",
+        "/etc/zprofile",
+        "/etc/zlogin",
+        "/etc/bashrc",
     ]
 
-    public init() {}
+    private let inspector: FileACLInspector
+    private let paths: [String]
+
+    public init() {
+        self.init(inspector: FileACLInspector(), hookPaths: Self.hookPaths)
+    }
+
+    init(inspector: FileACLInspector, hookPaths: [String]) {
+        self.inspector = inspector
+        paths = hookPaths
+    }
 
     public func collect() async -> DataSourceResult {
         var results: [FileACL] = []
         var errors: [CollectionError] = []
         let fm = FileManager.default
-        let inspector = FileACLInspector()
 
-        for rawPath in Self.hookPaths {
+        for rawPath in paths {
             let path = FileACLInspector.expandTilde(rawPath)
-            let (fileACL, error) = inspector.collectPath(
-                path,
-                category: "shell_hook",
-                fm: fm,
-                reportsACLErrors: false
-            )
+            let (fileACL, error) = inspector.collectPath(path, category: "shell_hook", fm: fm)
             if let fileACL {
                 results.append(fileACL)
             }

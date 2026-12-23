@@ -4,20 +4,37 @@ import RootstockBlueCore
 /// Integrate with Santa - do not reimplement the allowlist decision engine.
 /// Pure EventEnvelope production (no Case dependency); CLI/case layer writes results.
 public enum SantaBridge {
-    /// Ingest Santa decision logs (JSONL preferred; also accepts single JSON objects per line).
-    /// Fixture shape:
+    public struct Ingest: Sendable {
+        public var events: [EventEnvelope] = []
+        /// Santa records that are not execution decisions (file, fork, exit and so on).
+        public var otherRecords = 0
+        /// Line numbers that match no known Santa format.
+        public var unrecognizedLines: [Int] = []
+    }
+
+    /// Ingest a Santa log: `action=EXEC|decision=...|path=...` lines (with or without a syslog
+    /// prefix), protobuf-style nested JSON, and flat JSON such as
     /// `{"decision":"DENY","path":"/tmp/evil_payload","sha256":"abc","reason":"BLOCKLIST","timestamp":"2026-01-15T12:00:00Z"}`
-    public static func eventsFromSantaLog(at url: URL) throws -> [EventEnvelope] {
+    public static func ingest(at url: URL) throws -> Ingest {
         let dates = SantaDateParsers()
-        var events: [EventEnvelope] = []
+        var result = Ingest()
         var lineNumber = 0
         try JSONLRecordReader.forEachRecord(contentsOf: url) { record in
             lineNumber += 1
-            let text = try JSONLRecordReader.strictUTF8(record)
-            if let event = try santaEvent(rawLine: text, lineNumber: lineNumber, url: url, dates: dates) {
-                events.append(event)
+            let line = try JSONLRecordReader.strictUTF8(record).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !line.isEmpty, !line.hasPrefix("#") else { return }
+            switch classify(line) {
+            case .decision(let object):
+                result.events.append(eventFromDecisionObject(object, dates: dates, rawRef: "\(url.path)#L\(lineNumber)"))
+            case .other: result.otherRecords += 1
+            case .unrecognized: result.unrecognizedLines.append(lineNumber)
             }
         }
+        return result
+    }
+
+    public static func eventsFromSantaLog(at url: URL) throws -> [EventEnvelope] {
+        let events = try ingest(at: url).events
         guard !events.isEmpty else { throw RootstockBlueError.io("No Santa decisions parsed from \(url.path)") }
         return events
     }
@@ -32,39 +49,13 @@ public enum SantaBridge {
         }
     }
 
-    private static func santaEvent(rawLine: String, lineNumber: Int, url: URL, dates: SantaDateParsers) throws -> EventEnvelope? {
-        let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !line.isEmpty, !line.hasPrefix("#") else { return nil }
-        let reference = "\(url.path)#L\(lineNumber)"
-        if line.hasPrefix("{") { return try eventFromJSONLine(line, lineNumber: lineNumber, dates: dates, rawRef: reference) }
-        return eventFromCSVLine(line, dates: dates, rawRef: reference)
-    }
-
-    private static func eventFromJSONLine(_ line: String, lineNumber: Int, dates: SantaDateParsers, rawRef: String) throws -> EventEnvelope? {
-        guard let data = line.data(using: .utf8), let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw RootstockBlueError.io("Santa log JSON parse failed at line \(lineNumber)")
-        }
-        return eventFromDecisionObject(object, iso: dates.fractional, isoBasic: dates.basic, rawRef: rawRef)
-    }
-
-    private static func eventFromCSVLine(_ line: String, dates: SantaDateParsers, rawRef: String) -> EventEnvelope? {
-        let columns = line.components(separatedBy: ",").map { $0.trimmingCharacters(in: .whitespaces) }
-        guard columns.count >= 2 else { return nil }
-        var object: [String: Any] = ["decision": columns[0], "path": columns[1]]
-        if columns.count > 2 { object["sha256"] = columns[2] }
-        if columns.count > 3 { object["reason"] = columns[3] }
-        if columns.count > 4 { object["timestamp"] = columns[4] }
-        return eventFromDecisionObject(object, iso: dates.fractional, isoBasic: dates.basic, rawRef: rawRef)
-    }
-
     // MARK: - Private
 
     private static func eventFromDecisionObject(
         _ obj: [String: Any],
-        iso: ISO8601DateFormatter,
-        isoBasic: ISO8601DateFormatter,
+        dates: SantaDateParsers,
         rawRef: String
-    ) -> EventEnvelope? {
+    ) -> EventEnvelope {
         let decision = stringField(obj, keys: ["decision", "Decision", "action"]) ?? "UNKNOWN"
         let path = stringField(obj, keys: ["path", "file_path", "executable", "filePath"]) ?? ""
         let sha256 = stringField(obj, keys: ["sha256", "SHA256", "hash"]) ?? ""
@@ -72,7 +63,9 @@ public enum SantaBridge {
         let tsRaw = stringField(obj, keys: ["timestamp", "time", "ts", "decision_time"])
 
         // Never substitute ingest time: an unknown timestamp is the epoch sentinel plus an explicit marker.
-        let parsedTime = tsRaw.flatMap { iso.date(from: $0) ?? isoBasic.date(from: $0) }
+        let parsedTime = tsRaw
+            .flatMap { dates.fractional.date(from: $0) ?? dates.basic.date(from: $0) }
+            .flatMap { CaseTimestamp.isStorable($0) ? $0 : nil }
         let eventTime = parsedTime ?? Date(timeIntervalSince1970: 0)
 
         var entityRefs: [EntityID] = []

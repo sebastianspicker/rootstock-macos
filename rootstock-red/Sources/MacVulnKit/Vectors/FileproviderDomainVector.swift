@@ -12,8 +12,7 @@ public struct FileproviderDomainVector: Check {
         let b = s?.cloudStoragePaths.count ?? 0
         let c = s?.fileProviderLaunchPaths.count ?? 0
         let surface = s?.fileProviderSurfacePresent == true || a + b + c >= 2
-        let note = state.collectorNotes["collect.fileprovider_domain"] != nil
-        guard surface || note else { return [] }
+        guard surface else { return [] }
         guard a >= 1 || b >= 1 else { return [] }
         let compound = RemoteCompoundSignals(state: state)
         var evidence: [Evidence] = [
@@ -24,12 +23,11 @@ public struct FileproviderDomainVector: Check {
             evidence += VectorEvidence.notes(s.notes, type: "fileprovider_domain_note", limit: 4)
         }
         evidence.append(Evidence(type: "honesty", detail: "Assess never registers malicious File Provider domains or exfiltrates provider caches."))
-        let severity = compound.surfaceSeverity(pathPairCount: a + b)
-        return [Finding(id: Self.id, title: compound.remote ? "File Provider domain with remote amplifier" : "File Provider domain residual surface", severity: severity, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1080", "T1530", "T1005"], remediation: [
+        return [Finding(id: Self.id, title: compound.remote ? "File Provider domain with remote amplifier" : "File Provider domain residual surface", severity: .info, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1080", "T1530", "T1005"], remediation: [
                 "Inventory and baseline File Provider domain paths via MDM/EDR",
                 "Correlate unexpected co-presence with delivery timelines",
-                "Prioritize hosts with remote/FDA amplifiers",
+                "Prioritize hosts with remote access enabled",
                 "OPSEC: Rootstock Red never registers malicious File Provider domains or exfiltrates provider caches",
-            ], falsePositiveNotes: "Stock paths often exist. Elevate multi-path co-presence with remote/FDA."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 25, esfExpected: ["OPEN", "READ", "EXEC"]))]
+            ], falsePositiveNotes: "Stock paths often exist. Only remote access raises them."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 25, esfExpected: ["OPEN", "READ", "EXEC"]))]
     }
 }

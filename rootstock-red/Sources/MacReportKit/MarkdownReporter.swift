@@ -15,7 +15,7 @@ public enum MarkdownReporter {
         if let host = state?.host {
             md += "## Host\n\n"
             md += "- Hostname: \(literal(host.hostname))\n"
-            md += "- User: \(literal(host.username))\n"
+            md += "- User: \(literal(host.username))\(host.isRoot ? " (assessment ran as root)" : "")\n"
             md += "- OS: \(literal(host.osVersion)) (\(literal(host.arch)))\n\n"
         }
 
@@ -47,26 +47,40 @@ public enum MarkdownReporter {
 
     private static func evidenceSection(_ evidence: [Evidence]) -> String {
         guard !evidence.isEmpty else { return "" }
-        return "- Evidence:\n" + evidence.prefix(10).map { evidence in
+        let shown = evidence.prefix(10).map { evidence in
             "  - \(literal(evidence.type))\(evidence.path.map { " (\(literal($0)))" } ?? ""): \(literal(evidence.detail))\n"
         }.joined()
+        let omitted = evidence.count - 10
+        return "- Evidence:\n" + shown + (omitted > 0 ? "  - (\(omitted) more not shown; the JSON and JSONL formats list all)\n" : "")
     }
 
+    /// Names come from the assessed host. Scalar by scalar, so that a combining mark cannot shield
+    /// Markdown syntax, and no control or format character reaches the reader's terminal.
     private static func literal(_ value: String) -> String {
-        value
-            .replacingOccurrences(of: "\r\n", with: " ")
-            .replacingOccurrences(of: "\r", with: " ")
-            .replacingOccurrences(of: "\n", with: " ")
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "&", with: "&amp;")
-            .replacingOccurrences(of: "<", with: "&lt;")
-            .replacingOccurrences(of: ">", with: "&gt;")
-            .replacingOccurrences(of: "`", with: "\\`")
-            .replacingOccurrences(of: "[", with: "\\[")
-            .replacingOccurrences(of: "]", with: "\\]")
-            .replacingOccurrences(of: "*", with: "\\*")
-            .replacingOccurrences(of: "_", with: "\\_")
-            .replacingOccurrences(of: "|", with: "\\|")
-            .replacingOccurrences(of: "#", with: "\\#")
+        var text = ""
+        var previous: Unicode.Scalar?
+        for scalar in value.unicodeScalars {
+            if !(scalar == "\n" && previous == "\r") { text += escaped(scalar) }
+            previous = scalar
+        }
+        return text
+    }
+
+    private static func escaped(_ scalar: Unicode.Scalar) -> String {
+        switch scalar {
+        case "\r", "\n": return " "
+        case "&": return "&amp;"
+        case "<": return "&lt;"
+        case ">": return "&gt;"
+        case "\\", "`", "[", "]", "*", "_", "|", "#": return "\\\(scalar)"
+        default: return visible(scalar)
+        }
+    }
+
+    private static func visible(_ scalar: Unicode.Scalar) -> String {
+        switch scalar.properties.generalCategory {
+        case .control, .format: return "\\u{\(String(scalar.value, radix: 16, uppercase: true))}"
+        default: return String(scalar)
+        }
     }
 }

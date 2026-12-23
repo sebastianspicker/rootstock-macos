@@ -2,9 +2,19 @@
 
 from __future__ import annotations
 
+from ..constants import terminal_safe
+from .diff_areas import NOT_COMPARED
+from .diff_comparability import without_apps
 from .diff_models import PostureDiff
 from ..models import ScanResult
 
+
+_SUMMARY_AREAS = {
+    "apps": "applications",
+    "injectable": "applications",
+    "tcc_grants": "tcc_grants",
+    "persistence": "launch_items",
+}
 
 # ── Summary statistics ──────────────────────────────────────────────────────
 
@@ -27,12 +37,14 @@ def _count_remote_access_changes(diff: PostureDiff) -> int:
 
 def summarize(diff: PostureDiff, before: ScanResult, after: ScanResult) -> dict:
     """Generate a high-level summary with posture delta metrics."""
-    injectable_before = _count_injectable(before)
-    injectable_after = _count_injectable(after)
+    injectable_before, injectable_after = (
+        _count_injectable(without_apps(scan, diff.injection.not_assessed))
+        for scan in (before, after)
+    )
     grants_before = _count_allowed_grants(before)
     grants_after = _count_allowed_grants(after)
 
-    return {
+    summary = {
         "apps_before": len(before.applications),
         "apps_after": len(after.applications),
         "apps_delta": len(after.applications) - len(before.applications),
@@ -56,6 +68,10 @@ def summarize(diff: PostureDiff, before: ScanResult, after: ScanResult) -> dict:
         "remote_access_changes": _count_remote_access_changes(diff),
         "icloud_posture_changes": len(diff.icloud_posture.changes),
     }
+    for key, area in _SUMMARY_AREAS.items():
+        if area in diff.not_comparable_areas:
+            summary[f"{key}_delta"] = None
+    return summary
 
 
 # ── Formatters ──────────────────────────────────────────────────────────────
@@ -64,6 +80,7 @@ def summarize(diff: PostureDiff, before: ScanResult, after: ScanResult) -> dict:
 def format_text(diff: PostureDiff, summary: dict) -> str:
     """Format diff as human-readable text."""
     lines = _header_lines(diff)
+    lines.extend(_coverage_lines(diff))
     lines.extend(_summary_lines(summary))
     lines.extend(_application_lines(diff))
     lines.extend(_tcc_lines(diff))
@@ -76,9 +93,11 @@ def format_text(diff: PostureDiff, summary: dict) -> str:
     lines.extend(_icloud_posture_lines(diff))
     lines.extend(_vulnerability_lines(diff))
     lines.extend(_fda_exposure_lines(diff))
+    lines.extend(_area_lines(diff))
     if _has_no_changes(diff):
-        lines.append("No security-relevant changes detected.")
-    return "\n".join(lines)
+        lines.append("No changes in the compared areas.")
+    lines.append(f"Not compared: {NOT_COMPARED}.")
+    return "\n".join(terminal_safe(line) for line in lines)
 
 
 def _header_lines(diff: PostureDiff) -> list[str]:
@@ -90,15 +109,52 @@ def _header_lines(diff: PostureDiff) -> list[str]:
     ]
 
 
+def _coverage_lines(diff: PostureDiff) -> list[str]:
+    lines = [f"WARNING: {warning}" for warning in diff.coverage_warnings]
+    if diff.coverage_warnings:
+        lines.append(
+            'Items marked [?] are "no longer observed" or "newly visible", which shows '
+            "neither that they are gone nor that they are new."
+        )
+    if diff.not_comparable_areas:
+        areas = ", ".join(diff.not_comparable_areas)
+        lines.append(f"Not comparable (only one scan records it): {areas}.")
+    return lines + [""] if lines else []
+
+
+def _removal(diff: PostureDiff, *areas: str) -> tuple[str, str]:
+    """(marker, suffix) for a removed item of these areas."""
+    if set(areas) & set(diff.unobserved_areas):
+        return "[?]", " (no longer observed)"
+    return "[-]", ""
+
+
+def _addition(diff: PostureDiff, *areas: str) -> tuple[str, str]:
+    """(marker, suffix) for an added item of these areas."""
+    if set(areas) & set(diff.newly_visible_areas):
+        return "[?]", " (newly visible, may not be new)"
+    return "[+]", ""
+
+
+def _added_lines(diff: PostureDiff, area: str, items: list[str]) -> list[str]:
+    marker, suffix = _addition(diff, area)
+    return [f"  {marker} {item}{suffix}" for item in items]
+
+
+def _removed_lines(diff: PostureDiff, area: str, items: list[str]) -> list[str]:
+    marker, suffix = _removal(diff, area)
+    return [f"  {marker} {item}{suffix}" for item in items]
+
+
 def _summary_lines(summary: dict) -> list[str]:
     lines = ["=== Posture Summary ==="]
     for key in ("apps", "injectable", "tcc_grants", "persistence"):
         before = summary[f"{key}_before"]
         after = summary[f"{key}_after"]
         delta = summary[f"{key}_delta"]
-        sign = "+" if delta > 0 else ""
         label = key.replace("_", " ").title()
-        lines.append(f"  {label}: {before} → {after} ({sign}{delta})")
+        change = "not comparable" if delta is None else f"{delta:+d}" if delta else "0"
+        lines.append(f"  {label}: {before} → {after} ({change})")
     return lines + [""]
 
 
@@ -115,8 +171,8 @@ def _added_removed_section_lines(
 def _application_lines(diff: PostureDiff) -> list[str]:
     return _added_removed_section_lines(
         "=== Application Changes ===",
-        [f"  [+] {app}" for app in diff.apps.added],
-        [f"  [-] {app}" for app in diff.apps.removed],
+        _added_lines(diff, "applications", diff.apps.added),
+        _removed_lines(diff, "applications", diff.apps.removed),
     )
 
 
@@ -124,12 +180,23 @@ def _tcc_lines(diff: PostureDiff) -> list[str]:
     if not (diff.tcc.added or diff.tcc.removed or diff.tcc.changed):
         return []
     lines = ["=== TCC Grant Changes ==="]
-    for grant in diff.tcc.added:
-        status = "allowed" if grant["allowed"] else "denied"
-        lines.append(f"  [+] {grant['client']} → {grant['service']} ({grant['scope']}, {status})")
     lines.extend(
-        f"  [-] {grant['client']} → {grant['service']} ({grant['scope']})"
-        for grant in diff.tcc.removed
+        _added_lines(
+            diff,
+            "tcc_grants",
+            [
+                f"{g['client']} → {g['service']} ({g['scope']}, "
+                f"{'allowed' if g['allowed'] else 'denied'})"
+                for g in diff.tcc.added
+            ],
+        )
+    )
+    lines.extend(
+        _removed_lines(
+            diff,
+            "tcc_grants",
+            [f"{g['client']} → {g['service']} ({g['scope']})" for g in diff.tcc.removed],
+        )
     )
     lines.extend(
         f"  [~] {grant['client']} → {grant['service']}: "
@@ -144,18 +211,35 @@ def _injection_lines(diff: PostureDiff) -> list[str]:
         diff.injection.new_injectable
         or diff.injection.no_longer_injectable
         or diff.injection.methods_changed
+        or diff.injection.not_assessed
     ):
         return []
     lines = ["=== Injection Surface Changes ==="]
     lines.extend(
-        f"  [+] {item['name']} ({item['bundle_id']}): {', '.join(item['methods'])} "
-        f"[{item['reason']}]"
-        for item in diff.injection.new_injectable
+        _added_lines(
+            diff,
+            "applications",
+            [
+                f"{item['name']} ({item['bundle_id']}): {', '.join(item['methods'])} "
+                f"[{item['reason']}]"
+                for item in diff.injection.new_injectable
+            ],
+        )
     )
     lines.extend(
-        f"  [-] {item['name']} ({item['bundle_id']}): was {', '.join(item['methods'])} "
-        f"[{item['reason']}]"
-        for item in diff.injection.no_longer_injectable
+        f"  [?] {item['name']} ({item['bundle_id']}): not assessed, the signature check failed"
+        for item in diff.injection.not_assessed
+    )
+    lines.extend(
+        _removed_lines(
+            diff,
+            "applications",
+            [
+                f"{item['name']} ({item['bundle_id']}): was {', '.join(item['methods'])} "
+                f"[{item['reason']}]"
+                for item in diff.injection.no_longer_injectable
+            ],
+        )
     )
     lines.extend(
         f"  [~] {item['name']}: {item['before']} → {item['after']}"
@@ -167,8 +251,8 @@ def _injection_lines(diff: PostureDiff) -> list[str]:
 def _persistence_lines(diff: PostureDiff) -> list[str]:
     return _added_removed_section_lines(
         "=== Persistence Changes ===",
-        [f"  [+] {item}" for item in diff.persistence.added],
-        [f"  [-] {item}" for item in diff.persistence.removed],
+        _added_lines(diff, "launch_items", diff.persistence.added),
+        _removed_lines(diff, "launch_items", diff.persistence.removed),
     )
 
 
@@ -177,14 +261,35 @@ def _entitlement_lines(diff: PostureDiff) -> list[str]:
         return []
     lines = ["=== Security-Critical Entitlement Changes ==="]
     lines.extend(
-        f"  [+] {item['name']}: gained {', '.join(item['entitlements'])}"
-        for item in diff.entitlements.apps_gained_critical
+        _added_lines(
+            diff,
+            "applications",
+            [
+                f"{item['name']}: gained {', '.join(item['entitlements'])}"
+                for item in diff.entitlements.apps_gained_critical
+            ],
+        )
     )
     lines.extend(
-        f"  [-] {item['name']}: lost {', '.join(item['entitlements'])}"
-        for item in diff.entitlements.apps_lost_critical
+        _removed_lines(
+            diff,
+            "applications",
+            [
+                f"{item['name']}: lost {', '.join(item['entitlements'])}"
+                for item in diff.entitlements.apps_lost_critical
+            ],
+        )
     )
     return lines + [""]
+
+
+def _setting_change(change: dict) -> str:
+    """A host setting that could not be read is unknown, not a value."""
+    before, after = (
+        "could not be read" if value is None else value
+        for value in (change["before"], change["after"])
+    )
+    return f"{before} → {after}"
 
 
 def _system_posture_lines(diff: PostureDiff) -> list[str]:
@@ -192,8 +297,7 @@ def _system_posture_lines(diff: PostureDiff) -> list[str]:
         return []
     lines = ["=== System Posture Changes ==="]
     lines.extend(
-        f"  [!] {key}: {change['before']} → {change['after']}"
-        for key, change in diff.system_posture.items()
+        f"  [!] {key}: {_setting_change(change)}" for key, change in diff.system_posture.items()
     )
     return lines + [""]
 
@@ -202,7 +306,7 @@ def _physical_posture_lines(diff: PostureDiff) -> list[str]:
     return _added_removed_section_lines(
         "=== Physical Security Posture Changes ===",
         [
-            f"  [!] {key.replace('_', ' ').title()}: {change['before']} → {change['after']}"
+            f"  [!] {key.replace('_', ' ').title()}: {_setting_change(change)}"
             for key, change in diff.physical_posture.changes.items()
         ],
         [],
@@ -213,24 +317,39 @@ def _remote_access_lines(diff: PostureDiff) -> list[str]:
     if not (diff.remote_access.added or diff.remote_access.removed or diff.remote_access.changed):
         return []
     lines = ["=== Remote Access Changes ==="]
-    lines.extend(_remote_added_line(service) for service in diff.remote_access.added)
-    lines.extend(f"  [-] {service['service']}" for service in diff.remote_access.removed)
+    lines.extend(
+        _added_lines(
+            diff,
+            "remote_access_services",
+            [_remote_added_text(service) for service in diff.remote_access.added],
+        )
+    )
+    lines.extend(
+        _removed_lines(
+            diff, "remote_access_services", [s["service"] for s in diff.remote_access.removed]
+        )
+    )
     lines.extend(_remote_changed_line(service) for service in diff.remote_access.changed)
     return lines + [""]
 
 
-def _remote_added_line(service: dict) -> str:
+def _remote_added_text(service: dict) -> str:
     status = "enabled" if service["enabled"] else "disabled"
     port_str = f" (port {service['port']})" if service.get("port") else ""
-    return f"  [+] {service['service']}: {status}{port_str}"
+    return f"{service['service']}: {status}{port_str}"
 
 
 def _remote_changed_line(service: dict) -> str:
     parts = []
     if "enabled" in service:
-        parts.append(f"enabled {service['enabled']['before']} → {service['enabled']['after']}")
+        parts.append(f"enabled {_setting_change(service['enabled'])}")
     if "port" in service:
         parts.append(f"port {service['port']['before']} → {service['port']['after']}")
+    parts.extend(
+        f"{name} {'not set' if delta['before'] is None else delta['before']} → "
+        f"{'not set' if delta['after'] is None else delta['after']}"
+        for name, delta in service.get("config", {}).items()
+    )
     return f"  [~] {service['service']}: {', '.join(parts)}"
 
 
@@ -239,7 +358,7 @@ def _icloud_posture_lines(diff: PostureDiff) -> list[str]:
         return []
     lines = ["=== iCloud Posture Changes ==="]
     lines.extend(
-        f"  [!] {key.replace('_', ' ').title()}: {change['before']} → {change['after']}"
+        f"  [!] {key.replace('_', ' ').title()}: {_setting_change(change)}"
         for key, change in diff.icloud_posture.changes.items()
     )
     return lines + [""]
@@ -247,18 +366,39 @@ def _icloud_posture_lines(diff: PostureDiff) -> list[str]:
 
 def _vulnerability_lines(diff: PostureDiff) -> list[str]:
     vuln = diff.vulnerability
-    if not (vuln.new_cve_associations or vuln.resolved_cve_associations or vuln.new_kev_entries):
+    if not any(
+        (
+            vuln.new_cve_associations,
+            vuln.resolved_cve_associations,
+            vuln.new_kev_entries,
+            vuln.kev_status_unknown,
+        )
+    ):
         return []
     lines = ["=== Vulnerability Association Changes ==="]
     lines.extend(
-        f"  [+] {assoc['app']} ({assoc['bundle_id']}): {assoc.get('cve_id', '?')} "
-        f"(CVSS {assoc.get('cvss_score', '?')})"
-        for assoc in vuln.new_cve_associations
+        _added_lines(
+            diff,
+            "applications",
+            [
+                f"{a['app']} ({a['bundle_id']}): {a.get('cve_id', '?')} "
+                f"(CVSS {a.get('cvss_score', '?')})"
+                for a in vuln.new_cve_associations
+            ],
+        )
     )
     lines.extend(
-        f"  [-] {assoc['app']} ({assoc['bundle_id']}): {assoc.get('reason', '?')}"
-        for assoc in vuln.resolved_cve_associations
+        _removed_lines(
+            diff,
+            "applications",
+            [
+                f"{a['app']} ({a['bundle_id']}): {a.get('reason', '?')}"
+                for a in vuln.resolved_cve_associations
+            ],
+        )
     )
+    if vuln.kev_status_unknown:
+        lines.append("  CISA KEV data is not available: new KEV entries are unknown.")
     if vuln.new_kev_entries:
         lines.append("  New CISA KEV entries:")
         lines.extend(
@@ -271,17 +411,37 @@ def _vulnerability_lines(diff: PostureDiff) -> list[str]:
 
 def _fda_exposure_lines(diff: PostureDiff) -> list[str]:
     exposure = diff.fda_exposure
+    marker, suffix = _removal(diff, "applications", "tcc_grants")
+    new_marker, new_suffix = _addition(diff, "applications", "tcc_grants")
     return _added_removed_section_lines(
         "=== Modeled FDA Exposure (injectable + FDA-granted) ===",
         [
-            f"  [+] {item['name']} ({item['bundle_id']}): {', '.join(item['methods'])}"
+            f"  {new_marker} {item['name']} ({item['bundle_id']}): "
+            f"{', '.join(item['methods'])}{new_suffix}"
             for item in exposure.new_exposure
         ],
         [
-            f"  [-] {item['name']} ({item['bundle_id']}): closed"
+            f"  {marker} {item['name']} ({item['bundle_id']}): " + (suffix.strip(" ()") or "closed")
             for item in exposure.closed_exposure
         ],
     )
+
+
+def _area_lines(diff: PostureDiff) -> list[str]:
+    areas = diff.areas
+    if not (areas.added or areas.removed or areas.changed):
+        return []
+    lines = ["=== Other Changes ==="]
+    for row in areas.added:
+        lines.extend(_added_lines(diff, row["area"], [f"{row['area']}: {row['item']}"]))
+    for row in areas.removed:
+        lines.extend(_removed_lines(diff, row["area"], [f"{row['area']}: {row['item']}"]))
+    for row in areas.changed:
+        deltas = ", ".join(
+            f"{name} {delta['before']} → {delta['after']}" for name, delta in row["fields"].items()
+        )
+        lines.append(f"  [~] {row['area']}: {row['item']}: {deltas}")
+    return lines + [""]
 
 
 def _has_no_changes(diff: PostureDiff) -> bool:
@@ -295,6 +455,7 @@ def _has_no_changes(diff: PostureDiff) -> bool:
         diff.injection.new_injectable,
         diff.injection.no_longer_injectable,
         diff.injection.methods_changed,
+        diff.injection.not_assessed,
         diff.persistence.added,
         diff.persistence.removed,
         diff.entitlements.apps_gained_critical,
@@ -309,5 +470,8 @@ def _has_no_changes(diff: PostureDiff) -> bool:
         vuln.resolved_cve_associations,
         diff.fda_exposure.new_exposure,
         diff.fda_exposure.closed_exposure,
+        diff.areas.added,
+        diff.areas.removed,
+        diff.areas.changed,
     )
     return not any(section_changes)

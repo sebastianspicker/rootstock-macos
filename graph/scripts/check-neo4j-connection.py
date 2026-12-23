@@ -87,6 +87,9 @@ def main() -> int:
             if result.single()["n"] < 0:
                 print("FAIL: Unexpected result from read-principal MATCH", file=sys.stderr)
                 return 1
+
+        # A normal session: a read-access one refuses writes whatever the role is.
+        with read_driver.session() as session:
             if not _create_is_denied(session):
                 if os.environ.get("ROOTSTOCK_REQUIRE_READONLY_PRINCIPAL") == "1":
                     return 1

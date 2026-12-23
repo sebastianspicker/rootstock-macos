@@ -20,9 +20,8 @@ public struct NotarizationStaplingGapVector: Check {
         let ns = state.notarizationStapling
         let tools = ns?.toolingPaths.count ?? 0
         let delivery = ns?.unstapledOrAdHocHints.count ?? 0
-        let note = state.collectorNotes["collect.notarization_stapling"] != nil
         let unsigned = state.codesignSamples.filter { $0.signed == false }.count
-        return tools > 0 || delivery > 0 || note || unsigned > 0
+        return tools > 0 || delivery > 0 || unsigned > 0
     }
 
     private func hasImpact(_ state: CollectedState) -> Bool {
@@ -31,9 +30,8 @@ public struct NotarizationStaplingGapVector: Check {
         let delivery = ns?.unstapledOrAdHocHints.count ?? 0
         let gkOff = state.protections?.gatekeeperEnabled == false
         let unsigned = state.codesignSamples.filter { $0.signed == false }.count
-        let quarantineNote = state.collectorNotes.keys.contains { $0.contains("quarantine") }
         let remote = state.network?.remoteLoginSSH == true || state.network?.screenSharingARD == true
-        return delivery > 0 || gkOff || unsigned > 0 || quarantineNote || (tools > 0 && remote)
+        return delivery > 0 || gkOff || unsigned > 0 || (tools > 0 && remote)
     }
 
     private func evidence(for state: CollectedState) -> [Evidence] {
@@ -50,6 +48,7 @@ public struct NotarizationStaplingGapVector: Check {
                     + "assessmentTools=\((ns?.assessmentToolsPresent).rootstockDescribe)"
             ),
         ]
+        evidence += AppSampleEvidence.coverage(state)
         if let ns {
             for path in (ns.toolingPaths + ns.unstapledOrAdHocHints).prefix(12) {
                 evidence.append(Evidence(type: "notarization_path", path: path, detail: "tooling or delivery hint"))
@@ -79,7 +78,7 @@ public struct NotarizationStaplingGapVector: Check {
         } else if delivery >= 3 || unsigned >= 2 {
             severity = .medium
         } else {
-            severity = .low
+            severity = .info
         }
 
         return Finding(id: Self.id, title: gkOff

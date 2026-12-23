@@ -1,7 +1,7 @@
 id: sample.icloud_drive_path
 title: iCloud Drive / Mobile Documents path plane surface present
-severity: high
-description: iCloud Drive path plane markers indicate IR surface for purple operators.
+severity: low
+description: iCloud Drive path plane markers indicate IR surface for purple operators. Presence marker: every icloud.drive_path record matches.
 attack_techniques:
   - T1530
   - T1005

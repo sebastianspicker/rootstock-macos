@@ -12,7 +12,8 @@
 MATCH (a:Application)-[r:CAN_READ_KERBEROS]->(ka:KerberosArtifact {artifact_type: 'ccache'})
 MATCH (u:User)-[:HAS_KERBEROS_CACHE]->(ka)
 WHERE size(a.injection_methods) > 0
-RETURN a.name               AS injectable_app,
+RETURN ka.hostname          AS hostname,
+       a.name               AS injectable_app,
        a.bundle_id          AS bundle_id,
        r.method             AS access_method,
        ka.path              AS ccache_path,

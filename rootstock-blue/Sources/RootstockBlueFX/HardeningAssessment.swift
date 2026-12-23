@@ -11,7 +11,7 @@ import RootstockBlueCore
 public enum HardeningAssessment {
     public struct Finding: Sendable, Equatable {
         public var control: String
-        public var status: String // pass | fail | warn | unknown
+        public var status: String // pass | fail | warn | info | unknown
         public var severity: String
         public var title: String
         public var detail: String
@@ -64,7 +64,18 @@ public enum HardeningAssessment {
             offlineWaveFifteenEvents(source),
             offlineWaveSixteenEvents(source),
         ]
-        return assess(events: eventGroups.flatMap { $0 })
+        return inEvidence(assess(events: eventGroups.flatMap { $0 }), of: source)
+    }
+
+    /// Evidence taken from provenance is shown as the path inside the evidence, like the fields.
+    private static func inEvidence(_ findings: [Finding], of source: ImageSource) -> [Finding] {
+        let prefix = ArtifactRoot(source: source).root.path + "/"
+        return findings.map {
+            var finding = $0
+            finding.detail = finding.detail.replacingOccurrences(of: prefix, with: "/")
+            finding.evidence = finding.evidence.replacingOccurrences(of: prefix, with: "/")
+            return finding
+        }
     }
 
     /// Live assess using live IR posture probes (honest; no silent TCC bypass).

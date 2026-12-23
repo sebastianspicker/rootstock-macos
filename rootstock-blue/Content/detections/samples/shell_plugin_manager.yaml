@@ -1,7 +1,7 @@
 id: sample.shell_plugin_manager
 title: Shell plugin manager dual-use residual surface present
-severity: high
-description: Shell plugin manager dual-use markers indicate IR surface for purple operators.
+severity: low
+description: Shell plugin manager dual-use markers indicate IR surface for purple operators. Presence marker: every shell.plugin_manager record matches.
 attack_techniques:
   - T1546.004
   - T1059.004

@@ -37,6 +37,7 @@ const HOST_SETTINGS: FactGroup = {
     ["Hosts file entries", "hosts_entries"],
     ["macOS CVEs (NVD)", "macos_cve_count"],
     ["macOS CVEs in KEV", "macos_kev_cve_count", true],
+    ["macOS CVEs with unknown KEV status", "macos_kev_unknown_count", true],
   ],
 };
 
@@ -167,7 +168,7 @@ function factText(value: unknown): string {
 
 function flagged(value: unknown): boolean {
   if (Array.isArray(value)) return value.length > 0;
-  return value !== false && value !== 0 && !missing(value);
+  return value !== false && value !== 0 && value !== "unknown" && !missing(value);
 }
 
 function factRow(label: string, value: unknown, flag: boolean): HTMLElement {
@@ -184,10 +185,17 @@ function factRow(label: string, value: unknown, flag: boolean): HTMLElement {
   ]);
 }
 
+/** A KEV count left out although CVEs were matched is unknown, not zero or uncollected. */
+function factValue(node: ViewerNode, key: string): unknown {
+  const value = node.properties[key];
+  const matched = typeof node.properties.macos_cve_count === "number";
+  return key === "macos_kev_cve_count" && matched && missing(value) ? "unknown" : value;
+}
+
 function groupRows(node: ViewerNode, group: FactGroup): HTMLElement[] {
   return group.facts
     .filter(([, key]) => group.showMissing === true || !missing(node.properties[key]))
-    .map(([label, key, flag]) => factRow(label, node.properties[key], flag === true));
+    .map(([label, key, flag]) => factRow(label, factValue(node, key), flag === true));
 }
 
 /** Heading plus rows per group; groups without any recorded value are left out. */

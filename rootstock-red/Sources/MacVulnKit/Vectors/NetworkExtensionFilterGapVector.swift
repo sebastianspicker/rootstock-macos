@@ -1,4 +1,5 @@
 import Foundation
+import MacEnumKit
 import RootstockCore
 
 /// Path-to-impact: thin NetworkExtension / VPN / content-filter inventory with remote or high-value surface.
@@ -12,7 +13,9 @@ public struct NetworkExtensionFilterGapVector: Check {
     public init() {}
 
     public func evaluate(state: CollectedState, context: EvaluationContext) async throws -> [Finding] {
-        guard Self.hasThinFilter(state), Self.hasPathToImpact(state) else { return [] }
+        // A listing that was not collected or was denied cannot show that there is no filter.
+        let collected = state.networkExtension != nil && !state.deniedCollectors.contains(NetworkExtensionCollector.id)
+        guard collected, Self.hasThinFilter(state), Self.hasPathToImpact(state) else { return [] }
         return [Self.finding(for: state, evidence: evidence(for: state))]
     }
 
@@ -27,7 +30,6 @@ public struct NetworkExtensionFilterGapVector: Check {
         let vpnPaths = state.networkExtension?.vpnConfigPaths.count ?? 0
         return remoteAccess(state)
             || hasHighValueSurface(state)
-            || isGapNoted(in: state.collectorNotes)
             || vpnPaths > 0
     }
 
@@ -50,12 +52,6 @@ public struct NetworkExtensionFilterGapVector: Check {
             && !lower.contains("/etc/pf.")
             && !lower.contains("application_firewall")
             && !lower.contains("com.apple.alf")
-    }
-
-    private static func isGapNoted(in notes: [String: String]) -> Bool {
-        notes["ne.filter_gap"] != nil
-            || notes["collect.network_extension"]?.contains("contentFilter=0") == true
-            || notes["collect.network_extension"]?.contains("filters=0") == true
     }
 
     private func evidence(for state: CollectedState) -> [Evidence] {
@@ -125,10 +121,9 @@ public struct NetworkExtensionFilterGapVector: Check {
 
     private static func finding(for state: CollectedState, evidence: [Evidence]) -> Finding {
         let remote = remoteAccess(state)
-        let severity: Severity = remote ? .medium : .low
         return Finding(id: Self.id, title: remote
                     ? "NetworkExtension gap: thin content-filter inventory with remote access enabled"
-                    : "NetworkExtension / VPN / content-filter posture gap candidate", severity: severity, category: .network, resolution: .init(evidence: evidence, attackTechniques: ["T1562.004", "T1090", "T1021"], remediation: [
+                    : "NetworkExtension / VPN / content-filter posture gap candidate", severity: .info, category: .network, resolution: .init(evidence: evidence, attackTechniques: ["T1562.004", "T1090", "T1021"], remediation: [
                     "Deploy approved content-filter / NE clients via MDM on remotely accessible hosts",
                     "Inventory VPN and packet-tunnel providers against corporate allow-list",
                     "Purple: pair assess findings with expected NE/filter telemetry events",

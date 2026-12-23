@@ -14,11 +14,16 @@ from .cypher import (
 )
 
 MIN_API_TOKEN_BYTES = 32
-_CALL_RE = re.compile(r"\bCALL\b", re.IGNORECASE)
+# A keyword may follow a number without a space (``0CALL``), where \b finds no break.
+_CALL_RE = re.compile(r"(?<![^\W\d])CALL\b", re.IGNORECASE)
 # Write-capable or administrative function namespaces reachable without CALL.
 _FORBIDDEN_FUNCTION_RE = re.compile(
-    r"\b(apoc\.cypher|apoc\.periodic|apoc\.refactor|dbms)\.", re.IGNORECASE
+    r"(?<![^\W\d])(apoc\s*\.\s*(cypher|periodic|refactor)|dbms)\s*\.", re.IGNORECASE
 )
+# Neo4j decodes \uXXXX before it reads the statement, comments and strings
+# included, so an escape can hide any keyword from the checks below. U+180E is not
+# whitespace to Python's ``\s``.
+_HIDDEN_TEXT_RE = re.compile(r"\\u|\u180e", re.IGNORECASE)
 _ALLOWED_FIRST_KEYWORD_RE = re.compile(
     r"\s*(MATCH|OPTIONAL|WITH|UNWIND|RETURN|EXPLAIN|PROFILE)\b", re.IGNORECASE
 )
@@ -37,12 +42,14 @@ def matches_api_token(auth_header: str, token: str | None) -> bool:
 
 def validate_api_cypher(cypher: str) -> str | None:
     """Apply the viewer API's stricter no-procedure read-only policy."""
+    if _HIDDEN_TEXT_RE.search(cypher):
+        return "Unicode escapes and U+180E are not allowed through the viewer API"
     if has_multiple_cypher_statements(cypher):
         return "Multiple Cypher statements are not allowed through the viewer API"
     cleaned = cypher_code_only(cypher)
     if _CALL_RE.search(cleaned):
         return "Procedures are not allowed through the viewer API"
-    if _FORBIDDEN_FUNCTION_RE.search(cleaned):
+    if _FORBIDDEN_FUNCTION_RE.search(cypher_code_only(cypher, keep_identifiers=True)):
         return "Administrative or write-capable functions are not allowed through the viewer API"
     if not _ALLOWED_FIRST_KEYWORD_RE.match(cleaned):
         return "Only MATCH/OPTIONAL MATCH/WITH/UNWIND/RETURN/EXPLAIN/PROFILE statements are allowed"
@@ -86,10 +93,12 @@ def is_loopback_host(host: str) -> bool:
 
 
 def validate_bind_host(host: str) -> None:
-    """Reject every non-loopback bind for the alpha release surface."""
-    if is_loopback_host(host):
+    """Accept only the hosts the Host-header check accepts, or every request would fail."""
+    if host in LOOPBACK_HOST_NAMES:
         return
-    raise ValueError("Refusing non-loopback bind; alpha is loopback-only")
+    raise ValueError(
+        "Refusing non-loopback bind; alpha is loopback-only (127.0.0.1, ::1 or localhost)"
+    )
 
 
 def is_supported_neo4j_scheme(scheme: str) -> bool:

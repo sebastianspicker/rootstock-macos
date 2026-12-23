@@ -1,7 +1,7 @@
 id: sample.shortcuts_app_intents
 title: Shortcuts / App Intents automation surface present
-severity: high
-description: Shortcuts/App Intents markers indicate automation lateral IR surface.
+severity: low
+description: Shortcuts/App Intents markers indicate automation lateral IR surface. Presence marker: every shortcuts.automation record matches.
 attack_techniques:
   - T1059
   - T1546

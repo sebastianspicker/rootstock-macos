@@ -37,9 +37,8 @@ public struct LOLExecutionChainVector: Check {
         let presentNames = Set(present.map { $0.name.lowercased() })
         let highUtility = present.filter { Self.highUtilityNames.contains($0.name.lowercased()) }
         let chainPair = presentNames.contains("osascript") && presentNames.contains("launchctl")
-        let presentation = Self.presentation(
-            chainPair: chainPair, highUtilityCount: highUtility.count)
-        return Finding(id: Self.id, title: presentation.title, severity: presentation.severity, category: .lool, resolution: .init(evidence: evidence(
+        let title = Self.title(chainPair: chainPair, highUtilityCount: highUtility.count)
+        return Finding(id: Self.id, title: title, severity: .info, category: .lool, resolution: .init(evidence: evidence(
                 highUtility: highUtility, plans: state.lolPlans, chainPair: chainPair), attackTechniques: ["T1059.002", "T1059", "T1543.001", "T1218"], remediation: [
                 "For authorized discovery, prefer lower-noise planner entries (system_profiler/mdfind/codesign)",
                 "Avoid osascript/screencapture without consent - TCC + high ESF noise",
@@ -104,18 +103,10 @@ public struct LOLExecutionChainVector: Check {
         return [Evidence(type: "loud_bins", detail: "high noise in chain: \(names)")]
     }
 
-    private static func presentation(chainPair: Bool, highUtilityCount: Int) -> (
-        severity: Severity, title: String
-    ) {
-        if chainPair {
-            return (
-                .medium, "LOL execution chain: osascript + launchctl (prefer quieter planner bins)"
-            )
-        }
-        return (
-            .low,
-            "LOL high-utility surface (\(highUtilityCount) dual-use bins) with planner alternatives"
-        )
+    private static func title(chainPair: Bool, highUtilityCount: Int) -> String {
+        chainPair
+            ? "LOL execution chain: osascript + launchctl (prefer quieter planner bins)"
+            : "LOL high-utility surface (\(highUtilityCount) dual-use bins) with planner alternatives"
     }
 
     private static func isRelevantPlannerEntry(_ entry: LOLPlanEntry) -> Bool {

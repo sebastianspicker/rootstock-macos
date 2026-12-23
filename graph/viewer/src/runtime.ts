@@ -24,6 +24,7 @@ export interface ViewerActions {
   inspectNode(controller: Controller, nodeId: NodeId): void;
   markDirty(controller: Controller): void;
   replaceGraph(controller: Controller, payload: GraphPayload): void;
+  reportLoadFailure(controller: Controller, message: string): void;
   resetPath(controller: Controller): void;
   resetViewport(controller: Controller): void;
   revealNode(controller: Controller, nodeId: NodeId): void;

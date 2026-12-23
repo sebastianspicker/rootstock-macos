@@ -12,12 +12,14 @@ MATCH (a:Application)-[:HAS_SANDBOX_PROFILE]->(sp:SandboxProfile)
 WHERE size(sp.mach_lookup_rules) > 0
   AND size(a.injection_methods) > 0
   AND NOT coalesce(a.is_sip_protected, false)
+OPTIONAL MATCH (a)-[:INSTALLED_ON]->(c:Computer)
 OPTIONAL MATCH (a)-[:CAN_ACCESS_MACH_SERVICE]->(xpc:XPC_Service)
 OPTIONAL MATCH (a)-[:HAS_TCC_GRANT {allowed: true}]->(t:TCC_Permission)
-WITH a, sp,
+WITH a, sp, c,
      collect(DISTINCT xpc.label) AS accessible_xpc_services,
      collect(DISTINCT t.display_name) AS tcc_permissions
-RETURN a.name                       AS app_name,
+RETURN c.hostname                   AS hostname,
+       a.name                       AS app_name,
        a.bundle_id                  AS bundle_id,
        a.path                       AS path,
        sp.profile_source            AS profile_source,

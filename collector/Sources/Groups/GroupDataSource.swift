@@ -8,7 +8,7 @@ import HostCommand
 /// Filters to groups that affect privilege escalation or remote access.
 public struct GroupDataSource: DataSource {
     public let name = "Local Groups"
-    private let runCommand: (String, [String]) -> String?
+    private let runCommand: ShellCommand
 
     /// Groups with security-relevant membership. Other groups are noise.
     static let securityRelevantGroups = Set([
@@ -17,101 +17,60 @@ public struct GroupDataSource: DataSource {
         "_lpadmin", "com.apple.access_ftp",
     ])
 
+    static let sshAccessGroup = "com.apple.access_ssh"
+
     public init() {
-        self.runCommand = Shell.run
+        self.runCommand = ShellCommandRunner.run
+    }
+
+    init(runCommand: @escaping ShellCommand) {
+        self.runCommand = runCommand
     }
 
     public func collect() async -> DataSourceResult {
-        var groups: [LocalGroup] = []
-        var errors: [CollectionError] = []
-
-        let allGroups = listGroups()
-        var allMembers = Set<String>()
-        for (groupName, gid) in allGroups {
-            guard Self.securityRelevantGroups.contains(groupName) else { continue }
-            let members = readGroupMembers(groupName)
-            allMembers.formUnion(members)
-            groups.append(LocalGroup(name: groupName, gid: gid, members: members))
+        var directory = DirectoryReader(run: runCommand)
+        let gids = directory.groupIDs()
+        var groups: [String: LocalGroup] = [:]
+        var notes: [String] = []
+        for (groupName, gid) in gids where Self.securityRelevantGroups.contains(groupName) {
+            let members = directory.members(of: groupName)
+            groups[groupName] = LocalGroup(name: groupName, gid: gid, members: members)
+        }
+        if let open = sshOpenToAll(gids: gids, directory: &directory) {
+            groups[open.name] = open
+            notes.append(
+                "If Remote Login is on, all users may log in: every local human account is listed as a member of "
+                    + Self.sshAccessGroup
+            )
         }
 
-        if groups.isEmpty {
-            errors.append(CollectionError(
-                source: "Groups",
-                message: "No security-relevant groups found (unexpected on macOS)",
-                recoverable: true
-            ))
+        if groups.isEmpty, directory.problems.isEmpty {
+            directory.problems.append("No security-relevant groups found (unexpected on macOS)")
         }
 
         // Collect extended details for all discovered users
-        var userDetails: [UserDetail] = []
-        for username in allMembers.sorted() {
-            if let detail = readUserDetail(username) {
-                userDetails.append(detail)
-            }
-        }
+        let allMembers = Set(groups.values.flatMap(\.members))
+        let userDetails = allMembers.sorted().compactMap { directory.userDetail($0) }
 
-        var nodes: [any GraphNode] = groups
+        var nodes: [any GraphNode] = groups.values.sorted { $0.name < $1.name }
         nodes.append(contentsOf: userDetails)
+        let errors = directory.problems.map {
+            CollectionError(source: "Groups", message: $0, recoverable: true)
+        } + notes.map {
+            CollectionError(source: "Groups", message: $0, recoverable: true, note: true)
+        }
         return DataSourceResult(nodes: nodes, errors: errors)
     }
 
-    // MARK: - Private
-
-    /// Lists all groups as (name, gid) pairs via `dscl . -list /Groups PrimaryGroupID`.
-    private func listGroups() -> [(String, Int)] {
-        guard let output = runCommand("/usr/bin/dscl", [
-            ".", "-list", "/Groups", "PrimaryGroupID",
-        ]) else {
-            return []
-        }
-
-        var results: [(String, Int)] = []
-        for line in output.components(separatedBy: "\n") {
-            let parts = line.split(whereSeparator: \.isWhitespace)
-            guard parts.count >= 2,
-                  let gid = Int(parts[parts.count - 1]) else { continue }
-            results.append((String(parts[0]), gid))
-        }
-        return results
-    }
-
-    /// Reads extended user details via a single `dscl . -read /Users/<name>` call.
-    private func readUserDetail(_ username: String) -> UserDetail? {
-        guard let output = runCommand("/usr/bin/dscl", [
-            ".", "-read", "/Users/\(username)",
-            "UserShell", "NFSHomeDirectory", "IsHidden",
-        ]) else {
-            return nil
-        }
-
-        var shell: String?
-        var homeDir: String?
-        var isHidden = false
-
-        for line in output.components(separatedBy: "\n") {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed.hasPrefix("UserShell:") {
-                shell = String(trimmed.dropFirst("UserShell:".count)).trimmingCharacters(in: .whitespaces)
-            } else if trimmed.hasPrefix("NFSHomeDirectory:") {
-                homeDir = String(trimmed.dropFirst("NFSHomeDirectory:".count)).trimmingCharacters(in: .whitespaces)
-            } else if trimmed.hasPrefix("IsHidden:") {
-                let value = String(trimmed.dropFirst("IsHidden:".count)).trimmingCharacters(in: .whitespaces)
-                isHidden = (value == "1")
-            }
-        }
-
-        return UserDetail(name: username, shell: shell, homeDir: homeDir, isHidden: isHidden)
-    }
-
-    /// Reads the member list for a single group via `dscl . -read /Groups/<name> GroupMembership`.
-    private func readGroupMembers(_ groupName: String) -> [String] {
-        guard let output = runCommand("/usr/bin/dscl", [
-            ".", "-read", "/Groups/\(groupName)", "GroupMembership",
-        ]) else {
-            return []
-        }
-
-        // Output format: "GroupMembership: user1 user2 user3"
-        return LocalGroup.members(inDirectoryServiceOutput: output)
+    /// With "All users" there is no SSH access group (System Settings renames it to
+    /// `-disabled`), and macOS looks up no other one. Every local human account may then log in.
+    private func sshOpenToAll(gids: [String: Int], directory: inout DirectoryReader) -> LocalGroup? {
+        // `admin` shows that the group list was read and understood.
+        guard gids["admin"] != nil, gids[Self.sshAccessGroup] == nil else { return nil }
+        let users = directory.humanUsers()
+        guard !users.isEmpty else { return nil }
+        // GID 0 is a placeholder that the import does not write over a real one.
+        let gid = gids[Self.sshAccessGroup + "-disabled"] ?? 0
+        return LocalGroup(name: Self.sshAccessGroup, gid: gid, members: users)
     }
 }

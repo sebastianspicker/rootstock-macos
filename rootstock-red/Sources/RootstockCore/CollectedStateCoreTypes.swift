@@ -53,6 +53,8 @@ public struct MDMState: Codable, Sendable, Equatable {
     public var profileFileCount: Int?
     /// Presence of PPPC / TCC configuration-profile policy plist (path only).
     public var pppcPolicyPresent: Bool?
+    /// True when the managed preferences could not be listed.
+    public var managedPreferencesDenied: Bool?
     public var notes: [String]
 
     public init(
@@ -62,6 +64,7 @@ public struct MDMState: Codable, Sendable, Equatable {
         profileStoreReadable: Bool? = nil,
         profileFileCount: Int? = nil,
         pppcPolicyPresent: Bool? = nil,
+        managedPreferencesDenied: Bool? = nil,
         notes: [String] = []
     ) {
         self.enrolled = enrolled
@@ -70,7 +73,14 @@ public struct MDMState: Codable, Sendable, Equatable {
         self.profileStoreReadable = profileStoreReadable
         self.profileFileCount = profileFileCount
         self.pppcPolicyPresent = pppcPolicyPresent
+        self.managedPreferencesDenied = managedPreferencesDenied
         self.notes = notes
+    }
+
+    /// Nothing names an enrollment, no management agent is installed and no preference is managed.
+    /// Enrollment is never proven absent, and unreadable managed preferences are not "none".
+    public var looksUnmanaged: Bool {
+        enrolled != true && vendorHints.isEmpty && managedPreferenceNames.isEmpty && managedPreferencesDenied != true
     }
 }
 

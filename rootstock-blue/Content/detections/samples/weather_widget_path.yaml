@@ -1,7 +1,7 @@
 id: sample.weather_widget_path
 title: Weather / widget data residual plane surface present
-severity: high
-description: Weather widget residual markers indicate IR surface.
+severity: low
+description: Weather widget residual markers indicate IR surface. Presence marker: every weather.widget record matches.
 attack_techniques:
   - T1005
   - T1083

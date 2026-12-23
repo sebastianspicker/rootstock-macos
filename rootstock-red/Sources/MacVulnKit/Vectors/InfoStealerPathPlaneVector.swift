@@ -1,3 +1,4 @@
+import MacEnumKit
 import Foundation
 import RootstockCore
 
@@ -18,22 +19,13 @@ public struct InfoStealerPathPlaneVector: Check {
 
     private func hasSurface(_ state: CollectedState) -> Bool {
         let sp = state.infoStealerPathPlane
-        let browser = sp?.browserAdjacentPaths.count ?? 0
-        let messaging = sp?.messagingAndVaultPaths.count ?? 0
-        let wallet = sp?.walletAndSyncPaths.count ?? 0
-        let total = browser + messaging + wallet
-        let surface = sp?.collectionSurfacePresent == true || total >= 4
-        let note = state.collectorNotes["collect.infostealer_path_plane"] != nil
-        return surface || note
+        return sp?.collectionSurfacePresent == true
     }
 
     private func hasInventory(_ state: CollectedState) -> Bool {
-        let sp = state.infoStealerPathPlane
-        let browser = sp?.browserAdjacentPaths.count ?? 0
-        let messaging = sp?.messagingAndVaultPaths.count ?? 0
-        let wallet = sp?.walletAndSyncPaths.count ?? 0
-        let total = browser + messaging + wallet
-        return total >= 3 || (browser >= 1 && messaging >= 1)
+        let counted = state.infoStealerPathPlane?.thresholdPaths ?? .zero
+        let total = counted.browser + counted.messaging + counted.wallet
+        return total >= 3 || (counted.browser >= 1 && counted.messaging >= 1)
     }
 
     private func evidence(for state: CollectedState) -> [Evidence] {
@@ -46,14 +38,14 @@ public struct InfoStealerPathPlaneVector: Check {
             state.network?.remoteLoginSSH == true
             || state.network?.screenSharingARD == true
         let sensorThin =
-            state.esf?.clientPaths.isEmpty == true
-            || state.securityProducts.filter(\.present).isEmpty
+            sensorPresence(state) == .none
 
         var evidence: [Evidence] = [
             Evidence(
                 type: "stealer_path_summary",
                 detail:
                     "browser=\(browser) messagingVault=\(messaging) walletSync=\(wallet) "
+                    + "total=\(browser + messaging + wallet) nonStock=\(sp?.countedPaths.total ?? 0) "
                     + "fda=\(fda) remote=\(remote) sensorThin=\(sensorThin)"
             ),
         ]
@@ -78,32 +70,16 @@ public struct InfoStealerPathPlaneVector: Check {
     }
 
     private static func finding(for state: CollectedState, evidence: [Evidence]) -> Finding {
-        let sp = state.infoStealerPathPlane
-        let browser = sp?.browserAdjacentPaths.count ?? 0
-        let messaging = sp?.messagingAndVaultPaths.count ?? 0
-        let wallet = sp?.walletAndSyncPaths.count ?? 0
-        let total = browser + messaging + wallet
         let fda = state.tcc?.fullDiskAccessLikely == true
-        let remote = state.network?.remoteLoginSSH == true || state.network?.screenSharingARD == true
-        let sensorThin = state.esf?.clientPaths.isEmpty == true
-            || state.securityProducts.filter(\.present).isEmpty
-        let severity: Severity
-        if fda && total >= 6 && (remote || sensorThin) {
-            severity = .high
-        } else if fda || total >= 8 || (messaging >= 3 && browser >= 1) {
-            severity = .medium
-        } else {
-            severity = .low
-        }
 
         return Finding(id: Self.id, title: fda
                     ? "Info-stealer multi-app collection paths under likely Full Disk Access"
-                    : "Info-stealer multi-app collection path plane", severity: severity, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1555", "T1005", "T1539"], remediation: [
+                    : "Info-stealer multi-app collection path plane", severity: .info, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1555", "T1005", "T1539"], remediation: [
                     "Limit Full Disk Access grants to approved security/backup agents only",
                     "Monitor multi-app data-store access patterns (browser + Mail/Messages + vault apps)",
                     "Prefer platform keychain/secure enclave patterns; educate users on stealer paste-run delivery",
                     "OPSEC: Rootstock Red does not harvest cookies, passwords, or wallet keys",
-                ], falsePositiveNotes: "Browser, Mail, and Documents paths exist on typical Macs. Prioritize FDA + remote "
+                ], falsePositiveNotes: "Browser, Mail, and Documents paths exist on typical Macs. Prioritize remote "
                     + "+ multi-family path co-presence for stealer-class engagement narrative."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 25, esfExpected: ["OPEN", "READ"]))
     }
 }

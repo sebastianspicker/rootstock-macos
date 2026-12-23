@@ -9,10 +9,19 @@ enum LaunchPlistSupport {
         let size: Int64?
         let mtime: Date?
     }
-    static func enumeratePlists(in directory: URL) -> [LaunchAgentEntry] {
-        LaunchdPlistFacts.listPlistPaths(in: directory.path)
-            .map { parseLaunchPlist(at: URL(fileURLWithPath: $0)) }
-            .sorted { $0.path < $1.path }
+    /// The plists of `directory`; one that cannot be listed is added to `denied`.
+    static func enumeratePlists(in directory: URL, denied: inout [String]) -> [LaunchAgentEntry] {
+        switch LaunchdPlistFacts.plistListing(in: directory.path) {
+        case .absent:
+            return []
+        case .unreadable:
+            denied.append(directory.path)
+            return []
+        case .listed(let paths):
+            return paths
+                .map { parseLaunchPlist(at: URL(fileURLWithPath: $0)) }
+                .sorted { $0.path < $1.path }
+        }
     }
 
     static func parseLaunchPlist(at url: URL) -> LaunchAgentEntry {
@@ -20,7 +29,7 @@ enum LaunchPlistSupport {
         return LaunchAgentEntry(
             label: summary.label,
             path: url.path,
-            programArguments: summary.effectiveArguments
+            programArguments: ArgumentRedaction.redact(summary.effectiveArguments)
         )
     }
 

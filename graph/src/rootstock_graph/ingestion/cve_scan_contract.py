@@ -18,9 +18,9 @@ from .bounded_json import read_bounded_json
 
 
 def load_schema_validator(schema_id: str) -> Draft202012Validator:
-    """Load the packaged v7 schema and reject a mismatched resource identity."""
+    """Load the packaged v8 schema and reject a mismatched resource identity."""
     schema_path = files("rootstock_graph").joinpath(
-        "resources", "contracts", "cve-scan-export", "v7", "schema.json"
+        "resources", "contracts", "cve-scan-export", "v8", "schema.json"
     )
     schema = json.loads(schema_path.read_text(encoding="utf-8"))
     if schema.get("$id") != schema_id:
@@ -28,7 +28,7 @@ def load_schema_validator(schema_id: str) -> Draft202012Validator:
     return Draft202012Validator(schema, format_checker=FormatChecker(("date-time",)))
 
 
-SUPPORTED_SCHEMA_VERSION = 7
+SUPPORTED_SCHEMA_VERSION = 8
 IMPORT_SOURCE = "cve-scan"
 
 CVE_SCAN_NODE_LABELS = {
@@ -70,7 +70,7 @@ CVE_SCAN_EDGE_TYPES = {
     "SERVES",
 }
 
-CVE_SCAN_EXPORT_SCHEMA_ID = "https://rootstock.dev/contracts/cve-scan-export/v7/schema.json"
+CVE_SCAN_EXPORT_SCHEMA_ID = "https://rootstock.dev/contracts/cve-scan-export/v8/schema.json"
 
 _IDENTIFIER_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
 
@@ -121,6 +121,7 @@ def load_export(path: Path) -> CveScanExport:
 
 def validate_export(raw: object) -> CveScanExport:
     """Validate export metadata, node labels, ids, and relationship types."""
+    _reject_superseded_version(raw)
     try:
         _CVE_SCAN_SCHEMA_VALIDATOR.validate(raw)
     except ValidationError as exc:
@@ -154,6 +155,15 @@ def validate_export(raw: object) -> CveScanExport:
     )
 
 
+def _reject_superseded_version(raw: object) -> None:
+    """Say how to renew an old export instead of listing where it misses the schema."""
+    if isinstance(raw, dict) and raw.get("schema_version") == 7:
+        raise CveScanImportError(
+            "unsupported schema_version 7; export the run again with this version: "
+            "cve-scan export-rootstock <run directory>"
+        )
+
+
 def _export_metadata(raw: dict[object, object]) -> _ExportMetadata:
     """Validate schema and declared vocabularies before accepting payload records."""
     schema_version = _required_int(raw, "schema_version")
@@ -168,7 +178,7 @@ def _export_metadata(raw: dict[object, object]) -> _ExportMetadata:
     _validate_identifiers("node_types", node_types, CVE_SCAN_NODE_LABELS)
     _validate_identifiers("edge_vocabulary", edge_vocabulary, CVE_SCAN_EDGE_TYPES)
     if edge_vocabulary != CVE_SCAN_EDGE_TYPES:
-        raise CveScanImportError("edge_vocabulary must match the v7 contract vocabulary")
+        raise CveScanImportError("edge_vocabulary must match the v8 contract vocabulary")
 
     return _ExportMetadata(
         schema_version=schema_version,

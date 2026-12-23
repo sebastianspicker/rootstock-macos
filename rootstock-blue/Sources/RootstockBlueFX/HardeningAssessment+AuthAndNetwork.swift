@@ -142,15 +142,14 @@ extension HardeningAssessment {
     private static func isRiskyAuthorizationPlugin(_ event: EventEnvelope) -> Bool {
         let fields = event.fields
         let tags = (fields["persistence.risk_tags"] ?? "").lowercased()
-        return !tags.isEmpty || containsAny(tags, terms: ["unknown_vendor", "unsigned", "tmp_path"])
-            || containsAny((fields["auth.plugin_name"] ?? fields["persistence.label"] ?? "").lowercased(), terms: ["evil", "unknown"])
+        let name = (fields["auth.plugin_name"] ?? fields["persistence.label"] ?? "").lowercased()
+        return !tags.isEmpty || name.split { !$0.isLetter && !$0.isNumber }.contains("unknown")
     }
 
     private static func isAnomalousNetworkUsage(_ event: EventEnvelope) -> Bool {
         let fields = event.fields
         return containsAny((fields["net.risk_tags"] ?? "").lowercased(), terms: ["anomalous_egress", "high_volume", "suspicious_process"])
-            || containsAny((fields["net.usage.domain"] ?? "").lowercased(), terms: ["evil"])
-            || containsAny((fields["net.usage.process"] ?? "").lowercased(), terms: ["evil"])
+            || namesSuspectHost(fields["net.usage.domain"] ?? "")
     }
 
     private static func isUnsignedAssessment(_ event: EventEnvelope) -> Bool {
@@ -164,9 +163,7 @@ extension HardeningAssessment {
     private static func isRiskyKeychainMetadata(_ event: EventEnvelope) -> Bool {
         let fields = event.fields
         let tags = (fields["keychain.risk_tags"] ?? "").lowercased()
-        return !tags.isEmpty || containsAny(tags, terms: ["suspicious", "unexpected", "evil"])
-            || containsAny((fields["keychain.label"] ?? "").lowercased(), terms: ["evil"])
-            || containsAny((fields["keychain.access_group"] ?? "").lowercased(), terms: ["evil"])
+        return !tags.isEmpty
     }
 
     private static func isARDPostureEvent(_ event: EventEnvelope) -> Bool {
@@ -177,7 +174,7 @@ extension HardeningAssessment {
 
     private static func hasARDAllLocalUsers(_ event: EventEnvelope) -> Bool {
         let fields = event.fields
-        return [fields["ard.all_local_users"] == "true", containsAny((fields["ard.users"] ?? "").lowercased(), terms: ["all"]), fields["ard.allow_all_local_users"] == "true"].contains(true)
+        return [fields["ard.all_local_users"] == "true", (fields["ard.users"] ?? "").lowercased().split { ",;| ".contains($0) }.contains("all"), fields["ard.allow_all_local_users"] == "true"].contains(true)
     }
 
     private static func hasARDPostureMarker(_ event: EventEnvelope) -> Bool {

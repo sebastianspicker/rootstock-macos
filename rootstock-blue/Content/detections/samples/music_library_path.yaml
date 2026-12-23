@@ -1,7 +1,7 @@
 id: sample.music_library_path
 title: Music / media library path residual surface present
-severity: high
-description: Music library path markers indicate IR surface.
+severity: low
+description: Music library path markers indicate IR surface. Presence marker: every music.library record matches.
 attack_techniques:
   - T1005
   - T1083

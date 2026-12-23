@@ -34,10 +34,10 @@ public struct IdentityEDRClusterCheck: Check {
         guard idOn else { return nil }
 
         let mdm = state.mdm
+        // Uncollected or unreadable management state is unknown, not thin.
         let thinMDM =
-            mdm == nil
-            || mdm?.enrolled == false
-            || (mdm?.pppcPolicyPresent != true && (mdm?.vendorHints.isEmpty ?? true))
+            mdm != nil && mdm?.managedPreferencesDenied != true
+            && mdm?.pppcPolicyPresent != true && mdm?.vendorHints.isEmpty == true
 
         guard thinMDM else { return nil }
 
@@ -66,17 +66,14 @@ public struct IdentityEDRClusterCheck: Check {
 
     /// No security-product path hits while remote access is indicated.
     private static func noEDRWithRemote(state: CollectedState) -> Finding? {
-        let present = state.securityProducts.filter(\.present)
-        // Fire when products list empty or all absent.
-        let noEDR = present.isEmpty
-        guard noEDR else { return nil }
+        guard sensorPresence(state) == .none else { return nil }
 
         let remote =
             state.network?.remoteLoginSSH == true
             || state.network?.screenSharingARD == true
         guard remote else { return nil }
 
-        return Finding(id: "\(id).no_edr_with_remote", title: "Identity/EDR cluster: no EDR path hits with remote access enabled", severity: .medium, category: .securityProduct, resolution: .init(evidence: [
+        return Finding(id: "\(id).no_edr_with_remote", title: "Identity/EDR cluster: no EDR path hits with remote access enabled", severity: .info, category: .securityProduct, resolution: .init(evidence: [
                 Evidence(
                     type: "edr",
                     detail: "securityProductsPresent=0 catalog=\(state.securityProducts.count)"

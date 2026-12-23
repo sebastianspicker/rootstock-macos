@@ -38,7 +38,7 @@ public struct IDeviceBackupParser: ArtifactParser {
         ] {
             if let url = root.firstExisting([rel]) {
                 if seen.insert(url) {
-                    events.append(contentsOf: parseFile(at: url))
+                    events.append(contentsOf: parseFile(at: url, root: root))
                 }
             }
         }
@@ -47,9 +47,9 @@ public struct IDeviceBackupParser: ArtifactParser {
 
     private func discoveredBackupEvents(_ root: ArtifactRoot, seen: inout PathDeduper) -> [EventEnvelope] {
         var events: [EventEnvelope] = []
-        for url in root.enumerate(matching: isBackupFile) where isBackupLocation(url) {
+        for url in root.enumerate(matching: isBackupFile) where isBackupLocation(url, root: root) {
             if seen.insert(url) {
-                events.append(contentsOf: parseFile(at: url))
+                events.append(contentsOf: parseFile(at: url, root: root))
             }
         }
         return events
@@ -59,30 +59,22 @@ public struct IDeviceBackupParser: ArtifactParser {
         ["idevice_backups.json", "mobile_sync_backups.json", "backup_inventory.json", "idevice_backups.jsonl", "Info.plist.json"].contains(url.lastPathComponent)
     }
 
-    private func isBackupLocation(_ url: URL) -> Bool {
-        url.lastPathComponent != "Info.plist.json" || url.path.contains("MobileSync") || url.path.contains("Backup")
+    private func isBackupLocation(_ url: URL, root: ArtifactRoot) -> Bool {
+        url.lastPathComponent != "Info.plist.json" || root.relativePath(url).contains("MobileSync") || root.relativePath(url).contains("Backup")
     }
 
-    private func parseFile(at url: URL) -> [EventEnvelope] {
-        if url.pathExtension == "jsonl" {
-            return parseJSONL(at: url)
-        }
-        return ArtifactIO.jsonDictionaryEntries(
+    private func parseFile(at url: URL, root: ArtifactRoot) -> [EventEnvelope] {
+        ArtifactIO.exportEntries(
             contentsOf: url,
             nestedKeys: ["backups", "items", "devices"],
             identityKeys: ["device_name", "DeviceName", "encrypted", "IsEncrypted"]
-        ).compactMap { makeEvent(from: $0, sourceURL: url) }
+        ).compactMap { makeEvent(from: $0, sourceURL: url, root: root) }
     }
 
-    private func parseJSONL(at url: URL) -> [EventEnvelope] {
-        ArtifactIO.jsonlDictionaries(contentsOf: url)
-            .compactMap { makeEvent(from: $0, sourceURL: url) }
-    }
-
-    private func makeEvent(from item: [String: Any], sourceURL: URL) -> EventEnvelope? {
-        guard let details = backupDetails(item, sourceURL: sourceURL) else { return nil }
+    private func makeEvent(from item: [String: Any], sourceURL: URL, root: ArtifactRoot) -> EventEnvelope? {
+        guard let details = backupDetails(item, sourceURL: sourceURL, root: root) else { return nil }
         let risks = backupRisks(item, details: details)
-        return EventEnvelope(
+        return parsedEvent(
             identity: EventEnvelope.Identity(
                 kind: "backup.idevice",
                 label: "IDEVICEBACKUP"
@@ -101,7 +93,7 @@ public struct IDeviceBackupParser: ArtifactParser {
         )
     }
 
-    private func backupDetails(_ item: [String: Any], sourceURL: URL) -> BackupDetails? {
+    private func backupDetails(_ item: [String: Any], sourceURL: URL, root: ArtifactRoot) -> BackupDetails? {
         let deviceName = firstString(item, keys: ["device_name", "DeviceName", "name"])
         let encrypted = firstBool(item, keys: ["encrypted", "IsEncrypted", "is_encrypted"])
         let lastBackup = firstString(item, keys: ["last_backup", "LastBackupDate", "timestamp"])
@@ -112,8 +104,8 @@ public struct IDeviceBackupParser: ArtifactParser {
             iosVersion: firstString(item, keys: ["ios_version", "ProductVersion"]),
             udidMarker: marker(firstString(item, keys: ["udid_marker", "UniqueDeviceID", "udid"])),
             path: firstString(item, keys: ["backup_path", "path"]),
-            user: stringish(item["user"]) ?? inferUser(from: sourceURL.path) ?? "",
-            eventTime: parseDate(item["last_backup"] ?? item["LastBackupDate"] ?? item["timestamp"]) ?? Date(timeIntervalSince1970: 0)
+            user: stringish(item["user"]) ?? root.user(of: sourceURL) ?? "",
+            eventTime: firstDate(item["last_backup"], item["LastBackupDate"], item["timestamp"]) ?? Date(timeIntervalSince1970: 0)
         )
     }
 
@@ -125,7 +117,7 @@ public struct IDeviceBackupParser: ArtifactParser {
         var risks = stringish(item["risk_tags"])?.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) } ?? []
         if details.encrypted == false, !risks.contains("unencrypted_backup") { risks.append("unencrypted_backup") }
         if details.encrypted == true, !risks.contains("encrypted_backup") { risks.append("encrypted_backup") }
-        if details.deviceName.lowercased().contains("evil"), !risks.contains("suspicious_device") { risks.append("suspicious_device") }
+        if namesSuspectWord(details.deviceName, ["evil"]), !risks.contains("suspicious_device") { risks.append("suspicious_device") }
         return risks
     }
 

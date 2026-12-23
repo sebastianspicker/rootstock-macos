@@ -11,7 +11,8 @@ WITH ka,
      [et IN ka.permitted_enc_types WHERE et CONTAINS 'des' OR et CONTAINS 'rc4' OR et CONTAINS 'arcfour'] AS weak_types
 WHERE size(weak_types) > 0
    OR ka.is_forwardable = true
-RETURN ka.path                    AS config_path,
+RETURN ka.hostname                AS hostname,
+       ka.path                    AS config_path,
        ka.default_realm           AS default_realm,
        ka.permitted_enc_types     AS permitted_enc_types,
        weak_types                 AS weak_enc_types,

@@ -41,7 +41,7 @@ public struct BasicInfoParser: ArtifactParser {
             }
         }
 
-        return events
+        return root.inEvidence(events)
     }
 
     private func parseSystemVersion(at url: URL, root: ArtifactRoot) -> EventEnvelope? {
@@ -56,7 +56,7 @@ public struct BasicInfoParser: ArtifactParser {
         let computer = discoverComputerName(root: root) ?? ""
         let hostKey = computer.isEmpty ? "os=\(product)|\(version)|\(build)" : "name=\(computer)"
 
-        return EventEnvelope(
+        return parsedEvent(
             identity: EventEnvelope.Identity(
                 kind: "host.basic_info",
                 label: "BASICINFO"
@@ -92,7 +92,7 @@ public struct BasicInfoParser: ArtifactParser {
         guard !computer.isEmpty || !hostName.isEmpty || !localHost.isEmpty else { return nil }
 
         let key = computer.isEmpty ? (hostName.isEmpty ? localHost : hostName) : computer
-        return EventEnvelope(
+        return parsedEvent(
             identity: EventEnvelope.Identity(
                 kind: "host.identity",
                 label: "BASICINFO"

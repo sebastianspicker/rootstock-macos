@@ -15,7 +15,7 @@ public struct SavedStateParser: ArtifactParser {
         var seen = PathDeduper()
         var events = parseKnownStateFiles(root: root, seen: &seen)
         events.append(contentsOf: parseSavedStateDirectories(root: root, seen: &seen))
-        return events
+        return root.inEvidence(events)
     }
 
     private func parseKnownStateFiles(root: ArtifactRoot, seen: inout PathDeduper) -> [EventEnvelope] {
@@ -44,26 +44,26 @@ public struct SavedStateParser: ArtifactParser {
         root: ArtifactRoot,
         seen: inout PathDeduper
     ) -> [EventEnvelope] {
-        root.enumerate(matching: isSavedStateArtifact).compactMap { url in
-            savedStateDirectoryEvent(for: url, seen: &seen)
+        root.enumerate(matching: { isSavedStateArtifact($0, root: root) }).compactMap { url in
+            savedStateDirectoryEvent(for: url, root: root, seen: &seen)
         }
     }
 
-    private func isSavedStateArtifact(_ url: URL) -> Bool {
-        url.path.contains("Saved Application State")
+    private func isSavedStateArtifact(_ url: URL, root: ArtifactRoot) -> Bool {
+        root.relativePath(url).contains("Saved Application State")
             && (url.lastPathComponent.hasSuffix(".savedState")
                 || url.lastPathComponent == "windows.plist"
                 || url.lastPathComponent == "data.data")
     }
 
-    private func savedStateDirectoryEvent(for url: URL, seen: inout PathDeduper) -> EventEnvelope? {
-        guard let stateURL = savedStateDirectory(containing: url) else { return nil }
+    private func savedStateDirectoryEvent(for url: URL, root: ArtifactRoot, seen: inout PathDeduper) -> EventEnvelope? {
+        guard let stateURL = savedStateDirectory(containing: url, root: root) else { return nil }
         let key = "savedstate-dir:" + ArtifactRoot.pathKey(stateURL)
         guard seen.insert(pathKey: key) else { return nil }
 
         let bundleHint = stateURL.lastPathComponent.replacingOccurrences(of: ".savedState", with: "")
         let path = ArtifactRoot.pathKey(stateURL)
-        return EventEnvelope(
+        return parsedEvent(
             identity: EventEnvelope.Identity(
                 kind: "app.saved_state",
                 label: "SAVEDSTATE"
@@ -90,9 +90,9 @@ public struct SavedStateParser: ArtifactParser {
         )
     }
 
-    private func savedStateDirectory(containing url: URL) -> URL? {
+    private func savedStateDirectory(containing url: URL, root: ArtifactRoot) -> URL? {
         if url.lastPathComponent.hasSuffix(".savedState") { return url }
-        guard url.path.contains(".savedState") else { return nil }
+        guard root.relativePath(url).contains(".savedState") else { return nil }
 
         var current = url
         while !current.lastPathComponent.hasSuffix(".savedState"), current.path != "/" {
@@ -138,14 +138,14 @@ public struct SavedStateParser: ArtifactParser {
             }
         }
 
-        return EventEnvelope(
+        return parsedEvent(
             identity: EventEnvelope.Identity(
                 kind: "app.saved_state",
                 label: "SAVEDSTATE"
             ),
             capture: EventEnvelope.Capture(
                 source: .parser,
-                eventTime: parseDate(item["last_restored"] ?? item["mtime"]) ?? Date(timeIntervalSince1970: 0),
+                eventTime: firstDate(item["last_restored"], item["mtime"]) ?? Date(timeIntervalSince1970: 0),
                 collectedAt: Date()
             ),
             payload: EventEnvelope.Payload(
@@ -184,7 +184,7 @@ public struct SavedStateParser: ArtifactParser {
     }
 
     private func isSuspiciousBundle(_ bundle: String) -> Bool {
-        ["evil", "implant", "malware"].contains(where: bundle.contains)
+        namesSuspectWord(bundle, ["evil", "implant", "malware"])
     }
 
     private func isTemporaryPath(_ path: String) -> Bool {

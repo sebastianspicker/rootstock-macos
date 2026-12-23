@@ -10,11 +10,12 @@
 MATCH (:Application {bundle_id: 'attacker.payload'})-[inj:CAN_INJECT_INTO]->(app:Application)
 MATCH (app)-[fw:HAS_FIREWALL_RULE]->(f:FirewallPolicy)
 WHERE fw.allow_incoming = true
-WITH app, collect(DISTINCT inj.method) AS injection_methods
+WITH app, f.hostname AS hostname, collect(DISTINCT inj.method) AS injection_methods
 OPTIONAL MATCH (app)-[:HAS_TCC_GRANT {allowed: true}]->(t:TCC_Permission)
-WITH app, injection_methods,
+WITH app, hostname, injection_methods,
      collect(DISTINCT t.display_name) AS tcc_permissions
-RETURN app.name                       AS app_name,
+RETURN hostname,
+       app.name                       AS app_name,
        app.bundle_id                  AS bundle_id,
        app.path                       AS path,
        app.team_id                    AS team_id,

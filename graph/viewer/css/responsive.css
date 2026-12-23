@@ -35,9 +35,6 @@
   #risk-posture {
     grid-column: 2;
   }
-  .coverage-metric {
-    display: none;
-  }
   #graph-container {
     grid-column: 2;
   }
@@ -121,9 +118,6 @@
   }
   .risk-summary {
     min-width: 0;
-  }
-  .coverage-metric {
-    display: none;
   }
   #sidebar {
     order: 2;

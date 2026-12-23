@@ -58,7 +58,7 @@ public enum FamilyOpenExporter: Sendable {
             "edges": edges,
         ]
         // The v1 schema allows extra top-level keys; only set when a cap cut items.
-        if findings.count > maxFindings || state.launchAgents.count > maxLaunchItems { export["truncated"] = true }
+        if findings.count > maxFindings || launchEntries(state).count > maxLaunchItems { export["truncated"] = true }
         return export
     }
 
@@ -67,8 +67,13 @@ public enum FamilyOpenExporter: Sendable {
         [("SIP", protections.sipEnabled), ("Gatekeeper", protections.gatekeeperEnabled), ("FileVault", protections.fileVaultOn)].forEach { appendProtection(name: $0.0, enabled: $0.1, hostId: hostId, nodes: &nodes, edges: &edges, seen: &seen) }
     }
 
+    private static func launchEntries(_ state: CollectedState) -> [LaunchAgentEntry] {
+        // The user's folder is writable without root, so it must not push root items past the cap.
+        state.launchDaemons + state.systemLaunchAgents + state.launchAgents
+    }
+
     private static func appendLaunchItems(_ state: CollectedState, hostId: String, nodes: inout [[String: Any]], edges: inout [[String: String]], seen: inout Set<String>) {
-        for item in state.launchAgents.prefix(maxLaunchItems) {
+        for item in launchEntries(state).prefix(maxLaunchItems) {
             let label = nonEmpty(item.label) ?? item.path
             let program = item.programArguments.first ?? ""
             let id = nodeID(type: "LaunchItem", rawKey: [label, item.path, program].joined(separator: "\u{1F}"))
@@ -87,7 +92,7 @@ public enum FamilyOpenExporter: Sendable {
         }
     }
 
-    /// Writes the export and returns the number of Finding nodes written and whether a cap cut items.
+    /// Writes the export; returns the Finding nodes written, the launch items cut, and whether any cap cut.
     @discardableResult
     public static func writeJSON(
         findings: [Finding],
@@ -95,7 +100,7 @@ public enum FamilyOpenExporter: Sendable {
         to url: URL,
         scopeName: String = "rootstock-red-assess",
         scanProfile: String = "standard"
-    ) throws -> (findings: Int, truncated: Bool) {
+    ) throws -> (findings: Int, launchItemsCut: Int, truncated: Bool) {
         let dict = build(
             findings: findings,
             state: state,
@@ -105,7 +110,8 @@ public enum FamilyOpenExporter: Sendable {
         let data = try JSONSerialization.data(withJSONObject: dict, options: [.prettyPrinted, .sortedKeys])
         try data.write(to: url, options: .atomic)
         let written = (dict["nodes"] as? [[String: Any]] ?? []).filter { $0["type"] as? String == "Finding" }.count
-        return (written, dict["truncated"] as? Bool ?? false)
+        let cut = max(0, launchEntries(state).count - maxLaunchItems)
+        return (written, cut, dict["truncated"] as? Bool ?? false)
     }
 
     private static func appendProtection(

@@ -7,6 +7,8 @@ Extracted from viewer.py to keep layout logic separate from HTML generation.
 from __future__ import annotations
 
 import math
+import time
+from collections.abc import Callable
 
 from .viewer_quadtree import apply_tree_repulsion
 
@@ -208,7 +210,10 @@ def _simulate_layout(
     width: float,
     height: float,
     iterations: int,
+    time_budget: float | None = None,
+    on_iteration: Callable[[], None] | None = None,
 ) -> None:
+    started = time.monotonic()
     repulsion = 800.0
     attraction = 0.005
     center_pull = 0.01
@@ -219,7 +224,12 @@ def _simulate_layout(
 
     settled = 0
     for iteration in range(iterations):
-        temp = 1.0 - iteration / iterations
+        spent = _budget_spent(started, time_budget)
+        if iteration and spent >= 1.0:
+            break
+        # The second half of the budget cools the layout faster, so a large graph
+        # still settles; faster runs stay identical from one run to the next.
+        temp = 1.0 - max(iteration / iterations, 2 * spent - 1.0, 0.0)
         fx = [0.0] * len(nodes)
         fy = [0.0] * len(nodes)
         _apply_repulsion(nodes, fx, fy, repulsion * (0.3 + 0.7 * temp), min_dist)
@@ -227,8 +237,17 @@ def _simulate_layout(
         _apply_centering(nodes, fx, fy, width, height, center_pull)
         displacement = _apply_velocity(nodes, vx, vy, fx, fy, damping, 50.0 * temp + 1.0)
         settled = settled + 1 if displacement < 0.1 else 0
+        if on_iteration:
+            on_iteration()
         if iteration + 1 >= 20 and settled >= 10:
             break
+
+
+def _budget_spent(started: float, time_budget: float | None) -> float:
+    """Fraction of the time budget used, 0 without a budget."""
+    if time_budget is None:
+        return 0.0
+    return min(1.0, (time.monotonic() - started) / time_budget) if time_budget > 0 else 1.0
 
 
 def _clamp_positions(nodes: list[dict], width: float, height: float) -> None:
@@ -244,11 +263,14 @@ def compute_layout(
     width: float = 2000.0,
     height: float = 2000.0,
     iterations: int = 300,
+    time_budget: float | None = None,
+    on_iteration: Callable[[], None] | None = None,
 ) -> None:
     """
     Compute force-directed layout positions in-place. Sets 'x' and 'y' on each node.
     Simple iterative approach: repulsive charge between all nodes (approximated),
-    attractive spring along edges, and centering force.
+    attractive spring along edges, and centering force. ``time_budget`` (seconds)
+    ends the simulation early; at least one iteration runs.
     """
     n = len(nodes)
     if n == 0:
@@ -260,5 +282,6 @@ def compute_layout(
     jitter = _LayoutJitter()
     _initialize_positions(nodes, width, height, jitter)
     _position_kind_clusters(nodes, width, height, jitter)
-    _simulate_layout(nodes, _edge_pairs(nodes, edges), width, height, iterations)
+    pairs = _edge_pairs(nodes, edges)
+    _simulate_layout(nodes, pairs, width, height, iterations, time_budget, on_iteration)
     _clamp_positions(nodes, width, height)

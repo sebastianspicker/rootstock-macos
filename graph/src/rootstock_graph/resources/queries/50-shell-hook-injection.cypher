@@ -9,11 +9,17 @@
 // ATT&CK: T1546.004
 
 MATCH (u:User)-[r:CAN_INJECT_SHELL]->(cf:CriticalFile {category: 'shell_hook'})
+OPTIONAL MATCH (cf)-[f:FOUND_ON]->(c:Computer)
+WHERE f.scan_id = r.scan_id
 OPTIONAL MATCH (u)-[:HAS_SESSION]->(s:LoginSession)
+WITH u, c, cf, f,
+     collect(DISTINCT s.session_type)    AS active_session_types,
+     count(DISTINCT s)                   AS active_session_count
 RETURN u.name                              AS username,
+       coalesce(c.hostname, u.hostname)    AS host,
        cf.path                             AS shell_hook_path,
-       cf.mode                             AS permissions,
-       cf.owner                            AS file_owner,
-       collect(DISTINCT s.session_type)    AS active_session_types,
-       size(collect(DISTINCT s))           AS active_session_count
-ORDER BY active_session_count DESC, u.name
+       f.mode                              AS permissions,
+       f.owner                             AS file_owner,
+       active_session_types,
+       active_session_count
+ORDER BY active_session_count DESC, username, host

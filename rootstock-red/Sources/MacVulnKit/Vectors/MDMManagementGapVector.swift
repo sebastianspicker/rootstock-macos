@@ -30,15 +30,9 @@ public struct MDMManagementGapVector: Check {
         var any: Bool { [remote, weakProtections, highValue, inject].contains(true) }
     }
 
+    /// Only a collected state with nothing that names or suggests management counts.
     private static func isUnmanaged(_ mdm: MDMState) -> Bool {
-        let noVendors = mdm.vendorHints.isEmpty
-        let noProfiles = (mdm.profileFileCount ?? 0) == 0 && mdm.managedPreferenceNames.isEmpty
-        let noPPPC = mdm.pppcPolicyPresent != true
-        return [
-            mdm.enrolled == false,
-            mdm.enrolled == nil && noVendors && noProfiles,
-            noVendors && noPPPC && noProfiles,
-        ].contains(true)
+        mdm.looksUnmanaged && mdm.pppcPolicyPresent != true && mdm.profileFileCount == 0
     }
 
     private static func supportingSignals(_ state: CollectedState) -> SupportingSignals {
@@ -61,14 +55,14 @@ public struct MDMManagementGapVector: Check {
     }
 
     private static func finding(mdm: MDMState, signals: SupportingSignals) -> Finding {
-        let presentation = Self.presentation(mdm: mdm, signals: signals)
-        return Finding(id: Self.id, title: presentation.title, severity: presentation.severity, category: .mdm, resolution: .init(evidence: evidence(mdm: mdm, signals: signals), attackTechniques: ["T1082", "T1562", "T1078", "T1204"], remediation: [
+        // A personal Mac legitimately has no MDM; the settings behind the signals are rated by their owners.
+        return Finding(id: Self.id, title: title(signals), severity: .info, category: .mdm, resolution: .init(evidence: evidence(mdm: mdm, signals: signals), attackTechniques: ["T1082", "T1562", "T1078", "T1204"], remediation: [
                 "Enroll unmanaged high-value hosts into MDM/ABM where policy requires it",
                 "Deploy PPPC / TCC configuration-profile policy for approved tools only",
                 "Disable unnecessary Remote Login / Screen Sharing when not managed",
                 "OPSEC: path heuristics for MDM are quiet; do not run jamf recon storms from assess",
             ], falsePositiveNotes: "Personal Macs legitimately lack MDM. Path/vendor heuristics miss some UEM products; "
-                + "confirm with profiles list / business inventory before treating as critical."), runtime: .init(confidence: mdm.enrolled == false ? .medium : .low, dryRunSafe: true, opsecScore: 14, esfExpected: ["OPEN"]))
+                + "confirm with profiles list / business inventory before treating as critical."), runtime: .init(confidence: .low, dryRunSafe: true, opsecScore: 14, esfExpected: ["OPEN"]))
     }
 
     private static func evidence(mdm: MDMState, signals: SupportingSignals) -> [Evidence] {
@@ -112,16 +106,10 @@ public struct MDMManagementGapVector: Check {
         ].compactMap { $0 }
     }
 
-    private static func presentation(mdm: MDMState, signals: SupportingSignals) -> (
-        severity: Severity, title: String
-    ) {
-        if mdm.enrolled == false && [signals.remote, signals.weakProtections].contains(true) {
-            return (.medium, "MDM management gap: not enrolled with elevated host attack surface")
-        }
-        if mdm.pppcPolicyPresent != true && signals.highValue {
-            return (.medium, "MDM/PPPC gap: no PPPC policy signal with high-value data surface")
-        }
-        return (.low, "MDM posture thin or absent with supporting path-to-impact signals")
+    private static func title(_ signals: SupportingSignals) -> String {
+        signals.highValue
+            ? "MDM/PPPC gap: no PPPC policy signal with high-value data surface"
+            : "MDM posture thin or absent with supporting path-to-impact signals"
     }
 
     private static func describeInt(_ value: Int?) -> String {

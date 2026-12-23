@@ -68,7 +68,7 @@
   color: var(--on-severity);
 }
 
-/* Workspace header: title, severity summary, caveat, evidence coverage */
+/* Workspace header: title, severity summary, caveat */
 #risk-posture {
   grid-column: 2;
   grid-row: 1;
@@ -152,45 +152,6 @@
   font-size: var(--size-2);
   text-wrap: pretty;
 }
-.coverage-metric {
-  display: inline-flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  padding: 0;
-  border-right: 0;
-}
-.coverage-metric > span:first-of-type {
-  order: 1;
-  color: var(--subtle);
-  font: 600 var(--size-1) / 1.2 var(--font-ui);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-.coverage-metric strong {
-  order: 2;
-  color: var(--text);
-  font: 500 var(--size-2) / 1.2 var(--font-mono);
-  font-variant-numeric: tabular-nums;
-}
-.coverage-metric .coverage-track {
-  order: 3;
-  display: block;
-  width: 64px;
-  height: 4px;
-  overflow: hidden;
-  border-radius: 2px;
-  background: var(--rule);
-}
-.coverage-track > span {
-  display: block;
-  width: 0;
-  height: 100%;
-  background: var(--muted);
-  transition: width var(--duration) var(--ease);
-}
-
 /* Workspace panels (Triage, Paths, Queries) cover the canvas */
 .workspace-panel {
   position: absolute;

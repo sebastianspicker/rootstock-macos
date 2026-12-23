@@ -7,17 +7,9 @@ import Darwin
 #endif
 extension HostIRPosture {
     static func offlineSystemExtensions(root: ArtifactRoot) -> [EventEnvelope] {
-        guard !securityPostureListsSystemExtensions(root: root),
-              let marker = root.firstExisting(["Library/SystemExtensions", "Library/SystemExtensions/db.plist"]) else { return [] }
+        guard let marker = root.firstExisting(["Library/SystemExtensions", "Library/SystemExtensions/db.plist"]) else { return [] }
         let childEvents = systemExtensionChildEvents(marker: marker, root: root)
         return childEvents.isEmpty ? [systemExtensionMarkerEvent(marker)] : childEvents
-    }
-
-    private static func securityPostureListsSystemExtensions(root: ArtifactRoot) -> Bool {
-        guard let url = root.firstExisting(["Library/Preferences/security_posture.json"]),
-              let json = ArtifactIO.jsonDict(contentsOf: url),
-              let extensions = json["system_extensions"] as? [Any] else { return false }
-        return !extensions.isEmpty
     }
 
     private static func systemExtensionChildEvents(marker: URL, root: ArtifactRoot) -> [EventEnvelope] {
@@ -28,30 +20,22 @@ extension HostIRPosture {
     private static func systemExtensionEvent(_ child: URL) -> EventEnvelope {
         let name = child.lastPathComponent
         let path = ArtifactRoot.pathKey(child)
-        return EventEnvelope(
-            identity: EventEnvelope.Identity(kind: "ir.posture.system_extension", label: "IRPOSTURE"),
-            capture: EventEnvelope.Capture(source: .collect, eventTime: Date(), collectedAt: Date()),
-            payload: EventEnvelope.Payload(
-                entityRefs: [EntityID(kind: .host, value: "sysext=\(name)"), .file(path: path)],
-                properties: ["ir.mode": "offline", "protection.name": "SystemExtension", "protection.enabled": "present", "sysext.name": name, "sysext.state": "present", "protection.marker_path": path, "protection.note": "Offline SystemExtensions path presence; team ID / activation unknown", FieldTaxonomy.filePath: path, FieldTaxonomy.eventType: "ir.posture.system_extension"],
-                provenance: path,
-                confidence: 0.65
-            )
-        )
+        return postureEvent("ir.posture.system_extension", payload: EventEnvelope.Payload(
+            entityRefs: [EntityID(kind: .host, value: "sysext=\(name)"), .file(path: path)],
+            properties: ["ir.mode": "offline", "protection.name": "SystemExtension", "protection.enabled": "present", "sysext.name": name, "sysext.state": "present", "protection.marker_path": path, "protection.note": "Offline SystemExtensions path presence; team ID / activation unknown", FieldTaxonomy.filePath: path, FieldTaxonomy.eventType: "ir.posture.system_extension"],
+            provenance: path,
+            confidence: 0.65
+        ))
     }
 
     private static func systemExtensionMarkerEvent(_ marker: URL) -> EventEnvelope {
         let path = ArtifactRoot.pathKey(marker)
-        return EventEnvelope(
-            identity: EventEnvelope.Identity(kind: "ir.posture.system_extension", label: "IRPOSTURE"),
-            capture: EventEnvelope.Capture(source: .collect, eventTime: Date(), collectedAt: Date()),
-            payload: EventEnvelope.Payload(
-                entityRefs: [EntityID(kind: .host, value: "sysext=marker"), .file(path: path)],
-                properties: ["ir.mode": "offline", "protection.name": "SystemExtension", "protection.enabled": "present", "sysext.name": "unknown", "sysext.state": "marker", "protection.marker_path": path, "protection.note": "SystemExtensions tree present offline", FieldTaxonomy.filePath: path, FieldTaxonomy.eventType: "ir.posture.system_extension"],
-                provenance: path,
-                confidence: 0.6
-            )
-        )
+        return postureEvent("ir.posture.system_extension", payload: EventEnvelope.Payload(
+            entityRefs: [EntityID(kind: .host, value: "sysext=marker"), .file(path: path)],
+            properties: ["ir.mode": "offline", "protection.name": "SystemExtension", "protection.enabled": "present", "sysext.name": "unknown", "sysext.state": "marker", "protection.marker_path": path, "protection.note": "SystemExtensions tree present offline", FieldTaxonomy.filePath: path, FieldTaxonomy.eventType: "ir.posture.system_extension"],
+            provenance: path,
+            confidence: 0.6
+        ))
     }
 
     /// emit explicit `ard.all_local_users` when RemoteManagement plist sets ARD_AllLocalUsers.
@@ -71,20 +55,19 @@ extension HostIRPosture {
         }
         guard let dictionary = ArtifactIO.plistDict(contentsOf: marker),
               let allUsers = boolish(dictionary["ARD_AllLocalUsers"]) else { return nil }
-        let enabled = boolish(dictionary["ScreenSharingEnabled"]) ?? boolish(dictionary["LoadRemoteManagementMenuExtra"]) ?? allUsers
-        return (allUsers, enabled)
+        return (allUsers, statedRemoteManagement(dictionary))
     }
 
     private static func ardMarkerEvent(marker: URL, enabled: Bool?) -> EventEnvelope {
-        let active = enabled ?? true
+        let state = enabled.map { $0 ? "true" : "false" } ?? "unknown"
         let path = ArtifactRoot.pathKey(marker)
         var fields: [String: String] = [
             "ir.mode": "offline",
             "protection.name": "RemoteManagement",
-            "protection.enabled": active ? "true" : "false",
+            "protection.enabled": state,
             "remote.service": "ard",
-            "remote.enabled": active ? "true" : "false",
-            "ard.enabled": active ? "true" : "false",
+            "remote.enabled": state,
+            "ard.enabled": state,
             "ard.all_local_users": "true",
             "protection.marker_path": path,
             "protection.source": marker.lastPathComponent,
@@ -92,39 +75,44 @@ extension HostIRPosture {
             FieldTaxonomy.eventType: "ir.posture.remote_access",
         ]
         fields[FieldTaxonomy.remoteService] = "ard"
-        fields[FieldTaxonomy.remoteEnabled] = active ? "true" : "false"
-        return EventEnvelope(
-            identity: EventEnvelope.Identity(kind: "ir.posture.remote_access", label: "IRPOSTURE"),
-            capture: EventEnvelope.Capture(source: .collect, eventTime: Date(), collectedAt: Date()),
-            payload: EventEnvelope.Payload(entityRefs: [EntityID(kind: .host, value: "remote=ard|all_local_users")], properties: fields, provenance: path, confidence: 0.9)
-        )
+        fields[FieldTaxonomy.remoteEnabled] = state
+        return postureEvent("ir.posture.remote_access", payload: EventEnvelope.Payload(entityRefs: [EntityID(kind: .host, value: "remote=ard|all_local_users")], properties: fields, provenance: path, confidence: 0.9))
     }
 
     static func offlineRemoteAccessSignals(root: ArtifactRoot) -> [EventEnvelope] {
-        let hasPosture = root.exists("Library/Preferences/security_posture.json")
-        return [
-            remoteManagementMarkerEvent(root: root, hasPosture: hasPosture),
-            screenSharingMarkerEvent(root: root, hasPosture: hasPosture),
+        [
+            remoteManagementMarkerEvent(root: root),
+            remoteManagementFlagEvent(root: root),
+            screenSharingMarkerEvent(root: root),
         ].compactMap { $0 }
     }
 
-    private static func remoteManagementMarkerEvent(root: ArtifactRoot, hasPosture: Bool) -> EventEnvelope? {
-        guard let marker = root.firstExisting(["Library/Preferences/com.apple.RemoteManagement.plist", "Library/Preferences/com.apple.RemoteDesktop.plist"]),
-              !hasPosture || rootPostureMissingBool(root, key: "remote_management_enabled") else { return nil }
+    private static func remoteManagementMarkerEvent(root: ArtifactRoot) -> EventEnvelope? {
+        guard let marker = root.firstExisting(["Library/Preferences/com.apple.RemoteManagement.plist", "Library/Preferences/com.apple.RemoteDesktop.plist"]) else { return nil }
         let enabled = remoteManagementEnabled(marker)
         let path = ArtifactRoot.pathKey(marker)
-        return remoteAccessEvent(name: "RemoteManagement", enabled: enabled == "unknown" ? "present" : enabled, mode: "offline", extra: ["protection.marker_path": path, "protection.source": "com.apple.RemoteManagement.plist", "protection.note": "Offline Remote Management prefs present"], rawRef: path, confidence: enabled == "unknown" ? 0.55 : 0.8)
+        return remoteAccessEvent(name: "RemoteManagement", enabled: enabled, mode: "offline", extra: ["protection.marker_path": path, "protection.source": "com.apple.RemoteManagement.plist", "protection.note": "Offline Remote Management prefs present"], rawRef: path, confidence: enabled == "unknown" ? 0.55 : 0.8)
+    }
+
+    /// launchd keeps the Remote Management agent alive while this file exists, whatever it holds.
+    private static func remoteManagementFlagEvent(root: ArtifactRoot) -> EventEnvelope? {
+        guard let flag = root.firstExisting(["Library/Application Support/Apple/Remote Desktop/RemoteManagement.launchd"]) else { return nil }
+        let path = ArtifactRoot.pathKey(flag)
+        return remoteAccessEvent(name: "RemoteManagement", enabled: "true", mode: "offline", extra: ["protection.marker_path": path, "protection.source": flag.lastPathComponent, "protection.note": "Remote Management flag file present"], rawRef: path, confidence: 0.9)
     }
 
     private static func remoteManagementEnabled(_ marker: URL) -> String {
         guard let dictionary = ArtifactIO.plistDict(contentsOf: marker),
-              let enabled = boolish(dictionary["ScreenSharingEnabled"]) ?? boolish(dictionary["ARD_AllLocalUsers"]) else { return "unknown" }
+              let enabled = statedRemoteManagement(dictionary) else { return "unknown" }
         return enabled ? "true" : "false"
     }
 
-    private static func screenSharingMarkerEvent(root: ArtifactRoot, hasPosture: Bool) -> EventEnvelope? {
-        guard let marker = root.firstExisting(["Library/Preferences/com.apple.screensharing.plist", "Library/Preferences/com.apple.screensharing.allowlist.plist", "Library/Preferences/com.apple.screensharing.agent.launchd.plist"]),
-              !hasPosture || rootPostureMissingBool(root, key: "screen_sharing_enabled") else { return nil }
+    private static func statedRemoteManagement(_ dictionary: [String: Any]) -> Bool? {
+        ARDParser.enabledKeys.lazy.compactMap { boolish(dictionary[$0]) }.first
+    }
+
+    private static func screenSharingMarkerEvent(root: ArtifactRoot) -> EventEnvelope? {
+        guard let marker = root.firstExisting(["Library/Preferences/com.apple.screensharing.plist", "Library/Preferences/com.apple.screensharing.allowlist.plist", "Library/Preferences/com.apple.screensharing.agent.launchd.plist"]) else { return nil }
         let path = ArtifactRoot.pathKey(marker)
         return remoteAccessEvent(name: "ScreenSharing", enabled: "present", mode: "offline", extra: ["protection.marker_path": path, "protection.source": marker.lastPathComponent, "protection.note": "Offline Screen Sharing prefs marker; live status unknown"], rawRef: path, confidence: 0.55)
     }

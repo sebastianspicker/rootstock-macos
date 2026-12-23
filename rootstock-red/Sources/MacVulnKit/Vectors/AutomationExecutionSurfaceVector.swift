@@ -43,6 +43,7 @@ private func automationFinding(for state: CollectedState) -> Finding? {
         let loud = isLoudAutomationSurface(state)
         return Self.finding(
             evidence: automationEvidence(state),
+            severity: .info,
             title: automationTitle(state, loud: loud),
             loud: loud
         )
@@ -83,8 +84,8 @@ private func automationFinding(for state: CollectedState) -> Finding? {
         return evidence
     }
 
-    private static func finding(evidence: [Evidence], title: String, loud: Bool) -> Finding {
-        Finding(id: Self.id, title: title, severity: loud ? .medium : .low, category: .tcc, resolution: .init(evidence: evidence, attackTechniques: ["T1059.002", "T1059", "T1559"], remediation: [
+    private static func finding(evidence: [Evidence], severity: Severity, title: String, loud: Bool) -> Finding {
+        Finding(id: Self.id, title: title, severity: severity, category: .tcc, resolution: .init(evidence: evidence, attackTechniques: ["T1059.002", "T1059", "T1559"], remediation: [
                 "Prefer quieter LOOBin planner entries over osascript for authorized discovery",
                 "Review Automation TCC grants in System Settings → Privacy & Security",
                 "Monitor osascript process trees and AppleEvents via EDR/ESF",

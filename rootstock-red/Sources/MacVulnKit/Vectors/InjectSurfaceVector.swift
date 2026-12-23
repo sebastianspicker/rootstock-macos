@@ -16,7 +16,7 @@ public struct InjectSurfaceVector: Check {
 
     public func evaluate(state: CollectedState, context: EvaluationContext) async throws -> [Finding] {
         let riskyHits = state.injectabilityHits.filter { !$0.riskFlags.isEmpty }
-        let weakDylibs = state.dylibRiskHits.filter { !$0.weakDylibs.isEmpty || !$0.notes.isEmpty }
+        let weakDylibs = state.dylibRiskHits.filter { !$0.weakDylibs.isEmpty }
         guard !riskyHits.isEmpty || !weakDylibs.isEmpty else { return [] }
 
         let highRisk = riskyHits.filter(Self.isHighRisk)
@@ -39,7 +39,7 @@ public struct InjectSurfaceVector: Check {
 
     private func evidence(for state: CollectedState, highRiskPresent: Bool) -> [Evidence] {
         let riskyHits = state.injectabilityHits.filter { !$0.riskFlags.isEmpty }
-        let weakDylibs = state.dylibRiskHits.filter { !$0.weakDylibs.isEmpty || !$0.notes.isEmpty }
+        let weakDylibs = state.dylibRiskHits.filter { !$0.weakDylibs.isEmpty }
         let highRisk = riskyHits.filter(Self.isHighRisk)
         var evidence: [Evidence] = [
             Evidence(
@@ -49,6 +49,7 @@ public struct InjectSurfaceVector: Check {
                     + "dylibRiskHits=\(weakDylibs.count)"
             ),
         ]
+        evidence += AppSampleEvidence.coverage(state)
         for hit in (highRiskPresent ? highRisk : riskyHits).prefix(25) {
             let hr = hit.hardenedRuntime.map { $0 ? "on" : "off" } ?? "unknown"
             evidence.append(
@@ -66,9 +67,7 @@ public struct InjectSurfaceVector: Check {
                 Evidence(
                     type: "weak_dylib_vector",
                     path: dylib.path,
-                    detail: dylib.weakDylibs.isEmpty
-                        ? dylib.notes.joined(separator: "; ")
-                        : "weak=\(dylib.weakDylibs.joined(separator: ","))"
+                    detail: "weak=\(dylib.weakDylibs.joined(separator: ","))"
                 )
             )
         }

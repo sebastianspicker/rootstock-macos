@@ -12,8 +12,7 @@ public struct ShellPluginManagerVector: Check {
         let b = s?.pluginDirPaths.count ?? 0
         let c = s?.shellInitPaths.count ?? 0
         let surface = s?.shellPluginSurfacePresent == true || a + b + c >= 2
-        let note = state.collectorNotes["collect.shell_plugin_manager"] != nil
-        guard surface || note else { return [] }
+        guard surface else { return [] }
         guard a >= 1 || b >= 1 else { return [] }
         let compound = RemoteCompoundSignals(state: state)
         var evidence: [Evidence] = [
@@ -24,12 +23,11 @@ public struct ShellPluginManagerVector: Check {
             evidence += VectorEvidence.notes(s.notes, type: "shell_plugin_manager_note", limit: 5)
         }
         evidence.append(Evidence(type: "honesty", detail: "Assess never installs oh-my-zsh plugins or rewrites shell init for persistence."))
-        let severity = compound.surfaceSeverity(pathPairCount: a + b)
-        return [Finding(id: Self.id, title: compound.remote ? "Shell plugin manager dual-use with remote amplifier" : "Shell plugin manager dual-use residual", severity: severity, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1546.004", "T1059.004", "T1546"], remediation: [
+        return [Finding(id: Self.id, title: compound.remote ? "Shell plugin manager dual-use with remote amplifier" : "Shell plugin manager dual-use residual", severity: .info, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1546.004", "T1059.004", "T1546"], remediation: [
                 "Inventory and baseline Shell plugin manager dual-use paths via MDM/EDR",
                 "Correlate unexpected co-presence with delivery timelines",
-                "Prioritize hosts with remote/FDA amplifiers",
+                "Prioritize hosts with remote access enabled",
                 "OPSEC: Rootstock Red never installs oh-my-zsh plugins or rewrites shell init for persistence",
-            ], falsePositiveNotes: "Stock paths often exist. Elevate multi-path co-presence with remote/FDA."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 25, esfExpected: ["OPEN", "READ", "EXEC"]))]
+            ], falsePositiveNotes: "Stock paths often exist. Only remote access raises them."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 25, esfExpected: ["OPEN", "READ", "EXEC"]))]
     }
 }

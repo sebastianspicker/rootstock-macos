@@ -18,6 +18,10 @@ export ROOTSTOCK_BLUE_ULS_BINARY=/path/to/unifiedlog_iterator
 rootstock-blue uls parse /path/to/system.logarchive --out /tmp/unifiedlogs.jsonl
 ```
 
+Blue runs the tool as `--mode log-archive --input <archive> --output <file>
+--format jsonl`. An empty result is an error, and Ctrl-C, SIGTERM or SIGHUP is passed on
+to the tool.
+
 `UnifiedLogsSidecar` launches the binary as a child process with Rootstock
 Blue's identity and access. Store it in a directory that unprivileged users
 cannot modify, and do not point the environment variable at an unreviewed

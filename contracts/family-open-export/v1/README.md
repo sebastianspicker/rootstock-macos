@@ -17,8 +17,8 @@ product-specific node field is required.
 
 Current version 1 producers derive every node ID as
 `<NodeType>:<readable-prefix>--<sha256>`. `readable-prefix` is the first 80
-ASCII letters, digits, dots, underscores, or hyphens from the canonical raw
-key, with every other character replaced by an underscore. `sha256` is the
+characters of the canonical raw key; every character that is not a Unicode
+letter or digit, dot, underscore, or hyphen is replaced by an underscore. `sha256` is the
 lowercase SHA-256 hex digest of that complete UTF-8 raw key. The digest is authoritative:
 the readable prefix is only a convenience for people reading the export. This
 keeps `a/b` and `a?b` distinct even though they produce the same prefix.

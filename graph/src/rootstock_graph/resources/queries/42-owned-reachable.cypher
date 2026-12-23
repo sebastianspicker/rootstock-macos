@@ -12,7 +12,10 @@ MATCH p = (src)-[:CAN_INJECT_INTO|CHILD_INHERITS_TCC|CAN_SEND_APPLE_EVENT|HAS_TC
 WHERE (target:TCC_Permission OR target:Keychain_Item OR target:XPC_Service)
   AND all(r IN relationships(p) WHERE type(r) <> 'HAS_TCC_GRANT' OR r.allowed)
 WITH DISTINCT src, target, min(length(p)) AS min_hops, labels(target)[0] AS target_type
-RETURN coalesce(src.name, src.bundle_id, '?')             AS owned_node,
+RETURN coalesce(src.hostname,
+                head([(src)-[:INSTALLED_ON]->(c:Computer) | c.hostname]),
+                target.hostname)                                  AS hostname,
+       coalesce(src.name, src.bundle_id, '?')             AS owned_node,
        target_type,
        coalesce(target.display_name, target.name, target.service, target.label, '?') AS target_name,
        min_hops

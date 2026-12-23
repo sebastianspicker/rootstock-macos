@@ -17,13 +17,10 @@ public struct DockPersistenceSurfaceVector: Check {
         let b = s?.recentItemsPaths.count ?? 0
         let c = s?.dockDbHints.count ?? 0
         let surface = s?.dockSurfacePresent == true || a + b + c >= 2
-        let note = state.collectorNotes["collect.dock_persistence_surface"] != nil
-        guard surface || note else { return [] }
+        guard surface else { return [] }
         guard a >= 1 || b >= 1 else { return [] }
 
-        let remote =
-            state.network?.remoteLoginSSH == true
-            || state.network?.screenSharingARD == true
+        let remote = remoteAccessEnabled(state)
         let fda = state.tcc?.fullDiskAccessLikely == true
 
         var evidence: [Evidence] = [
@@ -47,24 +44,16 @@ public struct DockPersistenceSurfaceVector: Check {
             )
         )
 
-        let severity: Severity
-        if remote && fda && a + b >= 3 {
-            severity = .high
-        } else if remote || fda || a + b >= 2 {
-            severity = .medium
-        } else {
-            severity = .low
-        }
 
         return [
             Finding(id: Self.id, title: remote
                     ? "Dock persistence dual-use with remote access amplifier"
-                    : "Dock persistent apps / recent items dual-use", severity: severity, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1547", "T1012", "T1083"], remediation: [
+                    : "Dock persistent apps / recent items dual-use", severity: .info, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1547", "T1012", "T1083"], remediation: [
                     "Inventory and baseline Dock persistence dual-use paths via MDM/EDR",
                     "Correlate unexpected path co-presence with delivery timelines",
-                    "Prioritize hosts with remote/FDA amplifiers",
+                    "Prioritize hosts with remote access enabled",
                     "OPSEC: Rootstock Red never modifies Dock.plist or plants malicious Dock entries",
-                ], falsePositiveNotes: "Stock macOS paths often exist. Elevate multi-path co-presence with remote/FDA amplifiers."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 25, esfExpected: ["OPEN", "READ", "EXEC"])),
+                ], falsePositiveNotes: "Stock macOS paths often exist. Only remote access raises them."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 25, esfExpected: ["OPEN", "READ", "EXEC"])),
         ]
     }
 }

@@ -11,11 +11,13 @@ public struct BrowserMetaCollector: Collector {
     public func collect(context: EvaluationContext) async throws -> CollectedState {
         let home = AssessedHome.url
         var entries = fixedEntries(for: home)
-        entries.append(contentsOf: firefoxEntries(for: home))
+        var denied: [String] = []
+        entries.append(contentsOf: firefoxEntries(for: home, denied: &denied))
         var state = CollectedState()
         state.browserMeta = entries
         let present = entries.filter(\.exists).count
         state.collectorNotes[Self.id] = "metadata only (\(present)/\(entries.count) present); no DB row reads"
+        state.recordDenied(denied, collector: Self.id)
         return state
     }
 
@@ -28,13 +30,17 @@ public struct BrowserMetaCollector: Collector {
         ]
     }
 
-    private func firefoxEntries(for home: URL) -> [BrowserMetaEntry] {
+    private func firefoxEntries(for home: URL, denied: inout [String]) -> [BrowserMetaEntry] {
         let profilesRoot = home.appendingPathComponent("Library/Application Support/Firefox/Profiles", isDirectory: true)
-        guard let profiles = try? FileManager.default.contentsOfDirectory(at: profilesRoot, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else {
-            return [BrowserMetaEntry(browser: "Firefox", kind: "history", path: profilesRoot.appendingPathComponent("<profile>/places.sqlite").path, exists: false)]
+        let profiles = DirectoryListing.names(in: profilesRoot.path, denied: &denied)
+        guard !profiles.isEmpty else {
+            // A denied listing is in `denied`: the placeholder does not say there is no profile.
+            return denied.isEmpty
+                ? [BrowserMetaEntry(browser: "Firefox", kind: "history", path: profilesRoot.appendingPathComponent("<profile>/places.sqlite").path, exists: false)]
+                : []
         }
-        return profiles.sorted { $0.path < $1.path }.prefix(8).map {
-            meta(browser: "Firefox", kind: "history", path: $0.appendingPathComponent("places.sqlite").path)
+        return profiles.prefix(8).map {
+            meta(browser: "Firefox", kind: "history", path: profilesRoot.appendingPathComponent($0).appendingPathComponent("places.sqlite").path)
         }
     }
 

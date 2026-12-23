@@ -28,6 +28,7 @@ from __future__ import annotations
 import argparse
 import sys
 
+from ..host_identity import refuse_legacy_graph
 from ..neo4j import add_neo4j_args, connect_from_args
 from ..constants import TIER_PROPERTY
 
@@ -56,7 +57,8 @@ def classify_tier0(session) -> int:
             OR
             // Is a SUDO_NOPASSWD target (via launch item running as user with sudo)
             EXISTS {{
-                MATCH (app)-[:PERSISTS_VIA]->(:LaunchItem)-[:RUNS_AS]->(u:User)-[:SUDO_NOPASSWD]->()
+                MATCH (app)-[:PERSISTS_VIA]->(:LaunchItem)-[:RUNS_AS]->(:User)-[s:SUDO_NOPASSWD]->()
+                WHERE s.scan_id = app.scan_id
             }}
         )
         SET app.{TIER_PROPERTY} = 0
@@ -225,6 +227,9 @@ def main() -> int:
     args = parser.parse_args()
 
     driver = connect_from_args(args)
+    if refuse_legacy_graph(driver):
+        driver.close()
+        return 1
 
     print("Running tier classification...")
     with driver.session() as session:

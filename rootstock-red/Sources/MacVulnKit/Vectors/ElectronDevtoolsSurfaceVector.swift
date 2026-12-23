@@ -75,11 +75,9 @@ public struct ElectronDevtoolsSurfaceVector: Check {
             let blob = (app.name + " " + (app.bundleIdentifier ?? "") + " " + (app.path ?? "")).lowercased()
             return electronHints.contains { blob.contains($0) }
         }.count
-        let compoundFDA = state.tcc?.fullDiskAccessLikely == true
-        let severity: Severity = (hitCount >= 3 && compoundFDA) ? .medium : .low
         let title = "Electron-like application surface (\(hitCount) running dual-use apps)"
 
-        return Finding(id: Self.id, title: title, severity: severity, category: .lool, resolution: .init(evidence: evidence, attackTechniques: ["T1218", "T1059", "T1559", "T1083"], remediation: [
+        return Finding(id: Self.id, title: title, severity: .low, category: .lool, resolution: .init(evidence: evidence, attackTechniques: ["T1218", "T1059", "T1559", "T1083"], remediation: [
                     "Disable developer/remote-debug flags on production Electron deployments",
                     "Keep collaboration apps patched; limit FDA grants to least privilege",
                     "Monitor unusual --inspect / remote-debugging-port process arguments via EDR",

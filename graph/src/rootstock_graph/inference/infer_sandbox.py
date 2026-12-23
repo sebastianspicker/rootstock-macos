@@ -62,9 +62,10 @@ def _infer_mach_service_access(session: Session) -> int:
         """
         MATCH (a:Application)-[:HAS_SANDBOX_PROFILE]->(sp:SandboxProfile)
         WHERE size(sp.mach_lookup_rules) > 0
+        MATCH (a)-[:INSTALLED_ON]->(c:Computer)
         UNWIND sp.mach_lookup_rules AS rule
-        MATCH (xpc:XPC_Service)
-        WHERE any(svc IN xpc.mach_services WHERE svc = rule)
+        MATCH (xpc:XPC_Service)-[f:FOUND_ON]->(c)
+        WHERE f.scan_id = c.scan_id AND rule IN xpc.mach_services
         MERGE (a)-[r:CAN_ACCESS_MACH_SERVICE]->(xpc)
         SET r.inferred = true,
             r.sandbox_rule = rule

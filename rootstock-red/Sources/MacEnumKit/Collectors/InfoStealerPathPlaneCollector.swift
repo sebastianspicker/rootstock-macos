@@ -51,6 +51,18 @@ public struct InfoStealerPathPlaneCollector: Collector {
         AssessedHome.path + "/Downloads",
     ]
 
+    /// Apps and folders every Mac has. They stay as evidence but count towards no threshold.
+    private static let stockSuffixes = [
+        "/Library/Safari", "/Library/Cookies", "/Library/Messages", "/Library/Mail",
+        "/Library/Group Containers/group.com.apple.notes", "/Library/Containers/com.apple.Notes",
+        "/Library/Application Support/AddressBook", "/Library/Keychains", "/Library/CloudStorage",
+        "/Library/Mobile Documents", "/Desktop", "/Documents", "/Downloads",
+    ]
+
+    static func isStockApplePath(_ path: String) -> Bool {
+        stockSuffixes.contains(where: path.hasSuffix)
+    }
+
     public init() {}
 
     public func collect(context: EvaluationContext) async throws -> CollectedState {
@@ -81,24 +93,52 @@ public struct InfoStealerPathPlaneCollector: Collector {
         messaging = Array(Set(messaging)).sorted()
         wallet = Array(Set(wallet)).sorted()
 
-        let total = browser.count + messaging.count + wallet.count
-        // Desktop/Documents/Downloads alone always exist - require multi-family or deeper hits.
-        let surface =
-            total >= 4
-            || (browser.count >= 1 && messaging.count >= 1)
-            || messaging.count >= 2
-
-        var state = CollectedState()
-        state.infoStealerPathPlane = InfoStealerPathPlaneState(
+        var plane = InfoStealerPathPlaneState(
             browserAdjacentPaths: browser,
             messagingAndVaultPaths: messaging,
             walletAndSyncPaths: wallet,
-            collectionSurfacePresent: surface,
             notes: notes
         )
+        let paths = plane.thresholdPaths
+        let surface =
+            paths.total >= 4
+            || (paths.browser >= 1 && paths.messaging >= 1)
+            || paths.messaging >= 2
+        plane.collectionSurfacePresent = surface
+
+        var state = CollectedState()
+        state.infoStealerPathPlane = plane
         state.collectorNotes[Self.id] =
             "browser=\(browser.count) messagingVault=\(messaging.count) "
             + "walletSync=\(wallet.count) surface=\(surface)"
         return state
     }
+}
+
+extension InfoStealerPathPlaneState {
+    /// All paths found.
+    public var presentPaths: StealerPathCounts {
+        StealerPathCounts(
+            browser: browserAdjacentPaths.count, messaging: messagingAndVaultPaths.count, wallet: walletAndSyncPaths.count)
+    }
+
+    /// What thresholds count: every path, once one of them is not a stock Apple one.
+    public var thresholdPaths: StealerPathCounts { countedPaths.total > 0 ? presentPaths : .zero }
+
+    /// Path counts without the stock Apple ones.
+    public var countedPaths: StealerPathCounts {
+        func count(_ paths: [String]) -> Int {
+            paths.filter { !InfoStealerPathPlaneCollector.isStockApplePath($0) }.count
+        }
+        return StealerPathCounts(
+            browser: count(browserAdjacentPaths), messaging: count(messagingAndVaultPaths), wallet: count(walletAndSyncPaths))
+    }
+}
+
+public struct StealerPathCounts: Sendable, Equatable {
+    public let browser: Int
+    public let messaging: Int
+    public let wallet: Int
+    public static let zero = StealerPathCounts(browser: 0, messaging: 0, wallet: 0)
+    public var total: Int { browser + messaging + wallet }
 }

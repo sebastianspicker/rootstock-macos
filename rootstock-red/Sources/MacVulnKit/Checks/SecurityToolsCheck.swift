@@ -1,5 +1,6 @@
 /// Cluster/check: SecurityToolsCheck - multi-signal posture ranking for assess pipeline.
 import Foundation
+import MacEnumKit
 import RootstockCore
 
 public struct SecurityToolsDetectedCheck: Check {
@@ -8,11 +9,20 @@ public struct SecurityToolsDetectedCheck: Check {
 
     public init() {}
 
+    /// "None" only for a list that was read.
+    private static func emptyTitle(_ state: CollectedState) -> String {
+        if productListWasRead(state) { return "No common security products detected by path heuristic" }
+        if state.deniedCollectors.contains(SecurityProductsCollector.id) {
+            return "Security product paths could not be read"
+        }
+        return "Security products not collected"
+    }
+
     public func evaluate(state: CollectedState, context: EvaluationContext) async throws -> [Finding] {
         let present = state.securityProducts.filter(\.present)
         guard !present.isEmpty else {
             return [
-                Finding(id: "\(Self.id).none", title: "No common security products detected by path heuristic", severity: .low, category: .securityProduct, resolution: .init(evidence: [
+                Finding(id: "\(Self.id).none", title: Self.emptyTitle(state), severity: .info, category: .securityProduct, resolution: .init(evidence: [
                         Evidence(
                             type: "note",
                             detail: "Heuristic only - EDR may still be present under other paths"

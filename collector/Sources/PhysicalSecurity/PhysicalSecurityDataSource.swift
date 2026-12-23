@@ -29,8 +29,19 @@ struct BluetoothCollectionResult {
 /// Lockdown Mode, screen lock settings, Thunderbolt security, and secure boot status.
 public struct PhysicalSecurityDataSource {
     public let name = "Physical Security"
+    private let runCommand: ShellCommand
+    private let invokingUser: String?
+    private let effectiveUID: uid_t
 
-    public init() {}
+    public init() {
+        self.init(invokingUser: SudoSession.invokingUser(), runCommand: ShellCommandRunner.run)
+    }
+
+    init(invokingUser: String?, effectiveUID: uid_t = geteuid(), runCommand: @escaping ShellCommand) {
+        self.invokingUser = invokingUser
+        self.effectiveUID = effectiveUID
+        self.runCommand = runCommand
+    }
 
     /// Collect all physical security data in a single pass.
     public func collectAll() async -> PhysicalSecurityResult {
@@ -41,19 +52,19 @@ public struct PhysicalSecurityDataSource {
         errors.append(contentsOf: bluetooth.errors)
 
         // Lockdown Mode
-        let lockdown = detectLockdownMode()
+        let lockdown = detectLockdownMode(errors: &errors)
 
         // Screen lock
-        let (screenLock, screenDelay) = collectScreenLock()
+        let (screenLock, screenDelay) = collectScreenLock(errors: &errors)
 
         // Display sleep
-        let displaySleep = collectDisplaySleep()
+        let displaySleep = collectDisplaySleep(errors: &errors)
 
         // Thunderbolt security
-        let thunderbolt = collectThunderboltSecurity()
+        let thunderbolt = collectThunderboltSecurity(errors: &errors)
 
-        // Secure boot (requires root - degrades gracefully)
-        let (secureBoot, externalBoot) = collectSecureBoot()
+        // Secure boot (requires root)
+        let (secureBoot, externalBoot) = collectSecureBoot(errors: &errors)
 
         return PhysicalSecurityResult(
             bluetoothDevices: bluetooth.devices,
@@ -73,7 +84,7 @@ public struct PhysicalSecurityDataSource {
     // MARK: - Bluetooth
 
     func collectBluetooth() -> BluetoothCollectionResult {
-        guard let output = Shell.run("/usr/sbin/system_profiler", ["SPBluetoothDataType", "-json"]) else {
+        guard let output = output(of: "/usr/sbin/system_profiler", ["SPBluetoothDataType", "-json"]) else {
             return BluetoothCollectionResult(devices: [], enabled: nil, discoverable: nil, errors: [
                 CollectionError(source: name, message: "system_profiler SPBluetoothDataType failed", recoverable: true)
             ])
@@ -94,7 +105,9 @@ public struct PhysicalSecurityDataSource {
     func parseBluetoothJSON(_ json: [String: Any]) -> BluetoothCollectionResult {
         guard let items = json["SPBluetoothDataType"] as? [[String: Any]],
               let entry = items.first else {
-            return BluetoothCollectionResult(devices: [], enabled: nil, discoverable: nil, errors: [])
+            return BluetoothCollectionResult(devices: [], enabled: nil, discoverable: nil, errors: [
+                failure("Bluetooth JSON holds no controller entry")
+            ])
         }
 
         // Controller state
@@ -129,12 +142,12 @@ public struct PhysicalSecurityDataSource {
             // Each item is {deviceName: {device_address: ..., device_minorType: ...}}
             for (deviceName, props) in item {
                 guard let propDict = props as? [String: Any],
-                      let address = propDict["device_address"] as? String else {
+                      let address = (propDict["device_address"] as? String)?.nonBlank else {
                     continue
                 }
-                let deviceType = propDict["device_minorType"] as? String ?? "Unknown"
+                let deviceType = (propDict["device_minorType"] as? String)?.nonBlank ?? "Unknown"
                 devices.append(BluetoothDevice(
-                    name: deviceName,
+                    name: deviceName.nonBlank ?? address,
                     address: address,
                     deviceType: deviceType,
                     connected: connected
@@ -144,46 +157,98 @@ public struct PhysicalSecurityDataSource {
         return devices
     }
 
+    // MARK: - Command helpers
+
+    private func output(of path: String, _ arguments: [String]) -> String? {
+        guard case .success(let result) = runCommand(path, arguments, Shell.defaultTimeoutSeconds) else {
+            return nil
+        }
+        return result.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func failure(_ message: String, note: Bool = false) -> CollectionError {
+        CollectionError(source: name, message: message, recoverable: true, note: note)
+    }
+
+    /// A preference that is not set is not the same as a `defaults` run that failed.
+    private enum Preference {
+        case value(String)
+        case absent
+        case failed(String)
+    }
+
+    private func readPreference(_ domain: String, _ key: String) -> Preference {
+        let outcome = runCommand("/usr/bin/defaults", ["read", domain, key], Shell.defaultTimeoutSeconds)
+        switch outcome {
+        case .success(let result):
+            return .value(result.stdout.trimmingCharacters(in: .whitespacesAndNewlines))
+        case .nonZeroExit(let result) where Self.saysNotSet(result.stderr):
+            return .absent
+        default:
+            return .failed("defaults read \(domain) \(key) failed: \(outcome.failureDescription ?? "command failure")")
+        }
+    }
+
+    /// The replies of `defaults` for a key or domain that is not set, old and new.
+    private static func saysNotSet(_ message: String) -> Bool {
+        message.contains("does not exist")
+            || message.contains("Error: Could not find key '")
+            || (message.contains("Error: Domain '") && message.contains("' not found"))
+    }
+
     // MARK: - Lockdown Mode
 
-    func detectLockdownMode() -> Bool? {
-        // Try the managed domain first (macOS 16+), then fall back to GlobalPreferences
-        if let output = Shell.run("/usr/bin/defaults", ["read", "/Library/Managed Preferences/.GlobalPreferences", "LDMGlobalEnabled"]) {
-            return output.trimmingCharacters(in: .whitespacesAndNewlines) == "1"
+    /// A managed value wins; an unset key in both domains means Lockdown Mode was never on.
+    func detectLockdownMode(errors: inout [CollectionError]) -> Bool? {
+        let managed = readPreference("/Library/Managed Preferences/.GlobalPreferences", "LDMGlobalEnabled")
+        if case .value(let value) = managed { return value == "1" }
+        if let invokingUser {
+            errors.append(failure(SudoSession.notCollected("Lockdown Mode state", for: invokingUser)))
+            return nil
         }
-        if let output = Shell.run("/usr/bin/defaults", ["read", ".GlobalPreferences", "LDMGlobalEnabled"]) {
-            return output.trimmingCharacters(in: .whitespacesAndNewlines) == "1"
+        switch (managed, readPreference(".GlobalPreferences", "LDMGlobalEnabled")) {
+        case (_, .value(let value)): return value == "1"
+        case (.failed(let message), _), (_, .failed(let message)):
+            errors.append(failure(message))
+            return nil
+        default: return false
         }
-        return nil
     }
 
     // MARK: - Screen Lock
 
-    func collectScreenLock() -> (Bool?, Int?) {
-        let askForPassword: Bool?
-        if let output = Shell.run("/usr/bin/defaults", ["read", "com.apple.screensaver", "askForPassword"]) {
-            askForPassword = (output == "1")
-        } else {
-            askForPassword = nil
+    func collectScreenLock(errors: inout [CollectionError]) -> (Bool?, Int?) {
+        if let invokingUser {
+            errors.append(failure(SudoSession.notCollected("Screen lock settings", for: invokingUser)))
+            return (nil, nil)
         }
-
-        let delay: Int?
-        if let output = Shell.run("/usr/bin/defaults", ["read", "com.apple.screensaver", "askForPasswordDelay"]) {
-            delay = Int(output)
-        } else {
-            delay = nil
+        let askForPassword = readPreference("com.apple.screensaver", "askForPassword")
+        let delay = readPreference("com.apple.screensaver", "askForPasswordDelay")
+        var enabled: Bool?
+        var seconds: Int?
+        if case .value(let value) = askForPassword { enabled = value == "1" }
+        if case .value(let value) = delay { seconds = Int(value) }
+        switch (askForPassword, delay) {
+        case (.failed(let message), _), (_, .failed(let message)):
+            errors.append(failure(message))
+        case (.absent, _):
+            errors.append(failure(
+                "Screen lock state is unknown: com.apple.screensaver askForPassword is not set", note: true
+            ))
+        default:
+            break
         }
-
-        return (askForPassword, delay)
+        return (enabled, seconds)
     }
 
     // MARK: - Display Sleep
 
-    func collectDisplaySleep() -> Int? {
-        guard let output = Shell.run("/usr/bin/pmset", ["-g", "custom"]) else {
-            return nil
+    func collectDisplaySleep(errors: inout [CollectionError]) -> Int? {
+        let timeout = output(of: "/usr/bin/pmset", ["-g", "custom"]).flatMap(parseDisplaySleep)
+        if timeout == nil {
+            errors.append(failure("pmset -g custom gave no displaysleep value"))
         }
-        return parseDisplaySleep(output)
+        return timeout
     }
 
     /// Parse `pmset -g custom` output for the displaysleep value.
@@ -203,71 +268,75 @@ public struct PhysicalSecurityDataSource {
 
     // MARK: - Thunderbolt Security
 
-    func collectThunderboltSecurity() -> String? {
-        guard let output = Shell.run("/usr/sbin/system_profiler", ["SPThunderboltDataType", "-json"]) else {
+    func collectThunderboltSecurity(errors: inout [CollectionError]) -> String? {
+        guard let output = output(of: "/usr/sbin/system_profiler", ["SPThunderboltDataType", "-json"]),
+              let json = try? JSONSerialization.jsonObject(with: Data(output.utf8)) as? [String: Any],
+              let items = json["SPThunderboltDataType"] as? [[String: Any]] else {
+            errors.append(failure("system_profiler SPThunderboltDataType failed or could not be parsed"))
             return nil
         }
-
-        guard let data = output.data(using: .utf8),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let items = json["SPThunderboltDataType"] as? [[String: Any]],
-              let entry = items.first else {
-            return nil
-        }
-
-        return entry["device_security_level"] as? String
+        // No entry means no Thunderbolt hardware.
+        guard let entry = items.first else { return nil }
+        let level = entry["device_security_level"] as? String
             ?? entry["security_level"] as? String
+        if level == nil {
+            errors.append(failure("system_profiler reported no Thunderbolt security level", note: true))
+        }
+        return level
     }
 
     // MARK: - Secure Boot
 
-    func collectSecureBoot() -> (String?, Bool?) {
-        // bputil -d requires root; degrades to nil for non-root
-        guard let output = Shell.run("/usr/sbin/bputil", ["-d"]) else {
-            return (nil, nil)
+    /// `system_profiler` names the policy without root; `bputil` is the second source.
+    /// Only Macs with a T2 chip have a setting for external boot.
+    func collectSecureBoot(errors: inout [CollectionError]) -> (String?, Bool?) {
+        let policies = bootPolicies()
+        let level = policies["ibridge_secure_boot"].flatMap(Self.secureBootLevel)
+        let externalBoot = policies["ibridge_external_boot"].flatMap(Self.externalBootAllowed)
+        if let level { return (level, externalBoot) }
+        let outcome = runCommand("/usr/bin/bputil", ["-d"], Shell.defaultTimeoutSeconds)
+        if case .success(let result) = outcome, let level = Self.securityMode(inBputil: result.stdout) {
+            return (level, externalBoot)
         }
-        return parseSecureBootOutput(output)
+        let hint = effectiveUID == 0 ? "" : " (bputil needs root)"
+        errors.append(failure(
+            "The Secure Boot policy is unknown: system_profiler SPiBridgeDataType names none and bputil -d gave no answer: "
+                + (outcome.failureDescription ?? "output not recognized") + hint
+        ))
+        return (nil, externalBoot)
     }
 
-    /// Parse `bputil -d` output for security level and external boot status.
-    /// Exposed as internal for testability.
-    func parseSecureBootOutput(_ output: String) -> (String?, Bool?) {
-        var level: String? = nil
-        var externalBoot: Bool? = nil
-
-        for line in output.split(separator: "\n") {
-            let trimmed = line.trimmingCharacters(in: .whitespaces).lowercased()
-            if let parsedLevel = secureBootLevel(from: trimmed) {
-                level = parsedLevel
-            }
-            if let parsedExternalBoot = externalBootAllowed(from: trimmed) {
-                externalBoot = parsedExternalBoot
+    /// The text values of the controller entry, wherever they are nested in it.
+    private func bootPolicies() -> [String: String] {
+        guard let output = output(of: "/usr/sbin/system_profiler", ["SPiBridgeDataType", "-json"]),
+              let json = try? JSONSerialization.jsonObject(with: Data(output.utf8)) else { return [:] }
+        var found: [String: String] = [:]
+        var open = [json]
+        while let value = open.popLast() {
+            if let list = value as? [Any] { open.append(contentsOf: list) }
+            for (key, value) in value as? [String: Any] ?? [:] {
+                if let text = value as? String { found[key] = text } else { open.append(value) }
             }
         }
-
-        return (level, externalBoot)
+        return found
     }
 
-    private func secureBootLevel(from line: String) -> String? {
-        if line.contains("full security") {
-            return "full"
-        }
-        if line.contains("reduced security") {
-            return "reduced"
-        }
-        if line.contains("permissive security") {
-            return "permissive"
+    private static func secureBootLevel(_ value: String) -> String? {
+        let levels = ["full": "full", "reduced": "reduced", "permissive": "permissive", "medium": "medium", "no": "no_security"]
+        let words = value.lowercased().split(separator: " ")
+        return words.count == 2 && words[1] == "security" ? levels[String(words[0])] : nil
+    }
+
+    private static func externalBootAllowed(_ value: String) -> Bool? {
+        ["allowed": true, "enabled": true, "disallowed": false, "disabled": false][value.lowercased()]
+    }
+
+    /// The line `Security Mode:   Full   (smb0): absent`.
+    private static func securityMode(inBputil output: String) -> String? {
+        for line in output.lowercased().split(whereSeparator: \.isNewline) {
+            guard let mode = line.range(of: "security mode:") else { continue }
+            return line[mode.upperBound...].split(separator: " ").first.flatMap { secureBootLevel("\($0) security") }
         }
         return nil
-    }
-
-    private func externalBootAllowed(from line: String) -> Bool? {
-        guard line.contains("external boot") else { return nil }
-
-        let isNegated = line.contains("not allowed")
-            || line.contains("disallowed")
-            || line.contains("false")
-        let isAllowed = line.contains("allowed") || line.contains("true")
-        return isAllowed && !isNegated
     }
 }

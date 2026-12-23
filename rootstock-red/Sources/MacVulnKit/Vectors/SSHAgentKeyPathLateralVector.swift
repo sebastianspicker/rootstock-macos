@@ -22,8 +22,7 @@ public struct SSHAgentKeyPathLateralVector: Check {
         let keys = ssh?.keyPathHits.count ?? 0
         let support = ssh?.sshdSupportPaths.count ?? 0
         let surface = ssh?.lateralPathSurfacePresent == true || agents + keys + support > 0
-        let note = state.collectorNotes["collect.ssh_agent_key_path"] != nil
-        return surface || note
+        return surface
     }
 
     private func hasInventory(_ state: CollectedState) -> Bool {
@@ -77,16 +76,15 @@ public struct SSHAgentKeyPathLateralVector: Check {
 
     private static func finding(for state: CollectedState, evidence: [Evidence]) -> Finding {
         let ssh = state.sshAgentKeyPath
-        let agents = ssh?.agentSocketPaths.count ?? 0
         let remoteSSH = state.network?.remoteLoginSSH == true
         let hasPrivateKeyPath = ssh?.keyPathHits.contains {
             $0.contains("id_rsa") || $0.contains("id_ed25519") || $0.contains("id_ecdsa")
         } ?? false
         let hasAuthorizedKeys = ssh?.keyPathHits.contains { $0.contains("authorized_keys") } ?? false
         let severity: Severity
-        if remoteSSH && (hasPrivateKeyPath || hasAuthorizedKeys || agents >= 1) {
+        if remoteSSH && (hasPrivateKeyPath || hasAuthorizedKeys) {
             severity = .medium
-        } else if remoteSSH || hasPrivateKeyPath {
+        } else if hasPrivateKeyPath {
             severity = .low
         } else {
             severity = .info

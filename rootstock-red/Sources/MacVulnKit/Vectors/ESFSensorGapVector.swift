@@ -17,20 +17,8 @@ public struct ESFSensorGapVector: Check {
     }
 
     private func shouldReport(_ state: CollectedState) -> Bool {
-        let esf = state.esf
-        let productPresent = state.securityProducts.contains(where: \.present)
-        // clientPaths = third-party EDR/ES clients only (Apple infra excluded by collector).
-        let thirdPartyClientCount = esf?.clientPaths.count ?? 0
-        let hints = esf?.edrHints ?? []
-
-        // Thin third-party sensor: no product catalog hits, no third-party clients/hints.
-        // Stock Apple ES infrastructure (endpointsecurityd / framework) must NOT suppress this.
-        let thinThirdPartySensor =
-            !productPresent
-            && thirdPartyClientCount == 0
-            && hints.isEmpty
-
-        return thinThirdPartySensor && (Self.hasRemoteAccess(state) || Self.hasHighValueSurface(state) || Self.hasGapNote(state))
+        // Stock Apple ES infrastructure is not a sensor, and an uncollected sensor is not a missing one.
+        sensorPresence(state) == .none && (Self.hasRemoteAccess(state) || Self.hasHighValueSurface(state))
     }
 
     private func evidence(for state: CollectedState) -> [Evidence] {
@@ -83,10 +71,8 @@ public struct ESFSensorGapVector: Check {
 
     private static func finding(for state: CollectedState, evidence: [Evidence]) -> Finding {
         let remote = hasRemoteAccess(state)
-        let thinThirdPartySensor = !state.securityProducts.contains(where: \.present)
-            && (state.esf?.clientPaths.count ?? 0) == 0 && (state.esf?.edrHints ?? []).isEmpty
-        let severity: Severity = (thinThirdPartySensor && remote) ? .medium : .low
-        return Finding(id: Self.id, title: thinThirdPartySensor && remote
+        let severity: Severity = remote ? .medium : .info
+        return Finding(id: Self.id, title: remote
                     ? "ESF/EDR sensor gap: no third-party sensor inventory with remote access enabled"
                     : "ESF/EDR sensor posture: thin third-party Endpoint Security coverage", severity: severity, category: .securityProduct, resolution: .init(evidence: evidence, attackTechniques: ["T1518.001", "T1562.001", "T1021"], remediation: [
                     "Confirm EDR/ES client deployment via MDM inventory (not only local paths)",
@@ -99,7 +85,6 @@ public struct ESFSensorGapVector: Check {
 
     private static func hasRemoteAccess(_ state: CollectedState) -> Bool { state.network?.remoteLoginSSH == true || state.network?.screenSharingARD == true }
     private static func hasHighValueSurface(_ state: CollectedState) -> Bool { state.credPaths.contains(where: \.exists) || state.identity?.platformSSO == true || state.identity?.adBound == true }
-    private static func hasGapNote(_ state: CollectedState) -> Bool { state.collectorNotes["esf.sensor_gap"] != nil || state.collectorNotes["collect.esf_endpoint_security"]?.contains("thirdPartyClients=0") == true }
 
 }
 

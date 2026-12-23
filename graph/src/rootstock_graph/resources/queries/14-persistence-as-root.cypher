@@ -17,7 +17,7 @@ MATCH (:Application {bundle_id: 'attacker.payload'})-[inj:CAN_INJECT_INTO]->(app
 OPTIONAL MATCH (l)-[:RUNS_AS]->(u:User)
 WITH app, l, u, collect(DISTINCT inj.method) AS injection_methods,
      CASE
-       WHEN u.name = 'root' OR (l.type = 'daemon' AND u IS NULL) THEN true
+       WHEN u.name = 'root' OR (l.type = 'daemon' AND u IS NULL AND l.user IS NULL) THEN true
        ELSE false
      END AS runs_as_root
 
@@ -25,13 +25,14 @@ WITH app, l, u, collect(DISTINCT inj.method) AS injection_methods,
 OPTIONAL MATCH (app)-[:HAS_TCC_GRANT {allowed: true}]->(perm:TCC_Permission)
 WITH app, l, u, injection_methods, runs_as_root, collect(DISTINCT perm.display_name) AS tcc_grants
 
-RETURN app.name                 AS app_name,
+RETURN l.hostname               AS hostname,
+       app.name                 AS app_name,
        app.bundle_id            AS bundle_id,
        l.label                  AS launch_item,
        l.type                   AS item_type,
        l.program                AS program,
        l.run_at_load            AS run_at_load,
-       coalesce(u.name, 'root') AS runs_as,
+       coalesce(u.name, l.user, CASE WHEN l.type = 'daemon' THEN 'root' END) AS runs_as,
        runs_as_root,
        injection_methods,
        tcc_grants,

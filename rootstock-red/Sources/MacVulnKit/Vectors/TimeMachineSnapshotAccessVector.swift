@@ -21,7 +21,6 @@ public struct TimeMachineSnapshotAccessVector: Check {
         let tm = state.timeMachine
         return tm?.preferencesPresent == true || (tm?.backupPaths.count ?? 0) > 0
             || (tm?.localSnapshotHints.count ?? 0) > 0 || (tm?.volumeMountHints.count ?? 0) > 0
-            || state.collectorNotes["collect.time_machine"] != nil
     }
 
     private static func sensitivePaths(_ state: CollectedState) -> Bool {
@@ -43,8 +42,8 @@ public struct TimeMachineSnapshotAccessVector: Check {
     }
 
     private static func finding(for state: CollectedState, evidence: [Evidence]) -> Finding {
-        let tm = state.timeMachine, backups = tm?.backupPaths.count ?? 0, snapshots = tm?.localSnapshotHints.count ?? 0, fda = state.tcc?.fullDiskAccessLikely == true
-        return Finding(id: Self.id, title: fda ? "Time Machine / snapshot data-access surface with FDA-likely posture" : "Time Machine / local snapshot data-access surface", severity: fda && (backups > 0 || snapshots > 0) ? .medium : .low, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1005", "T1530", "T1083"], remediation: ["Encrypt Time Machine destinations; restrict who has FDA on backup-capable hosts", "Review local snapshot retention on high-value endpoints", "Ensure backup volumes are not world-readable when mounted", "OPSEC: Rootstock Red never restores or dumps TM contents"], falsePositiveNotes: "TM prefs present on many Macs; prioritize FDA + mounted backup compounds."), runtime: .init(confidence: .low, dryRunSafe: true, opsecScore: 20, tccDomains: fda ? ["FullDiskAccess"] : [], esfExpected: ["OPEN"]))
+        let fda = state.tcc?.fullDiskAccessLikely == true
+        return Finding(id: Self.id, title: fda ? "Time Machine / snapshot data-access surface with FDA-likely posture" : "Time Machine / local snapshot data-access surface", severity: .info, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1005", "T1530", "T1083"], remediation: ["Encrypt Time Machine destinations; restrict who has FDA on backup-capable hosts", "Review local snapshot retention on high-value endpoints", "Ensure backup volumes are not world-readable when mounted", "OPSEC: Rootstock Red never restores or dumps TM contents"], falsePositiveNotes: "TM prefs present on many Macs; prioritize mounted backup compounds."), runtime: .init(confidence: .low, dryRunSafe: true, opsecScore: 20, tccDomains: fda ? ["FullDiskAccess"] : [], esfExpected: ["OPEN"]))
     }
 
 }

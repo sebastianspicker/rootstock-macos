@@ -31,6 +31,7 @@ from pathlib import Path
 from neo4j import GraphDatabase
 from neo4j.exceptions import DriverError, Neo4jError
 
+from ..ingestion.output_files import check_destination, write_atomic
 from ..neo4j import add_neo4j_args, auth_disabled
 from .opengraph_mapping import NODE_TYPE_MAP
 from .report_diagram_common import truncate
@@ -133,16 +134,14 @@ def fetch_graph_data(
     driver,
     node_limit: int = DEFAULT_NODE_LIMIT,
     edge_limit: int = DEFAULT_EDGE_LIMIT,
-) -> tuple[list[dict], list[dict]]:
+) -> tuple[list[dict], list[dict], str | None]:
     """
     Fetch nodes and relationships from Neo4j.
 
     Returns:
-        (nodes, edges) - each a list of property dicts.
+        (nodes, edges, note) - two lists of property dicts, and what was cut off, if anything.
     """
     label_filter = " OR ".join(f"n:{label}" for label in NODE_COLORS)
-    edge_label_a = " OR ".join(f"a:{label}" for label in NODE_COLORS)
-    edge_label_b = " OR ".join(f"b:{label}" for label in NODE_COLORS)
 
     with driver.session() as session:
         node_result = session.run(
@@ -151,49 +150,57 @@ def fetch_graph_data(
             WHERE {label_filter}
             RETURN elementId(n) AS id,
                    labels(n)[0]  AS label,
-                   coalesce(n.name, n.display_name, n.label, n.identifier, '?') AS display,
+                   coalesce(n.name, n.display_name, n.label, n.cve_id, n.technique_id, n.cwe_id,
+                            n.path, n.identifier, n.service, n.title, n.hostname, n.terminal,
+                            n.address, n.subject, n.sha256, n.key, '?') AS display,
                    n.bundle_id   AS bundle_id
             LIMIT $limit
         """,
-            {"limit": node_limit},
+            # One more than the limit shows whether something is left out.
+            {"limit": node_limit + 1},
         )
         nodes = [dict(r) for r in node_result]
+        more_nodes = len(nodes) > node_limit
+        del nodes[node_limit:]
 
+        # Only edges between chosen nodes can be drawn.
         edge_result = session.run(
-            f"""
+            """
+            MATCH (a) WHERE elementId(a) IN $ids
             MATCH (a)-[r]->(b)
-            WHERE ({edge_label_a})
-              AND ({edge_label_b})
-            RETURN elementId(a) AS src_id,
+            WHERE elementId(b) IN $ids
+            RETURN DISTINCT elementId(a) AS src_id,
                    elementId(b) AS dst_id,
                    type(r) AS rel_type,
                    coalesce(r.inferred, false) AS inferred
             LIMIT $limit
         """,
-            {"limit": edge_limit},
+            {"limit": edge_limit + 1, "ids": [node["id"] for node in nodes]},
         )
         edges = [dict(r) for r in edge_result]
 
-    if len(nodes) == node_limit:
-        print(
-            f"Warning: node limit reached ({node_limit}). Graph may be truncated. "
-            f"Use --node-limit to increase.",
-            file=sys.stderr,
-        )
-    if len(edges) == edge_limit:
-        print(
-            f"Warning: edge limit reached ({edge_limit}). Graph may be truncated. "
-            f"Use --edge-limit to increase.",
-            file=sys.stderr,
-        )
-
-    return nodes, edges
+    more_edges = len(edges) > edge_limit
+    del edges[edge_limit:]
+    note = truncation_note(node_limit if more_nodes else None, edge_limit if more_edges else None)
+    if note:
+        print(f"Warning: {note}. Use --node-limit or --edge-limit.", file=sys.stderr)
+    return nodes, edges, note
 
 
 # ── DOT Generation ────────────────────────────────────────────────────────────
 
 
-def generate_dot(nodes: list[dict], edges: list[dict]) -> str:
+def truncation_note(node_limit: int | None, edge_limit: int | None) -> str | None:
+    """Name the limits that cut something off; None means that limit did not."""
+    limits = [
+        f"first {limit} {kind}"
+        for limit, kind in ((node_limit, "nodes"), (edge_limit, "edges"))
+        if limit is not None
+    ]
+    return f"Truncated: only the {' and the '.join(limits)}" if limits else None
+
+
+def generate_dot(nodes: list[dict], edges: list[dict], note: str | None = None) -> str:
     """
     Generate a Graphviz DOT string from node and edge lists.
 
@@ -212,6 +219,9 @@ def generate_dot(nodes: list[dict], edges: list[dict]) -> str:
         '  edge  [fontname="Helvetica Neue" fontsize=8 fontcolor="#8b949e" color="#58a6ff"]',
         "",
     ]
+
+    if note:
+        lines.insert(2, f'  label="{escape_dot_string(note)}" labelloc=t fontcolor="#d29922"')
 
     # elementId → dot identifier mapping
     id_map: dict[str, str] = {}
@@ -339,23 +349,34 @@ def _connect_driver(args: argparse.Namespace):
     return driver
 
 
-def _write_graphviz_output(args: argparse.Namespace, nodes: list[dict], edges: list[dict]) -> None:
+def _write_graphviz_output(
+    args: argparse.Namespace, nodes: list[dict], edges: list[dict], note: str | None
+) -> None:
     print(f"  {len(nodes)} nodes, {len(edges)} edges", file=sys.stderr)
-    dot_content = generate_dot(nodes, edges)
+    dot_content = generate_dot(nodes, edges, note)
     out_path = Path(args.output)
-    out_path.write_text(dot_content, encoding="utf-8")
+    write_atomic(out_path, dot_content)
     print(f"DOT file written to {out_path}", file=sys.stderr)
 
 
 def main() -> int:
     args = _parse_args()
+    try:
+        check_destination(Path(args.output))
+    except OSError as error:
+        print(f"ERROR: {error}", file=sys.stderr)
+        return 1
     driver = _connect_driver(args)
     if driver is None:
         return 1
     print(f"Fetching graph data from {args.uri}…", file=sys.stderr)
-    nodes, edges = fetch_graph_data(driver, args.node_limit, args.edge_limit)
+    nodes, edges, note = fetch_graph_data(driver, args.node_limit, args.edge_limit)
     driver.close()
-    _write_graphviz_output(args, nodes, edges)
+    try:
+        _write_graphviz_output(args, nodes, edges, note)
+    except OSError as error:
+        print(f"ERROR: {error}", file=sys.stderr)
+        return 1
     return 0
 
 

@@ -21,8 +21,7 @@ public struct ShortcutsAppIntentsVector: Check {
         let shortcuts = sa?.shortcutsAppPaths.count ?? 0
         let intents = sa?.appIntentsPaths.count ?? 0
         let surface = sa?.automationSurfacePresent == true || shortcuts + intents >= 1
-        let note = state.collectorNotes["collect.shortcuts_app_intents"] != nil
-        return surface || note
+        return surface
     }
 
     private func hasInventory(_ state: CollectedState) -> Bool {
@@ -67,22 +66,11 @@ public struct ShortcutsAppIntentsVector: Check {
     }
 
     private static func finding(for state: CollectedState, evidence: [Evidence]) -> Finding {
-        let shortcuts = state.shortcutsAppIntents?.shortcutsAppPaths.count ?? 0
         let remote = state.network?.remoteLoginSSH == true || state.network?.screenSharingARD == true
-        let rae = state.remoteAppleEvents?.remoteAutomationSurfacePresent == true
-        let fda = state.tcc?.fullDiskAccessLikely == true
-        let severity: Severity
-        if remote && (rae || fda) && shortcuts >= 2 {
-            severity = .high
-        } else if remote || rae || shortcuts >= 2 {
-            severity = .medium
-        } else {
-            severity = .low
-        }
 
         return Finding(id: Self.id, title: remote
                     ? "Shortcuts / App Intents automation surface with remote amplifier"
-                    : "Shortcuts / App Intents automation lateral surface", severity: severity, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1059", "T1546", "T1559"], remediation: [
+                    : "Shortcuts / App Intents automation lateral surface", severity: .info, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1059", "T1546", "T1559"], remediation: [
                     "Review personal automations and shared Shortcuts for untrusted actions",
                     "Restrict Shortcuts network/scripting actions via MDM where available",
                     "Correlate Shortcuts database changes with phishing delivery timelines",

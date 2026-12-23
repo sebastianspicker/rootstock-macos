@@ -8,6 +8,7 @@ import RootstockCore
 public struct DeveloperToolchainPlanLabAction: LabAction {
     public static let id = "lab.surface.developer_toolchain_plan"
     public static let consent = ConsentPolicy.labDefault
+    public static let parameterNames: Set<String> = ["labRoot", "tools"]
 
     public init() {}
 

@@ -101,7 +101,8 @@ public struct NetworkExtensionCollector: Collector {
             )
         }
 
-        let vpnConfigPaths = Self.vpnConfigPaths(fileManager: fm, notes: &notes)
+        var denied: [String] = []
+        let vpnConfigPaths = Self.vpnConfigPaths(fileManager: fm, notes: &notes, denied: &denied)
         let stockArtifactCount = Self.recordStockArtifacts(fileManager: fm, notes: &notes)
         let contentFilterHints = Self.probeHints(
             Self.enterpriseContentFilterProbes,
@@ -139,6 +140,7 @@ public struct NetworkExtensionCollector: Collector {
             state.collectorNotes["ne.filter_gap"] =
                 "enterprise_content_filter=0 neApps=0 stock_os_network=\(stockArtifactCount)"
         }
+        state.recordDenied(denied, collector: Self.id)
         return state
     }
 
@@ -154,19 +156,20 @@ public struct NetworkExtensionCollector: Collector {
         return true
     }
 
-    private static func vpnConfigPaths(fileManager: FileManager, notes: inout [String]) -> [String] {
+    private static func vpnConfigPaths(
+        fileManager: FileManager, notes: inout [String], denied: inout [String]
+    ) -> [String] {
         var paths = vpnConfigProbes.filter { fileManager.fileExists(atPath: $0) }
         for path in paths {
             notes.append("vpn_config path: \(path)")
         }
         let preferencesDirectory = "/Library/Preferences"
-        if let entries = try? fileManager.contentsOfDirectory(atPath: preferencesDirectory) {
-            for name in entries where name.hasPrefix("com.apple.networkextension") {
-                let path = (preferencesDirectory as NSString).appendingPathComponent(name)
-                guard !paths.contains(path), fileManager.fileExists(atPath: path) else { continue }
-                paths.append(path)
-                notes.append("vpn_config listed: \(path)")
-            }
+        let entries = DirectoryListing.names(in: preferencesDirectory, fileManager: fileManager, denied: &denied)
+        for name in entries where name.hasPrefix("com.apple.networkextension") {
+            let path = (preferencesDirectory as NSString).appendingPathComponent(name)
+            guard !paths.contains(path), fileManager.fileExists(atPath: path) else { continue }
+            paths.append(path)
+            notes.append("vpn_config listed: \(path)")
         }
         return Array(Set(paths)).sorted()
     }

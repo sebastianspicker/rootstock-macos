@@ -21,7 +21,7 @@ public struct SpotlightParser: ArtifactParser {
             "Library/Preferences/spotlight_export.json",
         ] {
             if let url = root.firstExisting([rel]), seen.insert(url) {
-                events.append(contentsOf: parseFile(at: url))
+                events.append(contentsOf: parseFile(at: url, root: root))
             }
         }
 
@@ -31,31 +31,31 @@ public struct SpotlightParser: ArtifactParser {
                 || name == "spotlight_export.json"
                 || name == "spotlight_export.jsonl"
         }) where seen.insert(url) {
-                events.append(contentsOf: parseFile(at: url))
+                events.append(contentsOf: parseFile(at: url, root: root))
         }
 
         return events
     }
 
-    private func parseFile(at url: URL) -> [EventEnvelope] {
+    private func parseFile(at url: URL, root: ArtifactRoot) -> [EventEnvelope] {
         if url.pathExtension == "jsonl" || url.lastPathComponent.hasSuffix(".jsonl") {
-            return ArtifactIO.jsonlDictionaries(contentsOf: url).compactMap { makeEvent(from: $0, sourceURL: url) }
+            return ArtifactIO.jsonlDictionaries(contentsOf: url).compactMap { makeEvent(from: $0, sourceURL: url, root: root) }
         }
-        return parseJSON(at: url)
+        return parseJSON(at: url, root: root)
     }
 
-    private func parseJSON(at url: URL) -> [EventEnvelope] {
+    private func parseJSON(at url: URL, root: ArtifactRoot) -> [EventEnvelope] {
         guard let obj = ArtifactIO.jsonObject(contentsOf: url) else { return [] }
 
         let entries = ArtifactIO.dictionaryEntries(
             from: obj,
             nestedKeys: ["items", "entries", "spotlight"],
-            identityKeys: ["path", "display_name"]
+            identityKeys: ["path", "display_name"], of: url
         )
-        return entries.compactMap { makeEvent(from: $0, sourceURL: url) }
+        return entries.compactMap { makeEvent(from: $0, sourceURL: url, root: root) }
     }
 
-    private func makeEvent(from item: [String: Any], sourceURL: URL) -> EventEnvelope? {
+    private func makeEvent(from item: [String: Any], sourceURL: URL, root: ArtifactRoot) -> EventEnvelope? {
         let path = stringish(item["path"]) ?? stringish(item["kMDItemPath"]) ?? stringish(item["fs_path"]) ?? ""
         let displayName = stringish(item["display_name"]) ?? stringish(item["kMDItemDisplayName"])
             ?? stringish(item["kMDItemFSName"]) ?? stringish(item["name"])
@@ -65,14 +65,14 @@ public struct SpotlightParser: ArtifactParser {
 
         guard !path.isEmpty || !displayName.isEmpty else { return nil }
 
-        return EventEnvelope(
+        return parsedEvent(
             identity: EventEnvelope.Identity(
                 kind: "filesystem.spotlight",
                 label: "SPOTLIGHT"
             ),
             capture: EventEnvelope.Capture(
                 source: .parser,
-                eventTime: parseDate(item["mtime"] ?? item["kMDItemContentModificationDate"])
+                eventTime: firstDate(item["mtime"], item["kMDItemContentModificationDate"])
                 ?? Date(timeIntervalSince1970: 0),
                 collectedAt: Date()
             ),
@@ -83,7 +83,7 @@ public struct SpotlightParser: ArtifactParser {
                 sourceURL: sourceURL,
                 path: path,
                 displayName: displayName,
-                contentType: contentType
+                contentType: contentType, root: root
             ),
                 provenance: ArtifactRoot.pathKey(sourceURL),
                 confidence: 0.88
@@ -97,7 +97,7 @@ public struct SpotlightParser: ArtifactParser {
         path: String,
         displayName: String,
         contentType: String
-    ) -> [String: String] {
+    , root: ArtifactRoot) -> [String: String] {
         let risk = spotlightRiskTags(item: item, path: path, displayName: displayName)
         var fields: [String: String] = [
             "spotlight.path": path,
@@ -111,7 +111,7 @@ public struct SpotlightParser: ArtifactParser {
         if let mtime = stringish(item["mtime"]) ?? stringish(item["kMDItemContentModificationDate"]) {
             fields["spotlight.mtime"] = mtime
         }
-        if let user = inferUser(from: path.isEmpty ? sourceURL.path : path) {
+        if let user = path.isEmpty ? root.user(of: sourceURL) : inferUser(from: path) {
             fields[FieldTaxonomy.userName] = user
         }
         return fields
@@ -127,7 +127,7 @@ public struct SpotlightParser: ArtifactParser {
             appendSpotlightRiskTag("sensitive_path", to: &risk)
             appendSpotlightRiskTag("credential_filename", to: &risk)
         }
-        if ["evil", "payload"].contains(where: { lowerPath.contains($0) || lowerName.contains($0) })
+        if [path, displayName].contains(where: { namesSuspectWord($0, ["evil", "payload"]) })
             || lowerPath.contains("/tmp/") {
             appendSpotlightRiskTag("suspicious_name", to: &risk)
         }

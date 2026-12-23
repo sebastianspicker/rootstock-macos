@@ -12,8 +12,7 @@ public struct IcloudDrivePathVector: Check {
         let b = s?.icloudDrivePaths.count ?? 0
         let c = s?.cloudKitPaths.count ?? 0
         let surface = s?.icloudPathSurfacePresent == true || a + b + c >= 2
-        let note = state.collectorNotes["collect.icloud_drive_path"] != nil
-        guard surface || note else { return [] }
+        guard surface else { return [] }
         guard a >= 1 || b >= 1 else { return [] }
         let compound = RemoteCompoundSignals(state: state)
         var evidence: [Evidence] = [
@@ -24,12 +23,11 @@ public struct IcloudDrivePathVector: Check {
             evidence += VectorEvidence.notes(s.notes, type: "icloud_drive_path_note", limit: 5)
         }
         evidence.append(Evidence(type: "honesty", detail: "Assess never enumerates iCloud file contents or exfiltrates Mobile Documents."))
-        let severity = compound.surfaceSeverity(pathPairCount: a + b)
-        return [Finding(id: Self.id, title: compound.remote ? "iCloud Drive path plane with remote amplifier" : "iCloud Drive / Mobile Documents path plane", severity: severity, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1530", "T1005", "T1567"], remediation: [
+        return [Finding(id: Self.id, title: compound.remote ? "iCloud Drive path plane with remote amplifier" : "iCloud Drive / Mobile Documents path plane", severity: .info, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1530", "T1005", "T1567"], remediation: [
                 "Inventory and baseline iCloud Drive path plane paths via MDM/EDR",
                 "Correlate unexpected co-presence with delivery timelines",
-                "Prioritize hosts with remote/FDA amplifiers",
+                "Prioritize hosts with remote access enabled",
                 "OPSEC: Rootstock Red never enumerates iCloud file contents or exfiltrates Mobile Documents",
-            ], falsePositiveNotes: "Stock paths often exist. Elevate multi-path co-presence with remote/FDA."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 25, esfExpected: ["OPEN", "READ", "EXEC"]))]
+            ], falsePositiveNotes: "Stock paths often exist. Only remote access raises them."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 25, esfExpected: ["OPEN", "READ", "EXEC"]))]
     }
 }

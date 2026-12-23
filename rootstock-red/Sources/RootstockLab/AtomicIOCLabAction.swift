@@ -9,6 +9,7 @@ import RootstockCore
 public struct AtomicIOCLabAction: LabAction {
     public static let id = "lab.purple.atomic_ioc"
     public static let consent = ConsentPolicy.labDefault
+    public static let parameterNames: Set<String> = ["labRoot", "technique"]
 
     public static let markerName = "rootstock-red-atomic.ioc"
     public static let esfExpectNote = """

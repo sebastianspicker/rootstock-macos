@@ -87,10 +87,13 @@ The pipeline runs inference in two stages around the vulnerability import:
 Running `rootstock-graph-infer` without `--stage` does both stages in order; use
 the staged form, or the pipeline, when CVE data should influence tiers and
 scores.
+`rootstock-graph-tier-classification` repeats only the tier step.
 
 The score stage writes a `risk_score`, `risk_level` and `risk_reasons` on each
 application (the plain-language facts behind the number), and
 `posture_findings`, `posture_unknown` and a risk level on the Computer node.
+`posture_possible_level` is the level the host could have if every setting that was
+not read were at its worst; a report names those settings when that level is higher.
 Only version-matched CVEs (`AFFECTED_BY`) influence scores and tiers; CVEs
 matched by exposure category are `HAS_CVE_CONTEXT` background edges.
 Recommendations attach to applications and to the host; query 100 lists them
@@ -116,10 +119,20 @@ NEO4J_PASSWORD=CHANGE_ME uv run --project graph --locked \
 Application, Computer and TCC identity is scan-scoped, so a host that is scanned
 again would otherwise appear twice. `rootstock-graph-import-scan`,
 `rootstock-graph-merge-scans` and `pipeline.sh` therefore detach-delete every
-node carrying the `scan_id` of an earlier scan of the same hostname before
-importing (the number of removed nodes is printed). Pass
+node carrying the `scan_id` of an earlier scan of the same hostname after
+the new scan has been imported (the number of removed nodes is printed). Pass
 `--keep-previous-scans` to keep earlier scans side by side; `--replace-host` is
 still accepted and is the default behaviour.
+
+Accounts, launch items, files, keychain items and similar nodes belong to one
+Mac, identified by its hardware UUID, or its hostname when the scan has none
+([design](../docs/design-docs/graph-host-identity.md)). A database from before
+this change must be imported again: the import stops before writing and prints
+the Cypher that removes the old nodes.
+
+When upgrading a graph that an older version imported, import each scan again:
+rights on files and XPC services are derived only from records linked to their
+Mac, and `rootstock-graph-infer` warns while some are not.
 
 Besides applications and privacy grants, the import records host evidence:
 
@@ -179,7 +192,31 @@ NEO4J_PASSWORD=CHANGE_ME uv run --project graph --locked \
   `--list-cpe-targets` reports as uncatalogued.
 - Queries 104 and 105 list NVD matches per app and for the macOS release.
 
+## Other commands
+
+All of them take `--neo4j`, `--neo4j-user` and `--neo4j-password` (or the
+`NEO4J_URI`, `NEO4J_USER` and `NEO4J_PASSWORD` environment variables).
+
+```sh
+# Add users and groups from a SharpHound ZIP export
+rootstock-graph-bloodhound-import --zip sharphound.zip
+# Mark a user (or --bundle-id an app) as already compromised; --list shows the marks
+rootstock-graph-mark-owned --username alice
+# The same name on several Macs: say which one, by hostname or hardware UUID
+rootstock-graph-mark-owned --username alice --host mac-a.local
+# Remove all marks (--username or --bundle-id removes single ones)
+rootstock-graph-clear-owned --all
+# Export the graph for the viewer; --format bloodhound writes BloodHound CE's ingest
+# format, which leaves out denied privacy grants
+rootstock-graph-opengraph-export --output rootstock-opengraph.json
+# Draw the graph with Graphviz (render with: dot -Tsvg graph.dot -o graph.svg)
+rootstock-graph-report-graphviz --output graph.dot
+```
+
 ## API and viewer
+
+The static viewer (`rootstock-graph-viewer`) stops laying out a very large graph
+after a time limit, so node positions can differ between runs.
 
 Start the API only after setting a token of at least 32 bytes and separate
 Neo4j writer and read-principal credentials:

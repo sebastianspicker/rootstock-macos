@@ -12,8 +12,7 @@ public struct MusicLibraryPathVector: Check {
         let b = s?.musicLibraryPaths.count ?? 0
         let c = s?.musicPrefPaths.count ?? 0
         let surface = s?.musicSurfacePresent == true || a + b + c >= 2
-        let note = state.collectorNotes["collect.music_library_path"] != nil
-        guard surface || note else { return [] }
+        guard surface else { return [] }
         guard a >= 1 || b >= 1 else { return [] }
         let compound = RemoteCompoundSignals(state: state)
         var evidence: [Evidence] = [
@@ -24,12 +23,11 @@ public struct MusicLibraryPathVector: Check {
             evidence += VectorEvidence.notes(s.notes, type: "music_library_path_note", limit: 4)
         }
         evidence.append(Evidence(type: "honesty", detail: "Assess never exports Music library media or DRM material."))
-        let severity = compound.surfaceSeverity(pathPairCount: a + b)
-        return [Finding(id: Self.id, title: compound.remote ? "Music library path with remote amplifier" : "Music / media library path residual", severity: severity, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1005", "T1083", "T1119"], remediation: [
+        return [Finding(id: Self.id, title: compound.remote ? "Music library path with remote amplifier" : "Music / media library path residual", severity: .info, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1005", "T1083", "T1119"], remediation: [
                 "Inventory and baseline Music library path paths via MDM/EDR",
                 "Correlate unexpected co-presence with delivery timelines",
-                "Prioritize hosts with remote/FDA amplifiers",
+                "Prioritize hosts with remote access enabled",
                 "OPSEC: Rootstock Red never exports Music library media or DRM material",
-            ], falsePositiveNotes: "Stock paths often exist. Elevate multi-path co-presence with remote/FDA."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 25, esfExpected: ["OPEN", "READ", "EXEC"]))]
+            ], falsePositiveNotes: "Stock paths often exist. Only remote access raises them."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 25, esfExpected: ["OPEN", "READ", "EXEC"]))]
     }
 }

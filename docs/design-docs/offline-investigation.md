@@ -72,6 +72,6 @@ for the existing cross-product interchange contracts.
 This supersedes DD-012's assumption that every retained cached CPE match belongs
 on `AFFECTED_BY`. Reimport the scan's CVE cache to rebuild NVD edge classification,
 then rerun scoring/recommendations. Use an explicit cache refresh to replace
-legacy parser evidence. Existing shared LaunchItem/XPC graph identities and
-other multi-host limitations from DD-013 remain outside this decision; the
-offline report operates on a single validated host snapshot.
+legacy parser evidence. Per-Mac graph identity is covered by
+[DD-015](graph-host-identity.md); the offline report operates on a single
+validated host snapshot.

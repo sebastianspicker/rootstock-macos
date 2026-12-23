@@ -1,7 +1,7 @@
 id: sample.calendar_reminders_automation
 title: Calendar / Reminders automation lateral surface surface present
-severity: high
-description: Calendar/Reminders automation markers indicate IR surface for purple operators.
+severity: low
+description: Calendar/Reminders automation markers indicate IR surface for purple operators. Presence marker: every calendar.reminders record matches.
 attack_techniques:
   - T1059
   - T1546

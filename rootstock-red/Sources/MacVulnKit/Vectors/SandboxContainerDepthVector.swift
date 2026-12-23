@@ -12,8 +12,7 @@ public struct SandboxContainerDepthVector: Check {
         let b = s?.sandboxProfilePaths.count ?? 0
         let c = s?.seatbeltSupportPaths.count ?? 0
         let surface = s?.sandboxSurfacePresent == true || a + b + c >= 2
-        let note = state.collectorNotes["collect.sandbox_container_depth"] != nil
-        guard surface || note else { return [] }
+        guard surface else { return [] }
         guard a >= 1 || b >= 1 else { return [] }
         let compound = RemoteCompoundSignals(state: state)
         var evidence: [Evidence] = [
@@ -24,12 +23,11 @@ public struct SandboxContainerDepthVector: Check {
             evidence += VectorEvidence.notes(s.notes, type: "sandbox_container_depth_note", limit: 5)
         }
         evidence.append(Evidence(type: "honesty", detail: "Assess never breaks app sandbox or forges container entitlements."))
-        let severity = compound.surfaceSeverity(pathPairCount: a + b)
-        return [Finding(id: Self.id, title: compound.remote ? "Sandbox container depth with remote amplifier" : "App sandbox container residual depth", severity: severity, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1611", "T1083", "T1005"], remediation: [
+        return [Finding(id: Self.id, title: compound.remote ? "Sandbox container depth with remote amplifier" : "App sandbox container residual depth", severity: .info, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1611", "T1083", "T1005"], remediation: [
                 "Inventory and baseline Sandbox container depth paths via MDM/EDR",
                 "Correlate unexpected co-presence with delivery timelines",
-                "Prioritize hosts with remote/FDA amplifiers",
+                "Prioritize hosts with remote access enabled",
                 "OPSEC: Rootstock Red never breaks app sandbox or forges container entitlements",
-            ], falsePositiveNotes: "Stock paths often exist. Elevate multi-path co-presence with remote/FDA."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 25, esfExpected: ["OPEN", "READ", "EXEC"]))]
+            ], falsePositiveNotes: "Stock paths often exist. Only remote access raises them."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 25, esfExpected: ["OPEN", "READ", "EXEC"]))]
     }
 }

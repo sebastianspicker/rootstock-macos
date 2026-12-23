@@ -63,9 +63,7 @@ public struct Wave16MultiPlaneClusterCheck: Check {
     private static func compoundFinding(planes: [String], state: CollectedState) -> Finding {
         let sorted = planes.sorted()
         let amps = clusterAmplifierLabels(state: state).sorted()
-        let severity: Severity = (sorted.count >= 6 && amps.contains("remote") && amps.contains("fda")) ? .high
-            : ((sorted.count >= 3 || (sorted.count >= 2 && amps.count >= 2)) ? .medium : .low)
-        return Finding(id: "\(id).multi_plane", title: "Multi-plane compound: \(sorted.count) planes (\(sorted.joined(separator: ", ")))", severity: severity, category:.misconfig, resolution:.init(evidence: [
+        return Finding(id: "\(id).multi_plane", title: "Multi-plane compound: \(sorted.count) planes (\(sorted.joined(separator: ", ")))", severity: .info, category:.misconfig, resolution:.init(evidence: [
                 Evidence(type: "planes", detail: "planes=\(sorted.joined(separator: "|")) count=\(sorted.count)"),
                 Evidence(type: "amplifiers", detail: amps.isEmpty ? "amplifiers=none" : "amplifiers=\(amps.joined(separator: "|")) count=\(amps.count)"),
                 Evidence(type: "stage_labels", detail: "stages=collection|privacy|mdm|media|automation (labels only - not auto-exploit)"),

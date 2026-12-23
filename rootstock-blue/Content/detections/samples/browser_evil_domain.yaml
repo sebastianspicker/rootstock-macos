@@ -1,7 +1,7 @@
 id: sample.browser_evil_domain
-title: Browser visit to known-bad domain
+title: Browser visit to known-bad domain (demonstration)
 severity: medium
-description: Browser visit URL contains evil.example (fixture IOC).
+description: Demonstration rule. Matches only the placeholder domain evil.example; replace it with your own indicators.
 attack_techniques:
   - T1071.001
 match:

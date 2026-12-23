@@ -31,17 +31,9 @@ public struct Wave12MultiPlaneClusterCheck: Check {
     private static func compoundFinding(planes: [String], state: CollectedState) -> Finding {
         let sorted = planes.sorted()
         let amps = clusterAmplifierLabels(state: state).sorted()
-        let severity: Severity
-        if sorted.count >= 4 && amps.contains("remote") && amps.contains("fda") {
-            severity = .high
-        } else if sorted.count >= 3 || (sorted.count >= 2 && amps.count >= 2) {
-            severity = .medium
-        } else {
-            severity = .low
-        }
 
         return Finding(id: "\(id).multi_plane", title: "Multi-plane compound: \(sorted.count) planes "
-                + "(\(sorted.joined(separator: ", ")))", severity: severity, category: .misconfig, resolution: .init(evidence: [
+                + "(\(sorted.joined(separator: ", ")))", severity: .info, category: .misconfig, resolution: .init(evidence: [
                 Evidence(
                     type: "planes",
                     detail: "planes=\(sorted.joined(separator: "|")) count=\(sorted.count)"

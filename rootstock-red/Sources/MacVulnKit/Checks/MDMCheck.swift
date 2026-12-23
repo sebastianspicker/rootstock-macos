@@ -12,7 +12,7 @@ public struct MDMHintsCheck: Check {
         guard let mdm = state.mdm else { return [] }
         if mdm.vendorHints.isEmpty {
             return [
-                Finding(id: "\(Self.id).none", title: "No common MDM vendor paths detected", severity: .low, category: .mdm, resolution: .init(evidence: mdm.notes.prefix(15).map { Evidence(type: "note", detail: $0) }, attackTechniques: ["T1082"], remediation: ["Confirm management state via profiles / ABM inventory"]), runtime: .init(confidence: .low, dryRunSafe: true, opsecScore: 5)),
+                Finding(id: "\(Self.id).none", title: "No common MDM vendor paths detected", severity: .info, category: .mdm, resolution: .init(evidence: mdm.notes.prefix(15).map { Evidence(type: "note", detail: $0) }, attackTechniques: ["T1082"], remediation: ["Confirm management state via profiles / ABM inventory"]), runtime: .init(confidence: .low, dryRunSafe: true, opsecScore: 5)),
             ]
         }
         return [
@@ -46,7 +46,8 @@ public struct MDMProfilesCheck: Check {
         let hasProfiles = (mdm.profileFileCount ?? 0) > 0 || !mdm.managedPreferenceNames.isEmpty || mdm.pppcPolicyPresent == true || mdm.enrolled == true
         if mdm.pppcPolicyPresent == true { return Presentation(title: "MDM profiles / PPPC policy payloads present", severity: .info, confidence: .medium) }
         if hasProfiles { return Presentation(title: "MDM profile store / managed preferences inventory (\(mdm.managedPreferenceNames.count) managed prefs\(mdm.profileFileCount.map { ", ~\($0) profile files" } ?? ""))", severity: .info, confidence: profileConfidence(for: mdm)) }
-        return Presentation(title: "No managed preferences or profile-store files visible", severity: .low, confidence: .low)
+        if mdm.managedPreferencesDenied == true { return Presentation(title: "Managed preferences could not be read", severity: .info, confidence: .low) }
+        return Presentation(title: "No managed preferences or profile-store files visible", severity: .info, confidence: .low)
     }
 
     private static func profileConfidence(for mdm: MDMState) -> Confidence {

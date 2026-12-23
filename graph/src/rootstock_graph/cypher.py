@@ -144,8 +144,20 @@ def _strip_cypher_comments(cypher: str) -> str:
     return "".join(stripper.output)
 
 
-def cypher_code_only(cypher: str) -> str:
-    """Remove comments, quoted strings, and escaped identifiers for policy checks."""
+def _masked(char: str, quote: str, keep_identifiers: bool) -> str:
+    if keep_identifiers and quote == "`" and char != "`":
+        return char
+    # Preserve newlines and whitespace so tokens on either side of a
+    # literal cannot be accidentally joined by the policy scanner.
+    return char if char.isspace() else " "
+
+
+def cypher_code_only(cypher: str, *, keep_identifiers: bool = False) -> str:
+    """Remove comments, quoted strings, and escaped identifiers for policy checks.
+
+    ``keep_identifiers`` keeps the text of backtick-escaped identifiers, which
+    still name namespaces and functions.
+    """
     cleaned = _strip_cypher_comments(cypher)
     output: list[str] = []
     quote: str | None = None
@@ -162,9 +174,7 @@ def cypher_code_only(cypher: str) -> str:
             index += 1
             continue
 
-        # Preserve newlines and whitespace so tokens on either side of a
-        # literal cannot be accidentally joined by the policy scanner.
-        output.append(char if char.isspace() else " ")
+        output.append(_masked(char, quote, keep_identifiers))
         following = cleaned[index + 1] if index + 1 < len(cleaned) else ""
         if quote == "`" and char == "`" and following == "`":
             output.append(" ")
@@ -200,7 +210,7 @@ def run_query(
 # ── Read-only Cypher validation ─────────────────────────────────────────────
 
 _WRITE_KEYWORDS = re.compile(
-    r"\b("
+    r"(?<![^\W\d])("
     r"CREATE|INSERT|MERGE|SET|DELETE|REMOVE|DROP|DETACH"
     r"|ALTER|RENAME|GRANT|DENY|REVOKE|TERMINATE"
     r"|START\s+DATABASE|STOP\s+DATABASE"

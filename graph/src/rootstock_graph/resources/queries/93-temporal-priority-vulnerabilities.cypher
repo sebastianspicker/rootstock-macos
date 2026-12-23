@@ -13,7 +13,7 @@ RETURN v.cve_id AS cve_id,
        v.temporal_priority AS temporal_priority,
        v.cvss_score AS cvss,
        v.epss_score AS epss,
-       CASE WHEN v.in_kev THEN 'KEV' ELSE '' END AS kev_status,
+       CASE WHEN v.in_kev THEN 'KEV' WHEN v.in_kev IS NULL THEN 'unknown' ELSE '' END AS kev_status,
        v.exploitation_status AS exploitation,
        count(DISTINCT app) AS affected_app_count
 ORDER BY v.temporal_priority DESC

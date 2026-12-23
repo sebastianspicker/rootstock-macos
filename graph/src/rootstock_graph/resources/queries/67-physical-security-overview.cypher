@@ -6,14 +6,14 @@
 // Prerequisites: rootstock-graph-import-scan must have run
 
 MATCH (c:Computer)
-OPTIONAL MATCH (bt:BluetoothDevice)-[:PAIRED_WITH]->(c)
+OPTIONAL MATCH (bt:BluetoothDevice)-[pw:PAIRED_WITH]->(c)
 WITH c,
-     collect({
+     collect(CASE WHEN bt IS NOT NULL THEN {
        name: bt.name,
        address: bt.address,
        type: bt.device_type,
-       connected: bt.connected
-     }) AS bluetooth_devices,
+       connected: pw.connected
+     } END) AS bluetooth_devices,
      count(bt) AS bt_device_count
 RETURN c.hostname                    AS hostname,
        c.lockdown_mode_enabled       AS lockdown_mode,
@@ -32,5 +32,6 @@ RETURN c.hostname                    AS hostname,
        c.gatekeeper_enabled          AS gatekeeper,
        c.risk_level                  AS posture_level,
        c.posture_findings            AS posture_findings,
-       c.posture_unknown             AS posture_unknown
+       c.posture_unknown             AS posture_unknown,
+       c.posture_possible_level      AS posture_possible_level
 ORDER BY c.hostname

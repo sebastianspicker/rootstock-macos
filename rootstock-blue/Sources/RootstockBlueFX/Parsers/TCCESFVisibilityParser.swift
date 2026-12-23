@@ -17,58 +17,38 @@ public struct TCCESFVisibilityParser: ArtifactParser {
 
     public init() {}
 
+    private static let exportPaths = [
+        "Library/Preferences/tcc_esf_visibility.json",
+        "Library/Logs/tcc_esf_visibility.jsonl"
+    ]
+
+    private static let exportNames: Set<String> = [
+        "tcc_esf_visibility.json",
+        "tcc_esf_visibility.jsonl"
+    ]
+
     public func parse(source: ImageSource) throws -> [EventEnvelope] {
         let root = ArtifactRoot(source: source)
-        var events: [EventEnvelope] = []
-        var seen = PathDeduper()
-
-        for rel in [
-            "Library/Preferences/tcc_esf_visibility.json",
-            "Library/Logs/tcc_esf_visibility.jsonl",
-        ] {
-            if let url = root.firstExisting([rel]) {
-                if seen.insert(url) {
-                    events.append(contentsOf: parseFile(at: url))
-                }
-            }
+        return root.artifacts(at: Self.exportPaths, named: Self.exportNames).flatMap { url in
+            ArtifactIO.exportEntries(contentsOf: url, nestedKeys: ["items", "entries", "visibility"], identityKeys: ["depth", "visibility_depth", "tcc_path_listable", "tool_present"])
+                .compactMap { makeEvent(from: $0, sourceURL: url, root: root) }
         }
-
-        for url in root.enumerate(matching: { url in
-            let name = url.lastPathComponent
-            return name == "tcc_esf_visibility.json" || name == "tcc_esf_visibility.jsonl"
-        }) where seen.insert(url) {
-                events.append(contentsOf: parseFile(at: url))
-        }
-
-        return events
     }
 
-    private func parseFile(at url: URL) -> [EventEnvelope] {
-        if url.pathExtension == "jsonl" {
-            return ArtifactIO.jsonlDictionaries(contentsOf: url)
-                .compactMap { makeEvent(from: $0, sourceURL: url) }
-        }
-        return ArtifactIO.jsonDictionaryEntries(
-            contentsOf: url,
-            nestedKeys: ["items", "entries", "visibility"],
-            identityKeys: ["depth", "visibility_depth", "tcc_path_listable", "tool_present"]
-        ).compactMap { makeEvent(from: $0, sourceURL: url) }
-    }
-
-    private func makeEvent(from item: [String: Any], sourceURL: URL) -> EventEnvelope? {
+    private func makeEvent(from item: [String: Any], sourceURL: URL, root: ArtifactRoot) -> EventEnvelope? {
         let report = VisibilityReport(
             tccListable: boolish(item["tcc_path_listable"]) ?? boolish(item["tcc_listable"])
                 ?? boolish(item["tcc_readable"]) ?? false,
             toolPresent: boolish(item["tool_present"])
                 ?? stringish(item["tool_path"]).map { !$0.isEmpty } ?? false,
             toolPath: stringish(item["tool_path"]) ?? stringish(item["visibility_tool"]) ?? "",
-            user: stringish(item["user"]) ?? inferUser(from: sourceURL.path) ?? ""
+            user: stringish(item["user"]) ?? root.user(of: sourceURL) ?? ""
         )
         let depth = visibilityDepth(item: item, tccListable: report.tccListable, toolPresent: report.toolPresent)
         let risk = visibilityRiskTags(item: item, depth: depth)
 
-        return recordEvent(at: item["timestamp"] ?? item["assessed_at"]) { time in
-            EventEnvelope(
+        return recordEvent(at: firstDate(item["timestamp"], item["assessed_at"])) { time in
+            parsedEvent(
                 identity: EventEnvelope.Identity(
                     kind: "tcc_esf.visibility",
                     label: "TCCESFVISIBILITY"

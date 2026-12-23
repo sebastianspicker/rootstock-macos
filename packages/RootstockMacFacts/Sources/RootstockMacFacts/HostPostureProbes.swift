@@ -35,23 +35,14 @@ public enum HostPostureProbes: Sendable {
         )
     }
 
-    /// Parse `fdesetup status` output (incl. deferred enablement).
+    /// Parse `fdesetup status` output. Deferred enablement means the disk is not encrypted yet.
     public static func parseFileVaultOutput(_ output: String) -> Bool? {
         let lower = output.lowercased()
-        let enabledMarkers = [
-            "filevault is on",
-            "deferred enablement appears to be active"
-        ]
-        let hasEnabledMarker = enabledMarkers.contains(where: lower.contains)
-        let disabledMarkers = ["filevault is off", "filevault is disabled"]
-        let hasDisabledMarker = disabledMarkers.contains(where: lower.contains)
-        if hasEnabledMarker && hasDisabledMarker { return nil }
-        if hasEnabledMarker {
-            return true
-        }
-        if hasDisabledMarker {
-            return false
-        }
+        let isOn = lower.contains("filevault is on")
+        let isOff = ["filevault is off", "filevault is disabled"].contains(where: lower.contains)
+        if isOn && isOff { return nil }
+        if isOn { return true }
+        if isOff || lower.contains("deferred enablement appears to be active") { return false }
         return parseFileVaultState(lower)
     }
 

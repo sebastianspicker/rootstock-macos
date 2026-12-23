@@ -1,7 +1,7 @@
 id: sample.softwareupdate_catalog
 title: Software Update catalog residual surface surface present
-severity: high
-description: Software Update catalog markers indicate IR surface.
+severity: low
+description: Software Update catalog markers indicate IR surface. Presence marker: every softwareupdate.catalog record matches.
 attack_techniques:
   - T1072
   - T1195

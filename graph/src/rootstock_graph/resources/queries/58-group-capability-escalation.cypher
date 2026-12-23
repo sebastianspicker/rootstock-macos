@@ -13,6 +13,7 @@ WITH u,
      collect(DISTINCT g.name) AS capability_groups,
      count(DISTINCT debuggable) AS debuggable_apps
 RETURN u.name                              AS username,
+       u.hostname                          AS hostname,
        capability_groups,
        'admin' IN capability_groups        AS is_admin,
        debuggable_apps                     AS debuggable_app_count

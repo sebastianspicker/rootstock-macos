@@ -17,10 +17,13 @@ from ..inference.mark_owned import (
     list_owned,
     mark_by_bundle_id,
     mark_by_label_key,
+    macs_with_apps,
     mark_by_username,
 )
+from ..inference.owned_targets import AmbiguousHostError, UnknownHostError
 from ..inference.tier_classification import classify
 from ..reporting.opengraph_export import build_opengraph, graph_hostname
+from ..reporting.query_header import row_limit_note
 from ..reporting.query_runner import discover_queries, find_query
 from ..reporting.viewer import render_viewer_html
 from ..cypher import first_cypher_statement, run_query
@@ -96,11 +99,11 @@ def run_query_endpoint(
         )
     except HTTPException:
         raise
-    except (DriverError, Neo4jError) as error:
+    except (DriverError, Neo4jError, OverflowError) as error:
         logger.warning("Query %s failed: %s", query["id"], error)
         raise HTTPException(status_code=400, detail="Query execution failed") from error
 
-    truncated = len(rows) > MAX_ADHOC_CYPHER_ROWS
+    truncated = len(rows) > MAX_ADHOC_CYPHER_ROWS or bool(row_limit_note(query, rows))
     rows = rows[:MAX_ADHOC_CYPHER_ROWS]
     return {
         "query": {
@@ -119,37 +122,55 @@ def run_query_endpoint(
 def get_graph(session=READ_SESSION_DEPENDENCY):
     """Return the full OpenGraph JSON for viewer refresh."""
     _hostname, data = _build_live_graph(session)
-    return data
+    return jsonable(data)
 
 
 @router.post("/api/mark-owned")
 def mark_owned_endpoint(body: MarkOwnedRequest, session=SESSION_DEPENDENCY):
     """Mark nodes as owned (compromised)."""
     timestamp = datetime.now(timezone.utc).isoformat()
-    with session.begin_transaction() as transaction:
-        if body.bundle_ids:
-            count = mark_by_bundle_id(transaction, body.bundle_ids, timestamp)
-        elif body.usernames:
-            count = mark_by_username(transaction, body.usernames, timestamp)
-        else:
-            count = mark_by_label_key(transaction, body.label, body.keys, timestamp)
+    try:
+        count = _mark(session, body, timestamp)
+    except AmbiguousHostError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    except UnknownHostError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
     if count == 0:
         raise HTTPException(status_code=404, detail="No matching nodes found")
+    if body.bundle_ids:
+        macs = 1 if body.host else macs_with_apps(session, body.bundle_ids)
+        return {"marked": count, "macs": macs, "timestamp": timestamp}
     return {"marked": count, "timestamp": timestamp}
+
+
+def _mark(session, body: MarkOwnedRequest, timestamp: str) -> int:
+    with session.begin_transaction() as transaction:
+        if body.bundle_ids:
+            return mark_by_bundle_id(transaction, body.bundle_ids, timestamp, body.host)
+        if body.usernames:
+            return mark_by_username(transaction, body.usernames, timestamp, body.host)
+        return mark_by_label_key(transaction, body.label, body.keys, timestamp, body.host)
 
 
 @router.post("/api/clear-owned")
 def clear_owned_endpoint(body: ClearOwnedRequest, session=SESSION_DEPENDENCY):
     """Clear owned markers from nodes."""
+    try:
+        return {"cleared": _clear(session, body)}
+    except AmbiguousHostError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    except UnknownHostError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+
+
+def _clear(session, body: ClearOwnedRequest) -> int:
     if body.all:
-        count = clear_all(session)
-    elif body.bundle_ids:
-        count = clear_by_bundle_id(session, body.bundle_ids)
-    elif body.usernames:
-        count = clear_by_username(session, body.usernames)
-    else:
-        raise HTTPException(status_code=400, detail="Specify 'all', 'bundle_ids', or 'usernames'")
-    return {"cleared": count}
+        return clear_all(session)
+    if body.bundle_ids:
+        return clear_by_bundle_id(session, body.bundle_ids, body.host)
+    if body.usernames:
+        return clear_by_username(session, body.usernames, body.host)
+    raise HTTPException(status_code=400, detail="Specify 'all', 'bundle_ids', or 'usernames'")
 
 
 @router.get("/api/owned")
@@ -168,7 +189,7 @@ def get_owned(session=READ_SESSION_DEPENDENCY):
                 "properties": properties,
             }
         )
-    return {"owned": results, "count": len(results)}
+    return {"owned": jsonable(results), "count": len(results)}
 
 
 @router.post("/api/tier-classify")
@@ -206,7 +227,7 @@ def run_cypher_endpoint(body: CypherRequest, session=READ_SESSION_DEPENDENCY):
         rows = jsonable([dict(record) for record in records])
     except HTTPException:
         raise
-    except (DriverError, Neo4jError) as error:
+    except (DriverError, Neo4jError, OverflowError) as error:
         logger.warning("Ad-hoc Cypher failed: %s", error)
         raise HTTPException(status_code=400, detail="Query execution failed") from error
     return {"columns": columns, "rows": rows, "count": len(rows), "truncated": truncated}

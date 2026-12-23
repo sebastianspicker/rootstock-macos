@@ -1,11 +1,12 @@
 id: sample.autostart_run_at_load
 title: LaunchAgent with RunAtLoad true
-severity: medium
-description: Persistence item configured to run at load.
+severity: low
+description: LaunchAgent configured to run at load. Apple and vendor agents do this too.
 attack_techniques:
   - T1543.001
 match:
   event_type: persistence.item
   field_equals:
+    persistence.kind: "launch_agent"
     persistence.run_at_load: "true"
 fixture: autostart_run_at_load.jsonl

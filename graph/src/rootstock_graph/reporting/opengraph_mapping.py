@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+
 from ..constants import NODE_KEY_PROPERTY
+from ..host_identity import HOST_LOCAL_LABELS, NATURAL_KEY_PROPERTY
+from .opengraph_ids import NodeIds
 from .opengraph_mapping_host import (
     HOST_EVIDENCE_DISPLAY_FIELDS,
     HOST_EVIDENCE_EDGE_TYPES,
@@ -320,14 +323,21 @@ def resolve_edge_type_info(rel_type: str, props: dict | None = None) -> dict | N
     return EDGE_TYPE_MAP.get(rel_type)
 
 
-def map_node_for_opengraph(hostname: str, label: str, props: dict) -> dict | None:
+def map_node_for_opengraph(
+    hostname: str,
+    label: str,
+    props: dict,
+    *,
+    ids: NodeIds | None = None,
+    element_id: str | None = None,
+) -> dict | None:
     """Build one OpenGraph/viewer node from a label and property dict (no Neo4j)."""
     type_info = resolve_node_type_info(label, props)
     if not type_info:
         return None
-    key = node_key(label, props)
+    ids = ids or NodeIds(hostname)
     return {
-        "id": make_node_id(hostname, label, key),
+        "id": ids.node_id(label, props, node_key(label, props), element_id),
         "kind": type_info["kind"],
         "label": node_display_name(label, props),
         "properties": {
@@ -347,6 +357,8 @@ def map_edge_for_opengraph(
     tgt_props: dict,
     rel_type: str,
     rel_props: dict | None = None,
+    ids: NodeIds | None = None,
+    element_ids: tuple[str | None, str | None] = (None, None),
 ) -> dict | None:
     """Build one OpenGraph/viewer edge from endpoint props and relationship type."""
     rel_props = rel_props or {}
@@ -355,9 +367,10 @@ def map_edge_for_opengraph(
         return None
     # A denied TCC grant is evidence, not a step an attack path can take.
     denied_grant = rel_type == "HAS_TCC_GRANT" and rel_props.get("allowed") is False
+    ids = ids or NodeIds(hostname)
     return {
-        "source": make_node_id(hostname, src_label, node_key(src_label, src_props)),
-        "target": make_node_id(hostname, tgt_label, node_key(tgt_label, tgt_props)),
+        "source": ids.node_id(src_label, src_props, node_key(src_label, src_props), element_ids[0]),
+        "target": ids.node_id(tgt_label, tgt_props, node_key(tgt_label, tgt_props), element_ids[1]),
         "kind": type_info["kind"],
         "properties": {
             **serialize_props(rel_props),
@@ -366,35 +379,25 @@ def map_edge_for_opengraph(
     }
 
 
-# ── Node ID generation ──────────────────────────────────────────────────────
-
-
-def sanitize(text: str) -> str:
-    """Convert text to a safe ID component."""
-    return "".join(c if c.isalnum() or c in "-_." else "-" for c in text)
-
-
-def make_node_id(hostname: str, label: str, key: str) -> str:
-    """Generate a unique OpenGraph node ID."""
-    return f"rs-{sanitize(hostname)}-{sanitize(label.lower())}-{sanitize(key)}"
-
-
 # ── Node key extraction ─────────────────────────────────────────────────────
 
 
 def node_key(label: str, props: dict) -> str:
-    """Extract the unique key for a node based on its label."""
-    # Keychain_Item uses a composite key not expressible as a single property name.
-    if label == "Keychain_Item":
-        return f"{props.get('label', '')}-{props.get('kind', '')}"
+    """Extract the unique key for a node based on its label; empty when it has none."""
+    if label in HOST_LOCAL_LABELS:
+        # Family-export nodes carry these labels with an id instead of a node key.
+        names = ("node_key", "id", NATURAL_KEY_PROPERTY[label])
+        return str(next((props[name] for name in names if props.get(name)), ""))
     if label == "Application":
-        return str(props.get("app_key") or props.get("bundle_id", "unknown"))
+        return str(props.get("app_key") or props.get("bundle_id") or "")
     if label == "Computer":
-        return str(props.get("computer_key") or props.get("hostname", "unknown"))
+        return str(props.get("computer_key") or props.get("hostname") or "")
     if label == "SandboxProfile":
-        return str(props.get("profile_key") or props.get("bundle_id", "unknown"))
+        return str(props.get("profile_key") or props.get("bundle_id") or "")
+    if label == "Vulnerability":
+        return str(props.get("cve_id") or props.get("id") or "")
     key = NODE_KEY_PROPERTY.get(label, "name")
-    return str(props.get(key, "unknown"))
+    return str(props.get(key) or "")
 
 
 # ── Node properties ─────────────────────────────────────────────────────────

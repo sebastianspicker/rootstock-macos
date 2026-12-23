@@ -33,7 +33,7 @@ public struct TrustDeliveryDepthClusterCheck: Check {
                     type: "sandbox",
                     detail: "appSamples=\(apps) riskPaths=\(risk) weakCodesign=\(weak) inject=\(inject)"
                 ),
-            ], attackTechniques: ["T1553", "T1055"], remediation: [
+            ] + AppSampleEvidence.coverage(state), attackTechniques: ["T1553", "T1055"], remediation: [
                 "Ship production clients with Hardened Runtime and without get-task-allow",
                 "Prefer sandboxed distribution channels for enterprise software",
             ]), runtime: .init(confidence: .low, dryRunSafe: true, opsecScore: 18, esfExpected: ["OPEN"]))
@@ -42,13 +42,12 @@ public struct TrustDeliveryDepthClusterCheck: Check {
     private static func notarizationWithGKGap(state: CollectedState) -> Finding? {
         let tools = state.notarizationStapling?.toolingPaths.count ?? 0
         let delivery = state.notarizationStapling?.unstapledOrAdHocHints.count ?? 0
-        let note = state.collectorNotes["collect.notarization_stapling"] != nil
         let gkOff = state.protections?.gatekeeperEnabled == false
-        guard (tools > 0 || delivery > 0 || note) && (gkOff || delivery > 0) else { return nil }
+        guard (tools > 0 || delivery > 0) && (gkOff || delivery > 0) else { return nil }
 
         return Finding(id: "\(id).notarization_gk_gap", title: gkOff
                 ? "Trust-delivery cluster: notarization surface with Gatekeeper disabled"
-                : "Trust-delivery cluster: delivery artifacts without strong notarization posture signals", severity: gkOff ? .medium : .low, category: .codesign, resolution: .init(evidence: [
+                : "Trust-delivery cluster: delivery artifacts without strong notarization posture signals", severity: delivery > 0 ? (gkOff ? .medium : .low) : .info, category: .codesign, resolution: .init(evidence: [
                 Evidence(
                     type: "notarization",
                     detail:
@@ -74,7 +73,7 @@ public struct TrustDeliveryDepthClusterCheck: Check {
                     type: "compound",
                     detail: "deliveryHints=\(delivery) unsigned=\(unsigned) remote=\(remote)"
                 ),
-            ], attackTechniques: ["T1204.002", "T1021"], remediation: [
+            ] + AppSampleEvidence.coverage(state), attackTechniques: ["T1204.002", "T1021"], remediation: [
                 "Harden remote access on hosts used for software staging",
                 "Enforce code-signing policy for tools installed outside MDM",
             ]), runtime: .init(confidence: .low, dryRunSafe: true, opsecScore: 17, esfExpected: ["OPEN"]))

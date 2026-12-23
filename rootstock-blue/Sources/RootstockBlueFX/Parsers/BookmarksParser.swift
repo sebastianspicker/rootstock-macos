@@ -24,8 +24,8 @@ public struct BookmarksParser: ArtifactParser {
         var events: [EventEnvelope] = []
         var seen = PathDeduper()
 
-        appendEvents(from: standardURLs(in: root), to: &events, seen: &seen)
-        appendEvents(from: discoveredURLs(in: root), to: &events, seen: &seen)
+        appendEvents(from: standardURLs(in: root), to: &events, seen: &seen, root: root)
+        appendEvents(from: discoveredURLs(in: root), to: &events, seen: &seen, root: root)
 
         return events
     }
@@ -39,7 +39,7 @@ public struct BookmarksParser: ArtifactParser {
     }
 
     private func discoveredURLs(in root: ArtifactRoot) -> [URL] {
-        root.enumerate(matching: { Self.isBookmarkArtifact($0) })
+        root.enumerate(matching: { Self.isBookmarkArtifact($0) || Self.isSafariBookmarks($0, root: root) })
     }
 
     private static func isBookmarkArtifact(_ url: URL) -> Bool {
@@ -51,29 +51,51 @@ public struct BookmarksParser: ArtifactParser {
             || (name == "Bookmarks" && url.pathExtension.isEmpty)
     }
 
-    private func appendEvents(from urls: [URL], to events: inout [EventEnvelope], seen: inout PathDeduper) {
+    private static func isSafariBookmarks(_ url: URL, root: ArtifactRoot) -> Bool {
+        url.lastPathComponent == "Bookmarks.plist" && root.relativePath(url).contains("/Safari/")
+    }
+
+    private func appendEvents(from urls: [URL], to events: inout [EventEnvelope], seen: inout PathDeduper, root: ArtifactRoot) {
         for url in urls where seen.insert(url) {
-            events.append(contentsOf: parseFile(at: url))
+            events.append(contentsOf: parseFile(at: url, root: root))
         }
     }
 
-    private func parseFile(at url: URL) -> [EventEnvelope] {
+    private func parseFile(at url: URL, root: ArtifactRoot) -> [EventEnvelope] {
         if url.pathExtension == "jsonl" {
-            return parseJSONL(at: url)
+            return parseJSONL(at: url, root: root)
         }
-        return ArtifactIO.jsonDictionaryEntries(
-            contentsOf: url,
+        return records(at: url).compactMap { makeEvent(from: $0, sourceURL: url, root: root) }
+    }
+
+    private func records(at url: URL) -> [[String: Any]] {
+        if url.pathExtension == "plist" { return safariRecords(at: url) }
+        guard let object = ArtifactIO.jsonObject(contentsOf: url) else { return [] }
+        if let roots = (object as? NSDictionary)?["roots"] as? NSDictionary {
+            return BookmarkTrees.chromium(roots, of: url)
+        }
+        return ArtifactIO.dictionaryEntries(
+            from: object,
             nestedKeys: ["bookmarks", "items", "roots"],
-            identityKeys: ["url", "uri"]
-        ).compactMap { makeEvent(from: $0, sourceURL: url) }
+            identityKeys: ["url", "uri"],
+            of: url
+        )
     }
 
-    private func parseJSONL(at url: URL) -> [EventEnvelope] {
+    private func safariRecords(at url: URL) -> [[String: Any]] {
+        guard let object = ArtifactIO.plistObject(contentsOf: url) else { return [] }
+        let tree = object as? NSDictionary
+        if let tree, tree["Children"] is NSArray { return BookmarkTrees.safari(tree, of: url) }
+        if tree?.count != 0 { ArtifactIO.unexpectedShape(url) }
+        return []
+    }
+
+    private func parseJSONL(at url: URL, root: ArtifactRoot) -> [EventEnvelope] {
         ArtifactIO.jsonlDictionaries(contentsOf: url)
-            .compactMap { makeEvent(from: $0, sourceURL: url) }
+            .compactMap { makeEvent(from: $0, sourceURL: url, root: root) }
     }
 
-    private func makeEvent(from item: [String: Any], sourceURL: URL) -> EventEnvelope? {
+    private func makeEvent(from item: [String: Any], sourceURL: URL, root: ArtifactRoot) -> EventEnvelope? {
         let urlString = bookmarkValue(item, keys: ["url", "uri", "href"])
         let title = bookmarkValue(item, keys: ["title", "name"])
         let folder = bookmarkValue(item, keys: ["folder", "parent", "path"])
@@ -83,18 +105,18 @@ public struct BookmarksParser: ArtifactParser {
 
         let risk = riskTags(for: item, url: urlString, title: title)
 
-        let user = stringish(item["user"]) ?? inferUser(from: sourceURL.path) ?? ""
+        let user = stringish(item["user"]) ?? root.user(of: sourceURL) ?? ""
         let details = BookmarkDetails(url: urlString, title: title, folder: folder, engine: engine, user: user, risk: risk)
         let fields = bookmarkFields(details)
 
-        return EventEnvelope(
+        return parsedEvent(
             identity: EventEnvelope.Identity(
                 kind: "browser.bookmark",
                 label: "BOOKMARKS"
             ),
             capture: EventEnvelope.Capture(
                 source: .parser,
-                eventTime: parseDate(item["added"] ?? item["date_added"] ?? item["timestamp"])
+                eventTime: firstDate(item["added"], item["date_added"], item["timestamp"])
                 ?? Date(timeIntervalSince1970: 0),
                 collectedAt: Date()
             ),
@@ -117,9 +139,8 @@ public struct BookmarksParser: ArtifactParser {
         var tags = stringish(item["risk_tags"])?.split(separator: ",").map {
             $0.trimmingCharacters(in: .whitespaces)
         } ?? []
-        let lower = (url + " " + title).lowercased()
-        append("evil_domain", when: ["evil", "malware", "c2."].contains { lower.contains($0) }, to: &tags)
-        append("suspicious_domain", when: ["pastebin", "ngrok", "raw.githubusercontent"].contains { lower.contains($0) }, to: &tags)
+        append("evil_domain", when: HardeningAssessment.namesSuspectHost(url), to: &tags)
+        append("suspicious_domain", when: namesPasteOrTunnelHost(url), to: &tags)
         append("script_bookmark", when: ["javascript:", "data:"].contains { url.lowercased().hasPrefix($0) }, to: &tags)
         return tags
     }
@@ -133,7 +154,7 @@ public struct BookmarksParser: ArtifactParser {
     private func bookmarkFields(_ details: BookmarkDetails) -> [String: String] {
         var fields: [String: String] = [
             "bookmark.url": details.url,
-            "bookmark.title": String(details.title.prefix(200)),
+            "bookmark.title": capped(details.title, utf8: 200),
             "bookmark.folder": details.folder,
             "bookmark.engine": details.engine,
             FieldTaxonomy.eventType: "browser.bookmark",

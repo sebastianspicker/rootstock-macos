@@ -42,7 +42,9 @@ public struct NotarizationStaplingCollector: Collector {
             notes.append("ticket_or_policy_hint: \(path)")
         }
 
-        let deliveryHints = Self.deliveryArtifactHints(fileManager: fileManager, notes: &notes)
+        var denied: [String] = []
+        let deliveryHints = Self.deliveryArtifactHints(
+            roots: [AssessedHome.path + "/Downloads", AssessedHome.path + "/Desktop"], notes: &notes, denied: &denied)
         let assessmentToolsPresent = tooling.contains { $0.hasSuffix("spctl") || $0.hasSuffix("stapler") }
 
         var state = CollectedState()
@@ -56,20 +58,23 @@ public struct NotarizationStaplingCollector: Collector {
         state.collectorNotes[Self.id] =
             "tools=\(tooling.count) caches=\(caches.count) "
             + "deliveryHints=\(deliveryHints.count) assessment=\(assessmentToolsPresent)"
+        state.recordDenied(denied, collector: Self.id)
         return state
     }
 
-    private static func deliveryArtifactHints(
-        fileManager: FileManager,
-        notes: inout [String]
+    static func deliveryArtifactHints(
+        roots: [String],
+        notes: inout [String],
+        denied: inout [String]
     ) -> [String] {
-        let roots = [AssessedHome.path + "/Downloads", AssessedHome.path + "/Desktop"]
         let extensions = [".dmg", ".pkg", ".app", ".zip"]
         var hints: [String] = []
 
         for root in roots {
-            guard let names = try? fileManager.contentsOfDirectory(atPath: root) else { continue }
-            for name in names.prefix(20) where extensions.contains(where: name.hasSuffix) {
+            let matches = DirectoryListing.names(in: root, denied: &denied).filter { name in
+                extensions.contains(where: name.lowercased().hasSuffix)
+            }
+            for name in DirectoryListing.capped(matches, limit: 20, label: "delivery artifacts in \(root)", notes: &notes) {
                 let path = (root as NSString).appendingPathComponent(name)
                 hints.append(path)
                 notes.append("delivery_artifact_hint: \(path)")

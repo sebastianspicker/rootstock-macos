@@ -1,0 +1,16 @@
+id: sample.autostart_temporary_program
+title: Launch item runs a program from a temporary folder
+severity: high
+description: LaunchAgent or LaunchDaemon whose program or argument is a path under a system tmp folder.
+attack_techniques:
+  - T1543.001
+  - T1543.004
+match:
+  event_type: persistence.item
+  field_contains:
+    persistence.risk_tags: "temporary_program"
+  field_in:
+    persistence.kind:
+      - launch_agent
+      - launch_daemon
+fixture: autostart_temporary_program.jsonl

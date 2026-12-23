@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 
 from neo4j import Session
 
+from ..host_identity import Host, host_of
 from ..models import (
     ApplicationData,
     ComputerData,
@@ -71,8 +72,8 @@ def computer_import_context(
         icloud_signed_in=scan.icloud_signed_in,
         icloud_drive_enabled=scan.icloud_drive_enabled,
         icloud_keychain_enabled=scan.icloud_keychain_enabled,
-        collection_error_count=len(scan.errors),
-        collection_error_sources=_error_source_summary(scan.errors),
+        collection_error_count=len(scan.problems),
+        collection_error_sources=_error_source_summary(scan.problems),
         tcc_grants_linked=grants_linked,
         tcc_grants_skipped=grants_skipped,
         import_status=import_status,
@@ -105,6 +106,7 @@ def import_computer(
         MERGE (c:Computer {computer_key: $computer_key})
         SET c.macos_version = $macos_version,
             c.hostname = $hostname,
+            c.host_key = $host_key,
             c.hardware_uuid = $hardware_uuid,
             c.scan_id = $scan_id,
             c.scanned_at = $scanned_at,
@@ -151,6 +153,7 @@ def _computer_import_params(
 def _computer_identity_params(computer: ComputerData) -> dict[str, object]:
     return {
         "computer_key": f"{computer.scan_id}:{computer.hostname}",
+        "host_key": host_of(computer).key,
         "hostname": computer.hostname,
         "hardware_uuid": computer.hardware_uuid,
         "macos_version": computer.macos_version,
@@ -202,13 +205,17 @@ def import_installed_on(session: Session, hostname: str, scan_id: str) -> int:
     return result.single()["n"]
 
 
-def import_local_to(session: Session, hostname: str, scan_id: str) -> int:
+def import_local_to(
+    session: Session, host: Host, scan_id: str, user_names: tuple[str, ...] = ()
+) -> int:
     """Create LOCAL_TO edges from Users linked to this scan's data to the Computer node.
 
-    Discovers users via three sources:
+    Discovers users via five sources:
     1. LaunchItem RUNS_AS chains (launch daemons/agents)
     2. LocalGroup memberships (MEMBER_OF edges)
     3. LoginSession HAS_SESSION edges
+    4. Sudoers rules (SUDO_NOPASSWD edges)
+    5. The accounts the scan lists (``user_names``)
 
     Returns edge count.
     """
@@ -217,25 +224,35 @@ def import_local_to(session: Session, hostname: str, scan_id: str) -> int:
         MATCH (c:Computer {computer_key: $computer_key})
         WITH c
         // Source 1: users with sessions on this host
-        OPTIONAL MATCH (u1:User)-[:HAS_SESSION]->(:LoginSession {hostname: $hostname})
+        OPTIONAL MATCH (u1:User {host_key: $host_key})-[:HAS_SESSION {scan_id: $scan_id}]->(:LoginSession)
         WITH c, collect(DISTINCT u1) AS session_users
         // Source 2: users running launch items belonging to this scan's apps
-        OPTIONAL MATCH (:Application {scan_id: $scan_id})-[:PERSISTS_VIA]->(:LaunchItem)-[:RUNS_AS]->(u2:User)
+        OPTIONAL MATCH (:Application {scan_id: $scan_id})-[:PERSISTS_VIA]->(:LaunchItem)
+                       -[:RUNS_AS {scan_id: $scan_id}]->(u2:User)
         WITH c, session_users, collect(DISTINCT u2) AS launch_users
         // Source 3: users in host-local groups discovered for this scan
         OPTIONAL MATCH (u3:User)-[m:MEMBER_OF]->(:LocalGroup)
         WHERE m.scan_id = $scan_id
         WITH c, session_users, launch_users, collect(DISTINCT u3) AS group_users
-        WITH c, session_users + launch_users + group_users AS all_users
+        OPTIONAL MATCH (u4:User)-[s:SUDO_NOPASSWD]->()
+        WHERE s.scan_id = $scan_id
+        WITH c, session_users, launch_users, group_users, collect(DISTINCT u4) AS sudo_users
+        OPTIONAL MATCH (u5:User {host_key: $host_key})
+        WHERE u5.name IN $user_names
+        WITH c, session_users, launch_users, group_users, sudo_users,
+             collect(DISTINCT u5) AS listed_users
+        WITH c,
+             session_users + launch_users + group_users + sudo_users + listed_users AS all_users
         UNWIND all_users AS u
         WITH DISTINCT c, u
         WHERE u IS NOT NULL
         MERGE (u)-[r:LOCAL_TO]->(c)
         RETURN count(r) AS n
         """,
-        computer_key=f"{scan_id}:{hostname}",
-        hostname=hostname,
+        computer_key=f"{scan_id}:{host.name}",
+        host_key=host.key,
         scan_id=scan_id,
+        user_names=list(user_names),
     )
     return result.single()["n"]
 

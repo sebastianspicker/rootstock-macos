@@ -7,6 +7,7 @@ from typing import Any
 from pydantic import BaseModel, field_validator, model_validator
 
 from ..constants import NODE_KEY_PROPERTY
+from ..host_identity import HOST_LOCAL_LABELS
 
 
 class MarkOwnedRequest(BaseModel):
@@ -14,6 +15,7 @@ class MarkOwnedRequest(BaseModel):
     usernames: list[str] | None = None
     label: str | None = None
     keys: list[str] | None = None
+    host: str | None = None
 
     @field_validator("label")
     @classmethod
@@ -36,6 +38,9 @@ class MarkOwnedRequest(BaseModel):
             raise ValueError("Specify exactly one owned-node selector")
         if generic_selector and ((self.label is None) != (self.keys is None) or not self.keys):
             raise ValueError("label and keys must be supplied together")
+        per_mac = self.label in HOST_LOCAL_LABELS or self.label == "Computer"
+        if self.host is not None and not (self.usernames or self.bundle_ids or per_mac):
+            raise ValueError("host applies to usernames, bundle ids and per-Mac labels only")
         return self
 
 
@@ -43,6 +48,13 @@ class ClearOwnedRequest(BaseModel):
     all: bool = False
     bundle_ids: list[str] | None = None
     usernames: list[str] | None = None
+    host: str | None = None
+
+    @model_validator(mode="after")
+    def host_narrows_a_selector(self) -> "ClearOwnedRequest":
+        if self.host is not None and (self.all or not (self.bundle_ids or self.usernames)):
+            raise ValueError("host applies to usernames and bundle ids only")
+        return self
 
 
 MAX_QUERY_PARAMS = 32

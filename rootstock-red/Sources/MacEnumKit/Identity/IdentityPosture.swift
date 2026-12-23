@@ -14,6 +14,7 @@ public struct IdentityPostureCollector: Collector {
     private struct OpenDirectorySignals {
         let paths: [String]
         let adBound: Bool?
+        let denied: [String]
     }
 
     private struct PlatformSSOSignals {
@@ -28,11 +29,12 @@ public struct IdentityPostureCollector: Collector {
         ]
         let openDirectory = Self.openDirectorySignals(fileManager: fm, notes: &notes)
         let kerberosConfigPresent = Self.kerberosConfiguration(fileManager: fm, notes: &notes)
-        let platformSSO = Self.platformSSOSignals(fileManager: fm, notes: &notes)
+        var denied = openDirectory.denied
+        let platformSSO = Self.platformSSOSignals(fileManager: fm, notes: &notes, denied: &denied)
         let odConfigPaths = Array(Set(openDirectory.paths)).sorted()
         let ssoPaths = Array(Set(platformSSO.paths)).sorted()
         notes.append(
-            "Platform SSO signal: \(platformSSO.present == true ? "positive" : "negative") "
+            "Platform SSO signal: \(platformSSO.present.map { $0 ? "positive" : "negative" } ?? "unknown") "
                 + "(\(ssoPaths.count) path(s))"
         )
         notes.append(
@@ -52,6 +54,7 @@ public struct IdentityPostureCollector: Collector {
         state.collectorNotes[Self.id] =
             "identity fs probes adBound=\(openDirectory.adBound.rootstockDescribe) "
             + "platformSSO=\(platformSSO.present.rootstockDescribe) kerberos=\(kerberosConfigPresent)"
+        state.recordDenied(denied, collector: Self.id)
         return state
     }
 
@@ -67,7 +70,9 @@ public struct IdentityPostureCollector: Collector {
             "\(root)/Active Directory/Active Directory.plist",
         ]
         var paths = recordADCandidates(candidates, fileManager: fileManager, notes: &notes)
-        let entries = recordConfigurationRoot(root, paths: &paths, fileManager: fileManager, notes: &notes)
+        var denied: [String] = []
+        let entries = DirectoryListing.names(in: root, fileManager: fileManager, denied: &denied)
+        recordConfigurationRoot(root, entries: denied.isEmpty ? entries : nil, paths: &paths, fileManager: fileManager, notes: &notes)
         recordDirectoryServicePreferences(paths: &paths, fileManager: fileManager, notes: &notes)
         let bound = adBinding(
             candidates: candidates,
@@ -76,7 +81,7 @@ public struct IdentityPostureCollector: Collector {
             fileManager: fileManager,
             notes: &notes
         )
-        return OpenDirectorySignals(paths: paths, adBound: bound)
+        return OpenDirectorySignals(paths: paths, adBound: bound, denied: denied)
     }
 
     private static func recordADCandidates(
@@ -99,26 +104,25 @@ public struct IdentityPostureCollector: Collector {
 
     private static func recordConfigurationRoot(
         _ root: String,
+        entries: [String]?,
         paths: inout [String],
         fileManager: FileManager,
         notes: inout [String]
-    ) -> [String] {
+    ) {
         guard fileManager.fileExists(atPath: root) else {
             notes.append("OD Configurations root missing: \(root)")
-            return []
+            return
         }
         paths.append(root)
-        guard let entries = try? fileManager.contentsOfDirectory(atPath: root) else {
+        guard let entries else {
             notes.append("OD Configurations present but not listable (permissions)")
-            return []
+            return
         }
-        let sortedEntries = entries.sorted()
-        notes.append("OD Configurations listable (\(sortedEntries.count)): \(sortedEntries.joined(separator: ", "))")
-        for name in sortedEntries {
+        notes.append("OD Configurations listable (\(entries.count)): \(entries.joined(separator: ", "))")
+        for name in entries {
             let path = (root as NSString).appendingPathComponent(name)
             if !paths.contains(path) { paths.append(path) }
         }
-        return sortedEntries
     }
 
     private static func recordDirectoryServicePreferences(
@@ -180,7 +184,8 @@ public struct IdentityPostureCollector: Collector {
 
     private static func platformSSOSignals(
         fileManager: FileManager,
-        notes: inout [String]
+        notes: inout [String],
+        denied: inout [String]
     ) -> PlatformSSOSignals {
         let home = AssessedHome.path
         var paths = existingPaths(
@@ -209,16 +214,18 @@ public struct IdentityPostureCollector: Collector {
             prefix: "SSO-related Application Support",
             fileManager: fileManager,
             matches: applicationSupportSSOName,
-            notes: &notes
+            notes: &notes,
+            denied: &denied
         )
         paths += ssoDirectoryPaths(
             directory: "/Library/Managed Preferences",
             prefix: "SSO managed preference",
             fileManager: fileManager,
             matches: managedPreferenceSSOName,
-            notes: &notes
+            notes: &notes,
+            denied: &denied
         )
-        return PlatformSSOSignals(paths: paths, present: paths.isEmpty ? false : true)
+        return PlatformSSOSignals(paths: paths, present: platformSSOPresent(paths: paths, denied: denied))
     }
 
     private static func existingPaths(
@@ -238,24 +245,35 @@ public struct IdentityPostureCollector: Collector {
         prefix: String,
         fileManager: FileManager,
         matches: (String) -> Bool,
-        notes: inout [String]
+        notes: inout [String],
+        denied: inout [String]
     ) -> [String] {
-        guard let entries = try? fileManager.contentsOfDirectory(atPath: directory) else { return [] }
-        let paths = entries.filter(matches).sorted().map { (directory as NSString).appendingPathComponent($0) }
+        let entries = DirectoryListing.names(in: directory, fileManager: fileManager, denied: &denied)
+        let paths = entries.filter(matches).map { (directory as NSString).appendingPathComponent($0) }
         for path in paths { notes.append("\(prefix): \(path)") }
         return paths
     }
 
+    /// Nothing seen is only "none" when every folder that could hold it was listed.
+    static func platformSSOPresent(paths: [String], denied: [String]) -> Bool? {
+        if !paths.isEmpty { return true }
+        let searched = ["/Library/Application Support", "/Library/Managed Preferences"]
+        return denied.contains(where: searched.contains) ? nil : false
+    }
+
     private static func applicationSupportSSOName(_ name: String) -> Bool {
         let lower = name.lowercased()
-        return ["platformsso", "appssso", "app.sso", "com.apple.appsso", "ssoextension", "sso-extension"].contains {
+        return ["platformsso", "app.sso", "com.apple.appsso", "ssoextension", "sso-extension"].contains {
             lower.contains($0)
         }
     }
 
-    private static func managedPreferenceSSOName(_ name: String) -> Bool {
+    /// The single sign-on preference domains, matched whole: "sso" is inside many unrelated names.
+    static func managedPreferenceSSOName(_ name: String) -> Bool {
         let lower = name.lowercased()
-        return ["platformsso", "appssso", "appsso", "sso"].contains { lower.contains($0) }
+        let domain = lower.hasSuffix(".plist") ? String(lower.dropLast(6)) : lower
+        return ["com.apple.platformsso", "com.apple.appsso", "com.apple.appssoagent", "com.apple.extensiblesso"]
+            .contains(domain)
     }
 
 }

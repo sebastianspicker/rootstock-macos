@@ -14,11 +14,16 @@ MATCH (:Application {bundle_id: 'attacker.payload'})-[inj:CAN_INJECT_INTO]->(a:A
 MATCH (a)-[skg:SHARES_KEYCHAIN_GROUP]-(b:Application)
 WHERE a <> b
 OPTIONAL MATCH (a)-[:CAN_READ_KEYCHAIN]->(k:Keychain_Item)
-RETURN a.name                           AS injectable_app,
+OPTIONAL MATCH (a)-[:INSTALLED_ON]->(c:Computer)
+WITH a, b, c, skg.access_group AS shared_access_group,
+     collect(DISTINCT inj.method)     AS injection_methods,
+     collect(DISTINCT k.label)        AS accessible_keychain_items
+RETURN c.hostname                       AS hostname,
+       a.name                           AS injectable_app,
        a.bundle_id                      AS injectable_bundle_id,
-       collect(DISTINCT inj.method)     AS injection_methods,
+       injection_methods,
        b.name                           AS shared_with_app,
        b.bundle_id                      AS shared_with_bundle_id,
-       skg.access_group                 AS shared_access_group,
-       collect(DISTINCT k.label)        AS accessible_keychain_items
+       shared_access_group,
+       accessible_keychain_items
 ORDER BY a.name ASC, b.name ASC

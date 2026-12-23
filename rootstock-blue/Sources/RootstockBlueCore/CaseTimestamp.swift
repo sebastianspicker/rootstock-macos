@@ -6,8 +6,15 @@ import Foundation
 /// precision. `ISO8601DateFormatter` rounds through milliseconds instead, so a date
 /// late in a second would otherwise project one second later than its JSONL record.
 public enum CaseTimestamp {
+    /// Making a formatter costs far more than using one. The SDK does not declare it
+    /// thread-safe, so the shared one is used under a lock.
+    nonisolated(unsafe) private static let formatter = ISO8601DateFormatter()
+    private static let lock = NSLock()
+
     public static func string(from date: Date) -> String {
         let wholeSeconds = date.timeIntervalSinceReferenceDate.rounded(.down)
-        return ISO8601DateFormatter().string(from: Date(timeIntervalSinceReferenceDate: wholeSeconds))
+        lock.lock()
+        defer { lock.unlock() }
+        return formatter.string(from: Date(timeIntervalSinceReferenceDate: wholeSeconds))
     }
 }

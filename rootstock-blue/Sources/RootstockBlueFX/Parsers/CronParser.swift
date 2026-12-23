@@ -1,7 +1,7 @@
 import Foundation
 import RootstockBlueCore
 
-/// Cron, at(1) tabs, and periodic jobs - classic Unix persistence on macOS.
+/// Cron tables, at(1) jobs, and periodic jobs - classic Unix persistence on macOS.
 ///
 /// Does not own LaunchAgents/LaunchDaemons (see AutostartParser).
 public struct CronParser: ArtifactParser {
@@ -12,72 +12,120 @@ public struct CronParser: ArtifactParser {
     public func parse(source: ImageSource) throws -> [EventEnvelope] {
         let root = ArtifactRoot(source: source)
         var seen = PathDeduper()
-        return systemCrontabs(root, seen: &seen)
+        return root.inEvidence(systemCrontabs(root, seen: &seen)
             + discoveredTabs(root, seen: &seen)
-            + explicitAtTabs(root, seen: &seen)
-            + periodicScripts(root, seen: &seen)
+            + atJobs(root, seen: &seen)
+            + periodicScripts(root, seen: &seen))
     }
 
     private func systemCrontabs(_ root: ArtifactRoot, seen: inout PathDeduper) -> [EventEnvelope] {
         ["etc/crontab", "private/etc/crontab"].compactMap { root.firstExisting([$0]) }
-            .flatMap { seen.insert($0) ? parseCrontab(at: $0, kind: "cron", defaultUser: "root") : [] }
+            .flatMap { seen.insert($0) ? parseCrontab(at: $0, root: root, kind: "cron", defaultUser: "root") : [] }
     }
 
     private func discoveredTabs(_ root: ArtifactRoot, seen: inout PathDeduper) -> [EventEnvelope] {
         root.enumerate(matching: { Self.isCronTab($0, root: root) }).filter { seen.insert($0) }.flatMap { url in
-            let isAt = root.relativePath(url).contains("/at/tabs/")
-            return parseCrontab(at: url, kind: isAt ? "at" : "cron", defaultUser: isAt ? url.lastPathComponent : cronUser(from: url) ?? "root")
+            let user = Self.isUserCrontab(url, root: root) ? url.lastPathComponent : cronUser(from: url, root: root) ?? "root"
+            return parseCrontab(at: url, root: root, kind: "cron", defaultUser: user)
         }
     }
 
-    private func explicitAtTabs(_ root: ArtifactRoot, seen: inout PathDeduper) -> [EventEnvelope] {
-        ["private/var/at/tabs", "var/at/tabs"].flatMap { base in
-            let items = root.contentsOfDirectory(base, options: [.skipsHiddenFiles])
-            return items.flatMap { seen.insert($0) ? parseCrontab(at: $0, kind: "at", defaultUser: $0.lastPathComponent) : [] }
+    /// `crontab -e` stores each user's table under the user's name. macOS links
+    /// `/usr/lib/cron/tabs` to `/private/var/at/tabs`.
+    private static func isUserCrontab(_ url: URL, root: ArtifactRoot) -> Bool {
+        let path = root.relativePath(url)
+        return path.contains("/cron/tabs/") || path.contains("/at/tabs/")
+    }
+
+    // MARK: - at jobs
+
+    private func atJobs(_ root: ArtifactRoot, seen: inout PathDeduper) -> [EventEnvelope] {
+        ["private/var/at/jobs", "var/at/jobs", "usr/lib/cron/jobs"].flatMap { base in
+            root.contentsOfDirectory(base, options: [.skipsHiddenFiles, .skipsSubdirectoryDescendants])
+                .filter { !$0.hasDirectoryPath && seen.insert($0) }
+                .compactMap(parseAtJob)
         }
     }
+
+    /// A job is a shell script that is read, never run. The owner is named on its `# mail` line.
+    private func parseAtJob(at url: URL) -> EventEnvelope? {
+        let lines = (ArtifactIO.text(contentsOf: url) ?? "").split(whereSeparator: \.isNewline).map(String.init)
+        let mail = lines.first { $0.hasPrefix("# mail ") }?.split(separator: " ")
+        let owner = mail.flatMap { $0.count > 2 ? String($0[2]) : nil } ?? ""
+        let command = capped(atCommands(lines).joined(separator: "\n"), utf8: 4096)
+        return makePersistenceEvent(
+            CronEntry(schedule: "at", user: owner, command: command, kind: "at"),
+            sourceURL: url,
+            lineNo: 0
+        )
+    }
+
+    /// at(1) saves the submitter's environment, which can hold secrets, before a
+    /// `cd … || { … }` block. Everything after that block is the job's own, so only blank and
+    /// comment lines are left out there. Without the block, `umask` and `export` setup is
+    /// cut from the start of each line.
+    private func atCommands(_ lines: [String]) -> [String] {
+        if let start = lines.firstIndex(where: { $0.hasPrefix("cd ") && $0.hasSuffix("{") }),
+           let end = lines[start...].firstIndex(of: "}") {
+            return codeLines(lines[(end + 1)...])
+        }
+        return codeLines(lines[...]).map {
+            $0.replacingOccurrences(of: Self.setupPrefix, with: "", options: .regularExpression)
+        }.filter { !$0.isEmpty }
+    }
+
+    private func codeLines(_ lines: ArraySlice<String>) -> [String] {
+        lines.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && !$0.hasPrefix("#") }
+    }
+
+    /// `umask NNN` and `NAME=value; export NAME` at the start of a line. A value that could
+    /// run a command (`$`, backquote, operators) does not count as setup.
+    private static let setupPrefix = #"^(?:(?:umask\s+[0-7]+|([A-Za-z_]\w*)=(?:\\.|'[^']*'|"[^"$`]*"|[^;\s\\"'$`&|<>()]++)*+;\s*export\s+\1)(?:\s*;\s*|$))+"#
 
     private func periodicScripts(_ root: ArtifactRoot, seen: inout PathDeduper) -> [EventEnvelope] {
-        root.enumerate(matching: { Self.isPeriodicScript($0, root: root) }).compactMap { seen.insert($0) ? parsePeriodic(at: $0) : nil }
+        root.enumerate(matching: { Self.isPeriodicScript($0, root: root) }).compactMap { seen.insert($0) ? parsePeriodic(at: $0, root: root) : nil }
     }
 
     private static func isCronTab(_ url: URL, root: ArtifactRoot) -> Bool {
         let path = root.relativePath(url)
         let name = url.lastPathComponent
-        return path.contains("/cron.d/") || path.hasSuffix("/cron.d/\(name)") || name == ".cron" || path.hasSuffix("/.cron") || path.contains("/cron/tabs/") || path.contains("/at/tabs/")
+        return path.contains("/cron.d/") || path.hasSuffix("/cron.d/\(name)") || name == ".cron" || path.hasSuffix("/.cron") || isUserCrontab(url, root: root)
     }
 
     private static func isPeriodicScript(_ url: URL, root: ArtifactRoot) -> Bool {
         root.relativePath(url).contains("/periodic/") && !url.hasDirectoryPath && !url.lastPathComponent.hasPrefix(".")
     }
 
-    // MARK: - crontab / at
+    // MARK: - crontab
 
-    private func parseCrontab(at url: URL, kind: String, defaultUser: String) -> [EventEnvelope] {
+    private func parseCrontab(at url: URL, root: ArtifactRoot, kind: String, defaultUser: String) -> [EventEnvelope] {
         guard let text = ArtifactIO.text(contentsOf: url) else { return [] }
+        let userColumn = Self.hasUserColumn(root.relativePath(url))
         return text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).enumerated().compactMap {
-            eventForLine(String($0.element), number: $0.offset + 1, kind: kind, defaultUser: defaultUser, sourceURL: url)
+            eventForLine(String($0.element), number: $0.offset + 1, kind: kind, defaultUser: defaultUser, hasUserColumn: userColumn, sourceURL: url)
         }
     }
 
-    private func eventForLine(_ rawLine: String, number: Int, kind: String, defaultUser: String, sourceURL: URL) -> EventEnvelope? {
+    private func eventForLine(_ rawLine: String, number: Int, kind: String, defaultUser: String, hasUserColumn: Bool, sourceURL: URL) -> EventEnvelope? {
         let line = rawLine.trimmingCharacters(in: .whitespaces)
         guard !isIgnoredCronLine(line) else { return nil }
-        let entry = kind == "at"
-            ? CronEntry(schedule: "at", user: defaultUser, command: line, kind: "at")
-            : parseCronLine(line, defaultUser: defaultUser, hasUserColumn: Self.hasUserColumn(sourceURL))
+        let entry = parseCronLine(line, defaultUser: defaultUser, hasUserColumn: hasUserColumn)
         return entry.flatMap { makePersistenceEvent($0, sourceURL: sourceURL, lineNo: number) }
     }
 
+    /// `NAME=value`, with or without quotes and spaces, sets a variable; it is not a job.
     private func isIgnoredCronLine(_ line: String) -> Bool {
-        let environmentPrefix = ["SHELL=", "PATH=", "MAILTO=", "HOME=", "LOGNAME="]
-        let assignment = line.contains("=") && !line.contains(" ") && line.split(separator: "=", maxSplits: 1).first.map { !$0.contains("/") } == true
-        return line.isEmpty || line.hasPrefix("#") || assignment || environmentPrefix.contains(where: line.hasPrefix)
+        line.isEmpty || line.hasPrefix("#")
+            || line.range(of: #"^["']?[A-Za-z_][A-Za-z0-9_]*["']?\s*="#, options: .regularExpression) != nil
+    }
+
+    /// Apple's flag stands before the program and is not part of the command.
+    private func commandText(_ tokens: [String]) -> String {
+        tokens.drop { $0 == "@AppleNotOnBattery" }.joined(separator: " ")
     }
 
     /// Only `/etc/crontab` and `/etc/cron.d/*` carry a user column; user crontabs never do.
-    private static func hasUserColumn(_ url: URL) -> Bool {
-        let path = url.path
+    private static func hasUserColumn(_ path: String) -> Bool {
         return path.hasSuffix("/etc/crontab") || path.contains("/etc/cron.d/")
     }
 
@@ -93,7 +141,7 @@ public struct CronParser: ArtifactParser {
     /// Parse classic crontab line: Vixie specials (`@reboot`…), user crontab (5 fields + cmd),
     /// or system/cron.d (6: schedule + user + cmd).
     private func parseCronLine(_ line: String, defaultUser: String, hasUserColumn: Bool) -> CronEntry? {
-        let tokens = tokenizeCron(line)
+        let tokens = Array(tokenizeCron(line).drop { $0 == "@AppleNotOnBattery" })
         guard !tokens.isEmpty else { return nil }
         return tokens[0].hasPrefix("@")
             ? parseVixieEntry(tokens, defaultUser: defaultUser, hasUserColumn: hasUserColumn)
@@ -107,7 +155,7 @@ public struct CronParser: ArtifactParser {
         guard !rest.isEmpty else { return nil }
         let hasExplicitUser = hasUserColumn && isUserToken(rest[0]) && rest.count >= 2
         let user = hasExplicitUser ? rest[0] : defaultUser
-        let command = hasExplicitUser ? rest.dropFirst().joined(separator: " ") : rest.joined(separator: " ")
+        let command = commandText(Array(rest.dropFirst(hasExplicitUser ? 1 : 0)))
         return CronEntry(schedule: head, user: user, command: command)
     }
 
@@ -119,7 +167,7 @@ public struct CronParser: ArtifactParser {
         let schedule = scheduleFields.joined(separator: " ")
         let hasExplicitUser = hasUserColumn && isUserToken(rest[0]) && rest.count >= 2
         let user = hasExplicitUser ? rest[0] : defaultUser
-        let command = hasExplicitUser ? rest.dropFirst().joined(separator: " ") : rest.joined(separator: " ")
+        let command = commandText(Array(rest.dropFirst(hasExplicitUser ? 1 : 0)))
         return CronEntry(schedule: schedule, user: user, command: command)
     }
 
@@ -135,8 +183,8 @@ public struct CronParser: ArtifactParser {
 
     // MARK: - periodic
 
-    private func parsePeriodic(at url: URL) -> EventEnvelope? {
-        let path = ArtifactRoot.pathKey(url)
+    private func parsePeriodic(at url: URL, root: ArtifactRoot) -> EventEnvelope? {
+        let path = root.relativePath(url)
         let schedule: String
         if path.contains("/daily/") {
             schedule = "daily"
@@ -170,7 +218,8 @@ public struct CronParser: ArtifactParser {
 
     private func makePersistenceEvent(_ entry: CronEntry, sourceURL: URL, lineNo: Int) -> EventEnvelope? {
         let trimmed = entry.command.trimmingCharacters(in: .whitespaces)
-        guard !trimmed.isEmpty else { return nil }
+        // An at job counts even when no command can be read from it.
+        guard !trimmed.isEmpty || entry.kind == "at" else { return nil }
 
         var fields: [String: String] = [
             "persistence.kind": entry.kind,
@@ -185,7 +234,7 @@ public struct CronParser: ArtifactParser {
             fields["persistence.line"] = String(lineNo)
         }
         // First token as process path when absolute
-        let first = trimmed.split(whereSeparator: { $0 == " " || $0 == "\t" }).first.map(String.init) ?? ""
+        let first = trimmed.split(whereSeparator: \.isWhitespace).first.map(String.init) ?? ""
         if first.hasPrefix("/") {
             fields[FieldTaxonomy.processPath] = first
             fields["persistence.program"] = first
@@ -194,13 +243,15 @@ public struct CronParser: ArtifactParser {
         var entities: [EntityID] = [
             EntityID(kind: .persistence, value: "\(entry.kind)|\(entry.schedule)|\(trimmed)"),
             .file(path: ArtifactRoot.pathKey(sourceURL)),
-            .user(name: entry.user),
         ]
+        if !entry.user.isEmpty {
+            entities.append(.user(name: entry.user))
+        }
         if first.hasPrefix("/") {
             entities.append(.file(path: first))
         }
 
-        return EventEnvelope(
+        return parsedEvent(
             identity: EventEnvelope.Identity(
                 kind: "persistence.item",
                 label: "CRON"
@@ -215,7 +266,8 @@ public struct CronParser: ArtifactParser {
                 properties: fields,
                 provenance: ArtifactRoot.pathKey(sourceURL),
                 confidence: entry.kind == "periodic" ? 0.92 : 0.96
-            )
+            ),
+            fromFileTime: true
         )
     }
 
@@ -233,8 +285,8 @@ public struct CronParser: ArtifactParser {
         }
     }
 
-    private func cronUser(from url: URL) -> String? {
-        if let user = inferUser(from: url) { return user }
+    private func cronUser(from url: URL, root: ArtifactRoot) -> String? {
+        if let user = root.user(of: url) { return user }
         // cron.d filename sometimes is username
         let base = url.lastPathComponent
         if base != "crontab" && !base.contains(".") && base.rangeOfCharacter(from: .letters) != nil {

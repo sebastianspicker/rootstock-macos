@@ -27,7 +27,7 @@ public struct TCCParser: ArtifactParser {
         for dbURL in dbURLs {
             events.append(contentsOf: ArtifactIO.attempt(dbURL) { try parseDatabase(at: dbURL) })
         }
-        return events
+        return root.inEvidence(events)
     }
 
     private func parseDatabase(at url: URL) throws -> [EventEnvelope] {
@@ -54,7 +54,7 @@ public struct TCCParser: ArtifactParser {
             let authLabel = authNames[auth] ?? auth
             let modified = Epochs.dateFromMacAbsolute(row["last_modified"] ?? "")
 
-            return EventEnvelope(
+            return parsedEvent(
                 identity: EventEnvelope.Identity(
                     kind: "tcc.access",
                     label: "TCC"

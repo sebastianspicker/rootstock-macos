@@ -1,5 +1,7 @@
+import FileACLInspection
 import Foundation
 import HostCommand
+import LaunchdPlists
 import Models
 import RootstockMacFacts
 
@@ -19,21 +21,25 @@ extension PersistenceDataSource {
         ]
     }
 
-    func collectLoginHooks() -> [LaunchItem] {
+    func collectLoginHooks(writability: WritabilityInspector) -> [LaunchItem] {
         Self.loginWindowPreferencePaths.flatMap { path -> [LaunchItem] in
             guard let data = try? BoundedFileReader.read(path: path),
                   let dict = Shell.parsePlistDict(from: data) else { return [] }
             let modified = FileTimestamp.modified(path: path)
             return Self.loginHooks(from: dict, preferencesPath: path).map { hook in
-                let facts = ProgramFacts(program: hook.program)
+                let probed = Self.probedHookProgram(hook.program)
+                let facts = ProgramFacts(program: probed)
                 return LaunchItem(
                     label: hook.label,
                     path: hook.preferencesPath,
                     type: .loginHook,
-                    program: hook.program,
+                    program: Self.recordedHookProgram(hook.program),
                     runAtLoad: true,
                     user: nil,
-                    ownership: ownership(plistPath: hook.preferencesPath, program: hook.program),
+                    ownership: ownership(
+                        plistPath: hook.preferencesPath, program: probed,
+                        type: .loginHook, user: nil, writability: writability
+                    ),
                     details: LaunchItem.Details(
                         programExists: facts.exists,
                         programSha256: facts.sha256,
@@ -42,6 +48,16 @@ extension PersistenceDataSource {
                 )
             }
         }
+    }
+
+    /// A hook that names a file is recorded as it is; anything else is a command line.
+    static func recordedHookProgram(_ command: String) -> String {
+        FileManager.default.fileExists(atPath: command) ? command : ArgumentRedaction.redactCommandLine(command)
+    }
+
+    /// The file whose owner, digest and permissions describe the hook.
+    static func probedHookProgram(_ command: String) -> String {
+        FileManager.default.fileExists(atPath: command) ? command : CronCommand.program(of: command) ?? command
     }
 
     /// Extract `LoginHook` and `LogoutHook` from a loginwindow preferences dictionary.

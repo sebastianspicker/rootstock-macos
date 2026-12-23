@@ -23,11 +23,24 @@ def infer(session: Session) -> int:
     Idempotent.
     """
     ensure_attacker_node(session)
+    # An app that lost its grants or whose fuse is now off no longer qualifies.
+    session.run(
+        """
+        MATCH (:Application {bundle_id: $attacker_id})
+              -[r:CHILD_INHERITS_TCC {via: 'ELECTRON_RUN_AS_NODE'}]->(e:Application)
+        WHERE coalesce(e.electron_run_as_node, true) = false
+           OR NOT EXISTS { (e)-[:HAS_TCC_GRANT {allowed: true}]->(:TCC_Permission) }
+        DELETE r
+        """,
+        attacker_id=ATTACKER_BUNDLE_ID,
+    )
     result = session.run(
         """
         MATCH (e:Application {is_electron: true})-[:HAS_TCC_GRANT {allowed: true}]->(:TCC_Permission)
         WITH DISTINCT e
         WHERE e.bundle_id <> $attacker_id
+          // Unknown (null) fuse state is assumed open.
+          AND coalesce(e.electron_run_as_node, true)
         MATCH (attacker:Application {bundle_id: $attacker_id})
         MERGE (attacker)-[r:CHILD_INHERITS_TCC {via: 'ELECTRON_RUN_AS_NODE'}]->(e)
         SET r.inferred = true

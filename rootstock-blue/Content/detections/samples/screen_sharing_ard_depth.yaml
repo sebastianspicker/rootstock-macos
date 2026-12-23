@@ -1,7 +1,7 @@
 id: sample.screen_sharing_ard_depth
 title: Screen Sharing / ARD residual depth surface present
-severity: high
-description: Screen Sharing ARD depth markers indicate IR surface for purple operators.
+severity: low
+description: Screen Sharing ARD depth markers indicate IR surface for purple operators. Presence marker: every ard.screen_sharing record matches.
 attack_techniques:
   - T1021
   - T1219

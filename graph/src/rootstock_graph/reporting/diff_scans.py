@@ -13,6 +13,10 @@ Takes two scan JSON files (same host, different dates) and reports:
   - Physical security posture changes
   - Remote access service changes
   - iCloud posture changes
+  - Sudoers, trust settings, groups, extensions, authorization plugins, firewall,
+    launch job settings and application signatures
+
+Removals in areas the later scan could not fully read are "no longer observed".
 
 This is the "posture trending" capability - transforms Rootstock from a
 point-in-time tool into an operational monitoring platform.
@@ -29,11 +33,14 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from collections import Counter
 from dataclasses import asdict
 from pathlib import Path
 
+from ..constants import terminal_safe
 from ..models import ScanResult
 
+from ..ingestion.output_files import refuse_input_overwrite, write_atomic
 from ..ingestion.scan_loader import load_scan
 
 
@@ -43,9 +50,6 @@ from .diff_models import (
     InjectionDiff,
     PersistenceDiff,
     EntitlementDiff,
-    PhysicalPostureDiff,
-    RemoteAccessDiff,
-    ICloudPostureDiff,
     PostureDiff,
 )
 
@@ -53,7 +57,15 @@ from .diff_formatters import (
     summarize,
     format_text,
 )
+from .diff_areas import coverage_gaps, diff_areas
+from .diff_comparability import comparable_scans, failed_signature_checks, without_apps
 from .diff_fda_exposure import diff_fda_exposure
+from .diff_posture import (
+    diff_icloud_posture,
+    diff_physical_posture,
+    diff_remote_access,
+    diff_system_posture,
+)
 from .diff_vulnerabilities import diff_vulnerabilities
 
 
@@ -65,7 +77,9 @@ def _tcc_key(service: str, client: str, scope: str) -> str:
 
 
 def _tcc_grant_map(grants) -> dict[str, object]:
-    return {_tcc_key(g.service, g.client, g.scope): g for g in grants}
+    # Rows that differ only by Apple Events target share a key; an allowed one wins.
+    ordered = sorted(grants, key=lambda g: g.allowed)
+    return {_tcc_key(g.service, g.client, g.scope): g for g in ordered}
 
 
 def _tcc_grant_row(grant) -> dict:
@@ -170,6 +184,20 @@ def diff_apps(before: ScanResult, after: ScanResult) -> AppDiff:
     )
 
 
+def _surplus_rows(grants, other_grants, grant_map: dict) -> list[dict]:
+    """One row per grant that ``grants`` holds more often than ``other_grants``."""
+    count, other = (
+        Counter(_tcc_key(g.service, g.client, g.scope) for g in side)
+        for side in (grants, other_grants)
+    )
+    return [
+        _tcc_grant_row(grant_map[key])
+        for key in sorted(count)
+        if other[key]
+        for _ in range(count[key] - other[key])
+    ]
+
+
 def diff_tcc(before: ScanResult, after: ScanResult) -> TCCDiff:
     """Compare TCC grant changes."""
     before_map = _tcc_grant_map(before.tcc_grants)
@@ -185,6 +213,10 @@ def diff_tcc(before: ScanResult, after: ScanResult) -> TCCDiff:
     removed = []
     for key in sorted(before_keys - after_keys):
         removed.append(_tcc_grant_row(before_map[key]))
+
+    # Rows that differ only by Apple Events target look alike here, so count them.
+    added.extend(_surplus_rows(after.tcc_grants, before.tcc_grants, after_map))
+    removed.extend(_surplus_rows(before.tcc_grants, after.tcc_grants, before_map))
 
     changed = []
     for key in sorted(before_keys & after_keys):
@@ -282,112 +314,15 @@ def diff_entitlements(before: ScanResult, after: ScanResult) -> EntitlementDiff:
     return EntitlementDiff(apps_gained_critical=gained, apps_lost_critical=lost)
 
 
-def _diff_fields(
-    before: ScanResult, after: ScanResult, field_names: tuple[str, ...]
-) -> dict[str, dict]:
-    """Compare named fields between two scans, returning only changed fields."""
-    changes: dict[str, dict] = {}
-    for field_name in field_names:
-        bv = getattr(before, field_name, None)
-        av = getattr(after, field_name, None)
-        if bv != av:
-            changes[field_name] = {"before": bv, "after": av}
-    return changes
-
-
-def diff_system_posture(before: ScanResult, after: ScanResult) -> dict:
-    """Compare system-level security posture flags."""
-    return _diff_fields(
-        before,
-        after,
-        ("sip_enabled", "gatekeeper_enabled", "filevault_enabled", "lockdown_mode_enabled"),
-    )
-
-
-def diff_physical_posture(before: ScanResult, after: ScanResult) -> PhysicalPostureDiff:
-    """Compare physical security posture fields."""
-    return PhysicalPostureDiff(
-        changes=_diff_fields(
-            before,
-            after,
-            (
-                "bluetooth_enabled",
-                "bluetooth_discoverable",
-                "screen_lock_enabled",
-                "screen_lock_delay",
-                "display_sleep_timeout",
-                "thunderbolt_security_level",
-                "secure_boot_level",
-                "external_boot_allowed",
-            ),
-        )
-    )
-
-
-def diff_remote_access(before: ScanResult, after: ScanResult) -> RemoteAccessDiff:
-    """Compare remote access service changes."""
-    before_map = {s.service: s for s in before.remote_access_services}
-    after_map = {s.service: s for s in after.remote_access_services}
-    before_keys = set(before_map)
-    after_keys = set(after_map)
-
-    return RemoteAccessDiff(
-        added=_remote_access_rows(after_map, after_keys - before_keys),
-        removed=_remote_access_rows(before_map, before_keys - after_keys),
-        changed=_changed_remote_access_rows(before_map, after_map, before_keys & after_keys),
-    )
-
-
-def _remote_access_rows(service_map: dict, service_names: set[str]) -> list[dict]:
-    return [_remote_access_row(service_map[name]) for name in sorted(service_names)]
-
-
-def _remote_access_row(service) -> dict:
-    return {"service": service.service, "enabled": service.enabled, "port": service.port}
-
-
-def _changed_remote_access_rows(
-    before_map: dict,
-    after_map: dict,
-    service_names: set[str],
-) -> list[dict]:
-    changed = []
-    for name in sorted(service_names):
-        diffs = _changed_remote_access_fields(before_map[name], after_map[name])
-        if diffs:
-            changed.append({"service": name, **diffs})
-    return changed
-
-
-def _changed_remote_access_fields(before_service, after_service) -> dict[str, dict]:
-    diffs: dict[str, dict] = {}
-    if before_service.enabled != after_service.enabled:
-        diffs["enabled"] = {
-            "before": before_service.enabled,
-            "after": after_service.enabled,
-        }
-    if before_service.port != after_service.port:
-        diffs["port"] = {"before": before_service.port, "after": after_service.port}
-    return diffs
-
-
-def diff_icloud_posture(before: ScanResult, after: ScanResult) -> ICloudPostureDiff:
-    """Compare iCloud posture fields."""
-    return ICloudPostureDiff(
-        changes=_diff_fields(
-            before,
-            after,
-            (
-                "icloud_signed_in",
-                "icloud_drive_enabled",
-                "icloud_keychain_enabled",
-            ),
-        )
-    )
-
-
 def diff_scans(before: ScanResult, after: ScanResult) -> PostureDiff:
     """Compute the full posture diff between two scans."""
+    warnings, unobserved, newly_visible = coverage_gaps(before, after)
+    before, after, not_comparable = comparable_scans(before, after)
+    failed = failed_signature_checks(before, after)
+    # What rests on the signature and entitlements leaves these apps out.
+    checked_before, checked_after = (without_apps(scan, failed) for scan in (before, after))
+    injection = diff_injection(checked_before, checked_after)
+    injection.not_assessed = failed
     return PostureDiff(
         hostname=after.hostname,
         before_scan_id=before.scan_id,
@@ -396,15 +331,20 @@ def diff_scans(before: ScanResult, after: ScanResult) -> PostureDiff:
         after_timestamp=after.timestamp,
         apps=diff_apps(before, after),
         tcc=diff_tcc(before, after),
-        injection=diff_injection(before, after),
+        injection=injection,
         persistence=diff_persistence(before, after),
-        entitlements=diff_entitlements(before, after),
+        entitlements=diff_entitlements(checked_before, checked_after),
         system_posture=diff_system_posture(before, after),
         physical_posture=diff_physical_posture(before, after),
         remote_access=diff_remote_access(before, after),
         icloud_posture=diff_icloud_posture(before, after),
-        vulnerability=diff_vulnerabilities(before, after),
-        fda_exposure=diff_fda_exposure(before, after),
+        vulnerability=diff_vulnerabilities(checked_before, checked_after),
+        fda_exposure=diff_fda_exposure(checked_before, checked_after),
+        areas=diff_areas(checked_before, checked_after),
+        coverage_warnings=warnings,
+        unobserved_areas=unobserved,
+        newly_visible_areas=newly_visible,
+        not_comparable_areas=not_comparable,
     )
 
 
@@ -446,7 +386,8 @@ def _load_diff_inputs(args: argparse.Namespace) -> tuple[ScanResult, ScanResult]
 def _warn_if_hostnames_differ(before: ScanResult, after: ScanResult) -> None:
     if before.hostname != after.hostname:
         print(
-            f"WARNING: Hostnames differ: '{before.hostname}' vs '{after.hostname}'. "
+            f"WARNING: Hostnames differ: '{terminal_safe(before.hostname)}' vs "
+            f"'{terminal_safe(after.hostname)}'. "
             "Diff results may not be meaningful for different hosts.",
             file=sys.stderr,
         )
@@ -467,7 +408,8 @@ def _format_diff_output(args: argparse.Namespace, before: ScanResult, after: Sca
 
 def _write_diff_output(args: argparse.Namespace, output: str) -> None:
     if args.output:
-        Path(args.output).write_text(output)
+        refuse_input_overwrite(Path(args.output), (args.before, args.after))
+        write_atomic(Path(args.output), output)
         print(f"Diff written to {args.output}")
     else:
         print(output, end="")
@@ -481,7 +423,11 @@ def main(argv: list[str] | None = None) -> int:
     before, after = scans
     _warn_if_hostnames_differ(before, after)
     output = _format_diff_output(args, before, after)
-    _write_diff_output(args, output)
+    try:
+        _write_diff_output(args, output)
+    except (ValueError, OSError) as error:
+        print(f"ERROR: {error}", file=sys.stderr)
+        return 1
     return 0
 
 

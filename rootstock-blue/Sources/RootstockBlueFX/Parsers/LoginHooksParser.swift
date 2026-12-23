@@ -24,7 +24,7 @@ public struct LoginHooksParser: ArtifactParser {
         appendPlistEvents(from: root, to: &events, seen: &seen)
         appendLoginwindowJSONEvents(from: root, to: &events, seen: &seen)
 
-        return events
+        return root.inEvidence(events)
     }
 
     private func appendInventoryEvents(from root: ArtifactRoot, to events: inout [EventEnvelope], seen: inout PathDeduper) {
@@ -37,7 +37,7 @@ public struct LoginHooksParser: ArtifactParser {
                   let json = ArtifactIO.jsonObject(contentsOf: url),
                   seen.insert(url)
             else { continue }
-            events.append(contentsOf: parseJSONInventory(json, rawRef: ArtifactRoot.pathKey(url)))
+            events.append(contentsOf: parseJSONInventory(json, url: url))
         }
     }
 
@@ -67,20 +67,14 @@ public struct LoginHooksParser: ArtifactParser {
         }
     }
 
-    private func parseJSONInventory(_ json: Any, rawRef: String) -> [EventEnvelope] {
-        var items: [[String: Any]] = []
-        if let arr = json as? [[String: Any]] {
-            items = arr
-        } else if let dict = json as? [String: Any] {
-            if let hooks = dict["hooks"] as? [[String: Any]] {
-                items = hooks
-            } else if dict["LoginHook"] != nil || dict["LogoutHook"] != nil {
-                return eventsFromLoginwindowDict(dict, rawRef: rawRef)
-            } else {
-                items = [dict]
-            }
+    private func parseJSONInventory(_ json: Any, url: URL) -> [EventEnvelope] {
+        let rawRef = ArtifactRoot.pathKey(url)
+        if let dict = json as? [String: Any], !ArtifactIO.hasRecordList(dict, keys: ["hooks"]),
+           !absent(dict["LoginHook"]) || !absent(dict["LogoutHook"]) {
+            return eventsFromLoginwindowDict(dict, rawRef: rawRef)
         }
-        return items.compactMap { inventoryEvent(for: $0, rawRef: rawRef) }
+        return ArtifactIO.recordsOrSingle(in: json, keys: ["hooks"], of: url)
+            .compactMap { inventoryEvent(for: $0, rawRef: rawRef) }
     }
 
     private func inventoryEvent(for item: [String: Any], rawRef: String) -> EventEnvelope? {
@@ -129,7 +123,7 @@ public struct LoginHooksParser: ArtifactParser {
         let risk = riskTags(for: scriptPath)
         let fields = hookFields(kind: kind, hookType: hookType, scriptPath: scriptPath, scriptExists: scriptExists, risk: risk)
 
-        return EventEnvelope(
+        return parsedEvent(
             identity: EventEnvelope.Identity(
                 kind: "persistence.item",
                 label: "LOGINHOOKS"
@@ -153,7 +147,7 @@ public struct LoginHooksParser: ArtifactParser {
         let lower = scriptPath.lowercased()
         if ["/tmp/", "/var/tmp/"].contains(where: lower.contains) { risk.append("tmp_path") }
         if lower.contains("/users/shared/") { risk.append("shared_writable") }
-        if ["evil", "persist"].contains(where: lower.contains) { risk.append("suspicious_name") }
+        if namesSuspectWord(scriptPath, ["evil", "persist"]) { risk.append("suspicious_name") }
         return risk
     }
 

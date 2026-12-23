@@ -17,9 +17,11 @@ public struct BrowserExtensionDualUseCollector: Collector {
         let chromium = existingPaths(Self.chromiumRoots(home), notePrefix: "chromium_extensions", notes: &notes)
         let safari = existingPaths(Self.safariRoots(home), notePrefix: "safari_extensions", notes: &notes)
         let prefs = existingPaths(Self.preferencePaths(home), notePrefix: "extension_pref", notes: &notes)
-        let surface = chromium.count + safari.count >= 1 || prefs.count >= 2
+        var extensions = BrowserExtensionDualUseState(chromiumExtensionPaths: chromium, safariExtensionPaths: safari, preferencePaths: prefs, notes: notes)
+        let surface = chromium.count + extensions.countedSafariPaths.count >= 1 || extensions.countedPreferences >= 2
+        extensions.extensionSurfacePresent = surface
         var state = CollectedState()
-        state.browserExtensionDualUse = BrowserExtensionDualUseState(chromiumExtensionPaths: chromium, safariExtensionPaths: safari, preferencePaths: prefs, extensionSurfacePresent: surface, notes: notes)
+        state.browserExtensionDualUse = extensions
         state.collectorNotes[Self.id] = "chromium=\(chromium.count) safari=\(safari.count) prefs=\(prefs.count) surface=\(surface)"
         return state
     }
@@ -41,7 +43,6 @@ public struct BrowserExtensionDualUseCollector: Collector {
             home + "/Library/Safari/Extensions",
             home + "/Library/Containers/com.apple.Safari/Data/Library/Safari/AppExtensions",
             home + "/Library/Containers/com.apple.Safari/Data/Library/Safari/WebExtensions",
-            "/Applications/Safari.app",
         ]
     }
 
@@ -58,5 +59,17 @@ public struct BrowserExtensionDualUseCollector: Collector {
         let existing = paths.filter { FileManager.default.fileExists(atPath: $0) }
         notes.append(contentsOf: existing.map { "\(notePrefix): \($0)" })
         return Array(Set(existing)).sorted()
+    }
+}
+
+extension BrowserExtensionDualUseState {
+    /// Safari folders for thresholds. The two in its container exist without any extension.
+    public var countedSafariPaths: [String] {
+        safariExtensionPaths.filter { !["AppExtensions", "WebExtensions"].contains(($0 as NSString).lastPathComponent) }
+    }
+
+    /// Preference files for thresholds. Safari's own are on every Mac and are evidence only.
+    public var countedPreferences: Int {
+        preferencePaths.filter { !($0 as NSString).lastPathComponent.hasPrefix("com.apple.") }.count
     }
 }

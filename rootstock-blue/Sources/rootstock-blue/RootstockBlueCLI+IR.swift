@@ -9,10 +9,11 @@ extension RootstockBlueCLI {
         guard let sub = args.first else {
             throw RootstockBlueError.io("usage: ir posture|harden|triage ...")
         }
+        let rest = Array(args.dropFirst())
         switch sub {
-        case "posture": try handleIRPosture(Array(args.dropFirst()))
-        case "harden": try handleIRHarden(Array(args.dropFirst()))
-        case "triage": try handleIRTriage(Array(args.dropFirst()))
+        case "posture": try reportingArtifactFailures { try ArtifactRoot.sharingWalk { try handleIRPosture(rest) } }
+        case "harden": try reportingArtifactFailures { try ArtifactRoot.sharingWalk { try handleIRHarden(rest) } }
+        case "triage": try reportingArtifactFailures { try ArtifactRoot.sharingWalk { try handleIRTriage(rest) } }
         default:
             throw RootstockBlueError.io("usage: ir posture|harden --case <path> (--source <tree> | --live) | ir triage --case <path> --source <tree>")
         }
@@ -28,7 +29,7 @@ extension RootstockBlueCLI {
                 ?? event.fields["host.os_version"]
                 ?? event.fields["protection.name"]
                 ?? event.eventType
-            print("  \(event.eventType) \(summary)")
+            printLine("  \(event.eventType) \(summary)")
         }
     }
 
@@ -41,9 +42,9 @@ extension RootstockBlueCLI {
         let warnings = result.findings.filter { $0.status == "warn" }.count
         print("ir_harden mode=\(result.mode) findings=\(count) fail=\(failures) warn=\(warnings)")
         for finding in result.findings {
-            print("  [\(finding.severity)/\(finding.status)] \(finding.control): \(finding.title)")
+            printLine("  [\(finding.severity)/\(finding.status)] \(finding.control): \(finding.title)")
             if finding.status == "fail" || finding.status == "warn" {
-                print("    remediation: \(finding.remediation)")
+                printLine("    remediation: \(finding.remediation)")
             }
         }
     }
@@ -121,14 +122,16 @@ private struct TriageRun {
         let rules = try RuleLoader.loadDirectory(options.contentRoot.appendingPathComponent("detections/samples"))
         let sink = CaseEventSink(package: options.package)
         parsed = try ForensicsEngine().parse(source: options.source, into: sink)
+        // Parse always writes; everything after it adds to the same result.
+        let later = CaseEventSink(package: options.package.continuingEarlierWrite())
         let posture = try HostIRPosture.enumerateOffline(source: options.source)
-        postureCount = try HostIRPosture.write(posture, into: sink, mode: "offline")
+        postureCount = try HostIRPosture.write(posture, into: later, mode: "offline")
         hardeningFindings = try HardeningAssessment.assessOffline(source: options.source)
-        hardeningCount = try HardeningAssessment.write(hardeningFindings, into: sink, mode: "offline")
+        hardeningCount = try HardeningAssessment.write(hardeningFindings, into: later, mode: "offline")
         let inventory = try PersistenceInventory.enumerate(source: options.source)
         // The parse pass already wrote the same persistence events; writing them again doubles every detection.
         let missing = PersistenceInventory.eventsMissingAfterParse(inventory)
-        if !missing.isEmpty { try PersistenceInventory.write(missing, into: sink) }
+        if !missing.isEmpty { try PersistenceInventory.write(missing, into: later) }
         persistenceCount = inventory.count
         persistenceSummary = PersistenceInventory.summarize(inventory)
         timeline = try CaseTimeline.merged(from: options.package)
@@ -148,7 +151,7 @@ private struct TriageRun {
     private func printPersistenceSummary() {
         guard !persistenceSummary.isEmpty else { return }
         let kinds = persistenceSummary.keys.sorted().map { "\($0)=\(persistenceSummary[$0] ?? 0)" }.joined(separator: " ")
-        print("persistence_kinds \(kinds)")
+        RootstockBlueCLI.printLine("persistence_kinds \(kinds)")
     }
 
     private func printWavePluginSummary() {
@@ -163,12 +166,12 @@ private struct TriageRun {
 
     private func printHardeningFindings() {
         for finding in hardeningFindings.filter({ $0.status == "fail" || $0.status == "warn" }).prefix(15) {
-            print("harden [\(finding.severity)/\(finding.status)] \(finding.control): \(finding.title)")
+            RootstockBlueCLI.printLine("harden [\(finding.severity)/\(finding.status)] \(finding.control): \(finding.title)")
         }
     }
 
     private func printDetectionFindings() {
-        for finding in findings.prefix(30) { print("- [\(finding.severity)] \(finding.ruleID): \(finding.title)") }
+        for finding in findings.prefix(30) { RootstockBlueCLI.printLine("- [\(finding.severity)] \(finding.ruleID): \(finding.title)") }
         if findings.isEmpty { print("note: zero findings on case timeline (rules may need field alignment)") }
     }
 }

@@ -11,8 +11,8 @@ static catalogue keyed by the report's own findings is printed instead.
 from __future__ import annotations
 
 
-from .report_formatters import escape_report_value
-from .report_query_results import query_rows
+from .markdown_text import escape_keeping_code, escape_report_value
+from .report_query_results import query_rows, weak_posture_rows
 
 _PRIORITY_ORDER = ("critical", "high", "medium", "low")
 _PRIORITY_HEADINGS = {
@@ -120,7 +120,10 @@ def _graph_recommendation_lines(row: dict) -> list[str]:
     title = escape_report_value(
         row.get("title") or row.get("recommendation_key") or "Recommendation"
     )
-    text = escape_report_value(row.get("recommendation") or "")
+    # "patch_" texts carry app names and feed text; the others are our own rule texts.
+    generated = str(row.get("recommendation_key") or "").startswith("patch_")
+    escape = escape_report_value if generated else escape_keeping_code
+    text = escape(str(row.get("recommendation") or ""))
     scope = "Host setting" if row.get("scope") == "host" else "Applies to"
     lines = [f"- **{title}** — {text}"]
     names = _names(row)
@@ -177,7 +180,7 @@ def append_recommendations_section(
         "injectable_rows": rows.injectable,
         "electron_rows": rows.electron,
         "apple_event_rows": rows.apple_event,
-        "posture_rows_64": query_rows(query_results, "64-weak-physical-posture.cypher"),
+        "posture_rows_64": weak_posture_rows(query_results),
         "icloud_rows": rows.icloud,
         "cert_rows": rows.certificate,
     }

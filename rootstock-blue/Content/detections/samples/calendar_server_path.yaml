@@ -1,7 +1,7 @@
 id: sample.calendar_server_path
 title: Calendar server / CalDAV residual surface surface present
-severity: high
-description: Calendar CalDAV residual markers indicate IR surface.
+severity: low
+description: Calendar CalDAV residual markers indicate IR surface. Presence marker: every calendar.caldav record matches.
 attack_techniques:
   - T1213
   - T1005

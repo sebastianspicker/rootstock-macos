@@ -1,7 +1,7 @@
 id: sample.packagekit_installer_design
 title: PackageKit installer design surface present
-severity: high
-description: PackageKit design-surface markers (services/receipts/plugins) indicate installer design-based persistence IR surface.
+severity: low
+description: PackageKit design-surface markers (services/receipts/plugins) indicate installer design-based persistence IR surface. Presence marker: every packagekit.design record matches.
 attack_techniques:
   - T1546
 match:

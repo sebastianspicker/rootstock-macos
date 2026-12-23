@@ -9,8 +9,13 @@ public struct FSEventsParser: ArtifactParser {
 
     public func parse(source: ImageSource) throws -> [EventEnvelope] {
         let root = ArtifactRoot(source: source)
+        // Log pages are named by a 16-digit hexadecimal event number.
+        root.noteUnsupported("a binary FSEvents log") {
+            $0.deletingLastPathComponent().lastPathComponent == ".fseventsd"
+                && $0.lastPathComponent.count == 16 && $0.lastPathComponent.allSatisfy(\.isHexDigit)
+        }
         let exports = root.enumerate {
-            $0.path.contains(".fseventsd") && ($0.pathExtension == "jsonl" || $0.lastPathComponent == "export.jsonl")
+            root.relativePath($0).contains(".fseventsd") && ($0.pathExtension == "jsonl" || $0.lastPathComponent == "export.jsonl")
         }
         var events: [EventEnvelope] = []
         for url in exports {
@@ -26,7 +31,7 @@ public struct FSEventsParser: ArtifactParser {
             let flags = stringValue(obj["flags"]) ?? ""
             let eid = stringValue(obj["event_id"]) ?? String(describing: obj["event_id"] ?? "")
             out.append(
-                EventEnvelope(
+                parsedEvent(
                     identity: EventEnvelope.Identity(
                         kind: "fsevents.entry",
                         label: "FSEVENTS"

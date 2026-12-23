@@ -20,6 +20,8 @@ public struct LabPipeline: Sendable {
 
         let policy = type(of: action).consent
         try SafetyRails.ensureLabConsent(context: context, policy: policy)
+        try Self.refuseUnreadParameters(request, by: action)
+        try Self.refuseAmbiguousPaths(request)
 
         if let lab = action as? any LabAction {
             return try await lab.run(request: request, context: context)
@@ -29,7 +31,34 @@ public struct LabPipeline: Sendable {
         return try await action.run(context: context)
     }
 
-    /// Dry-run plan for all `LabAction` entries (LaunchAgent + dylib surface).
+    /// An ignored path option would leave the action writing to its default location.
+    private static func refuseUnreadParameters(_ request: LabActionRequest, by action: any Action) throws {
+        let accepted = (action as? any LabAction).map { type(of: $0).parameterNames } ?? []
+        let unread = Set(request.parameters.keys).subtracting(accepted).sorted()
+        guard unread.isEmpty else {
+            throw RootstockError.invalidArgument(
+                "\(request.actionId) does not read the parameter(s) \(unread.joined(separator: ", ")); "
+                    + "nothing was written. Accepted: \(accepted.sorted().joined(separator: ", "))"
+            )
+        }
+    }
+
+    static let pathParameters: Set<String> = ["directory", "labRoot", "rcFile"]
+
+    /// An empty path (an unset shell variable) or a shadowed one would also fall back silently.
+    private static func refuseAmbiguousPaths(_ request: LabActionRequest) throws {
+        let empty = pathParameters.filter { request.parameters[$0]?.isEmpty == true }.sorted()
+        guard empty.isEmpty else {
+            throw RootstockError.invalidArgument(
+                "empty value for \(empty.joined(separator: ", ")); nothing was written"
+            )
+        }
+        guard request.parameters["rcFile"] == nil || request.parameters["labRoot"] == nil else {
+            throw RootstockError.invalidArgument("labRoot is ignored when rcFile is given; nothing was written")
+        }
+    }
+
+    /// Dry-run plan for every registered `LabAction`.
     /// Non-lifecycle actions (e.g. noop with extra confirm token) are skipped so
     /// plan-all works with standard `--i-am-authorized --scope --operator` consent.
     public func planAll(context: EvaluationContext) async throws -> [ActionResult] {

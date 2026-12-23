@@ -1,7 +1,7 @@
 id: sample.ls_quarantine_db_depth
 title: LaunchServices QuarantineEvents DB residual depth surface present
-severity: high
-description: LS QuarantineEvents depth markers indicate IR surface for purple operators.
+severity: low
+description: LS QuarantineEvents depth markers indicate IR surface for purple operators. Presence marker: every ls.quarantine_db record matches.
 attack_techniques:
   - T1553.001
   - T1074

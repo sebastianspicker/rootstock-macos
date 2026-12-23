@@ -1,4 +1,5 @@
 import Foundation
+import MacEnumKit
 import RootstockCore
 
 /// NetworkExtension × remote × filter posture cluster.
@@ -37,9 +38,11 @@ public struct NetworkExtensionClusterCheck: Check {
         let remote =
             state.network?.remoteLoginSSH == true
             || state.network?.screenSharingARD == true
-        guard filters == 0 && apps == 0 && remote else { return nil }
+        // A listing that was not collected or was denied cannot show that there is no filter.
+        let collected = state.networkExtension != nil && !state.deniedCollectors.contains(NetworkExtensionCollector.id)
+        guard collected && filters == 0 && apps == 0 && remote else { return nil }
 
-        return Finding(id: "\(id).no_filter_with_remote", title: "NE cluster: no content-filter inventory with remote access enabled", severity: .medium, category: .network, resolution: .init(evidence: [
+        return Finding(id: "\(id).no_filter_with_remote", title: "NE cluster: no content-filter inventory with remote access enabled", severity: .low, category: .network, resolution: .init(evidence: [
                 Evidence(type: "filter", detail: "contentFilterHints=0 neApps=0"),
                 Evidence(
                     type: "remote",
@@ -58,7 +61,7 @@ public struct NetworkExtensionClusterCheck: Check {
         let filters = enterpriseFilterCount(state)
         guard vpn >= 1 && filters == 0 else { return nil }
 
-        return Finding(id: "\(id).vpn_only_no_content_filter", title: "NE cluster: VPN config paths present without content-filter hints", severity: .low, category: .network, resolution: .init(evidence: [
+        return Finding(id: "\(id).vpn_only_no_content_filter", title: "NE cluster: VPN config paths present without content-filter hints", severity: .info, category: .network, resolution: .init(evidence: [
                 Evidence(type: "vpn", detail: "vpnConfigPaths=\(vpn)"),
                 Evidence(type: "filter", detail: "contentFilterHints=0"),
                 Evidence(

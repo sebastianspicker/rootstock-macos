@@ -12,7 +12,7 @@ public struct HomebrewRemoteCompoundVector: Check {
         let b = s?.cellarPaths.count ?? 0
         guard a >= 1, b >= 1 || a >= 2 else { return [] }
         let compound = RemoteCompoundSignals(state: state)
-        guard admitsRemoteCompound(compound, primaryCount: a, secondaryCount: b) else { return [] }
+        guard compound.remote else { return [] }
         var evidence: [Evidence] = [
             Evidence(type: "homebrew_pkg_compound", detail: "a=\(a) b=\(b) remote=\(compound.remote) fda=\(compound.fullDiskAccess) sensorThin=\(compound.sensorThin)"),
         ]
@@ -22,9 +22,8 @@ public struct HomebrewRemoteCompoundVector: Check {
             }
         }
         evidence.append(Evidence(type: "honesty", detail: "never installs packages or modifies Homebrew formulae."))
-        let severity = compound.severity
-        return [Finding(id: Self.id, title: compound.remote ? "Homebrew package dual-use × remote compound" : "Homebrew package dual-use × impact compound", severity: severity, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1072", "T1546", "T1059"], remediation: [
-                "Prioritize hosts co-locating Homebrew package dual-use with remote/FDA amplifiers",
+        return [Finding(id: Self.id, title: "Homebrew package dual-use × remote compound", severity: .info, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1072", "T1546", "T1059"], remediation: [
+                "Prioritize hosts co-locating Homebrew package dual-use with remote access",
                 "Use corresponding lab plans under ROE for purple validation",
                 "OPSEC: path-to-impact ranking only - not an auto-exploit chain",
             ], falsePositiveNotes: "Developer hosts may co-locate dual-use paths; rank production remote hosts first."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 27, esfExpected: ["OPEN", "EXEC", "READ"]))]

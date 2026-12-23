@@ -8,7 +8,7 @@ positions in Python so the browser has zero physics delay.
 
 Usage:
     rootstock-graph-viewer --input rootstock-opengraph.json --output viewer.html
-    rootstock-graph-viewer --input rootstock-opengraph.json  # writes to rootstock-viewer.html
+    rootstock-graph-viewer --input rootstock-opengraph.json  # writes <input-stem>-viewer.html
 
 Pipe from opengraph_export.py:
     rootstock-graph-opengraph-export --output graph.json && rootstock-graph-viewer --input graph.json
@@ -21,10 +21,10 @@ from __future__ import annotations
 import argparse
 import html as html_mod
 import json
-import os
-import re
 import stat
+import re
 import sys
+import time
 from pathlib import Path
 from typing import Literal
 
@@ -34,6 +34,7 @@ except ImportError:  # Python 3.10
     from importlib.abc import Traversable
 
 from ..constants import INTERACTIVE_GRAPH_MAX_EDGES, INTERACTIVE_GRAPH_MAX_NODES
+from ..ingestion.output_files import check_destination, refuse_input_overwrite, write_atomic
 from ..paths import package_resource_dir
 from .viewer_layout import compute_layout, graph_identifier_error
 
@@ -54,6 +55,10 @@ def _script_safe_json(value: object) -> str:
         .replace("<", "\\u003c")
         .replace(">", "\\u003e")
     )
+
+
+# A large graph gets fewer iterations instead of minutes of silence.
+LAYOUT_TIME_BUDGET_SECONDS = 60.0
 
 
 def render_viewer_html(
@@ -167,6 +172,19 @@ def _validated_graph(data: object) -> dict | None:
     return graph
 
 
+def _progress_dots(interval: float = 2.0):
+    """Print a dot at most every ``interval`` seconds while the layout runs."""
+    last = time.monotonic()
+
+    def tick() -> None:
+        nonlocal last
+        if time.monotonic() - last >= interval:
+            last = time.monotonic()
+            print(".", end="", flush=True)
+
+    return tick
+
+
 def _compute_viewer_layout(graph: dict) -> tuple[int, int]:
     node_list = graph["nodes"]
     edge_list = graph["edges"]
@@ -175,7 +193,13 @@ def _compute_viewer_layout(graph: dict) -> tuple[int, int]:
 
     print(f"Computing layout for {n_nodes} nodes, {n_edges} edges...", end=" ", flush=True)
     iters = min(300, max(100, 500 - n_nodes // 10))
-    compute_layout(node_list, edge_list, iterations=iters)
+    compute_layout(
+        node_list,
+        edge_list,
+        iterations=iters,
+        time_budget=LAYOUT_TIME_BUDGET_SECONDS,
+        on_iteration=_progress_dots(),
+    )
     print("done.")
     return n_nodes, n_edges
 
@@ -192,22 +216,17 @@ def _viewer_html(data: dict) -> str:
     return render_viewer_html(data, title=title, mode="static")
 
 
+def _check_viewer_output(path: Path) -> None:
+    """A regular file or nothing: a link or a device is not where the graph belongs."""
+    check_destination(path)
+    if path.is_symlink() or (path.exists() and not path.is_file()):
+        raise OSError(f"Refusing to write viewer to non-regular file: {path}")
+
+
 def _write_private_viewer(path: Path, content: str) -> None:
     """Write confidential graph HTML to a regular file with owner-only access."""
-    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
-    for optional_flag in ("O_CLOEXEC", "O_NOFOLLOW", "O_NONBLOCK"):
-        flags |= getattr(os, optional_flag, 0)
-    descriptor = os.open(path, flags, 0o600)
-    try:
-        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
-            raise OSError(f"Refusing to write viewer to non-regular file: {path}")
-        os.fchmod(descriptor, 0o600)
-        with os.fdopen(descriptor, "w", encoding="utf-8") as output:
-            descriptor = -1
-            output.write(content)
-    finally:
-        if descriptor >= 0:
-            os.close(descriptor)
+    _check_viewer_output(path)
+    write_atomic(path, content, private=True)
 
 
 def main() -> int:
@@ -219,10 +238,15 @@ def main() -> int:
     graph = _validated_graph(data)
     if graph is None:
         return 1
-    n_nodes, n_edges = _compute_viewer_layout(graph)
     output_path = _viewer_output_path(input_path, args.output)
-    html_out = _viewer_html(data)
-    _write_private_viewer(output_path, html_out)
+    try:
+        refuse_input_overwrite(output_path, (input_path,))
+        _check_viewer_output(output_path)
+        n_nodes, n_edges = _compute_viewer_layout(graph)
+        _write_private_viewer(output_path, _viewer_html(data))
+    except (ValueError, OSError) as error:
+        print(f"ERROR: {error}", file=sys.stderr)
+        return 1
     print(f"Generated {output_path} ({n_nodes} nodes, {n_edges} edges)")
     return 0
 

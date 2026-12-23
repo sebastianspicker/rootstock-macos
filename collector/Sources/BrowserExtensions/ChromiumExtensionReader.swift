@@ -46,10 +46,12 @@ enum ChromiumExtensionReader {
         return result
     }
 
-    /// `Default` and `Profile N`; a root that holds `Extensions` itself (Opera) is profile `""`.
+    /// `Default` and `Profile N`; a root that holds `Extensions` or preferences itself (Opera)
+    /// is profile `""`.
     static func profileNames(_ entries: [String]) -> [String] {
         let profiles = entries.filter { $0 == "Default" || $0.hasPrefix("Profile ") }.sorted()
-        return entries.contains("Extensions") ? [""] + profiles : profiles
+        let rootFiles: Set<String> = ["Extensions", "Preferences", "Secure Preferences"]
+        return entries.contains(where: rootFiles.contains) ? [""] + profiles : profiles
     }
 
     private static func readProfile(
@@ -60,8 +62,9 @@ enum ChromiumExtensionReader {
     ) -> BrowserReadResult {
         var result = BrowserReadResult()
         let extensionsDir = "\(profileDir)/Extensions"
-        guard case .entries(let ids) = listing(extensionsDir, access: access, errors: &result.errors) else {
-            return result
+        var ids: [String] = []
+        if case .entries(let names) = listing(extensionsDir, access: access, errors: &result.errors) {
+            ids = names
         }
         let settings = loadSettings(profileDir: profileDir, access: access, errors: &result.errors)
         for extensionId in ids where isExtensionId(extensionId) {
@@ -74,6 +77,50 @@ enum ChromiumExtensionReader {
             switch readExtension(context, settings: settings[extensionId], access: access) {
             case .success(let item): result.extensions.append(item)
             case .failure(let failure): result.errors.append(failure.message)
+            }
+        }
+        let listed = Set(result.extensions.map(\.extensionId))
+        result.append(readUnpacked(
+            settings.filter { !listed.contains($0.key) },
+            browser: browser, profile: profile, access: access
+        ))
+        return result
+    }
+
+    /// `path` without empty and `.` components, so that `link/.` is judged as `link`.
+    private static func normalized(_ path: String) -> String {
+        "/" + path.split(separator: "/").filter { $0 != "." }.joined(separator: "/")
+    }
+
+    /// Unpacked extensions stay in their own folder and are only named in the preferences.
+    private static func readUnpacked(
+        _ settings: [String: [String: Any]],
+        browser: ChromiumBrowser,
+        profile: String,
+        access: BrowserFileAccess
+    ) -> BrowserReadResult {
+        var result = BrowserReadResult()
+        // The folder is named by the user's preferences, so no file behind a link is read.
+        var unlinked = access
+        unlinked.readFile = access.readUnpackedFile ?? access.readFile
+        for (extensionId, entry) in settings.sorted(by: { $0.key < $1.key }) where isExtensionId(extensionId) {
+            let location = (entry["location"] as? NSNumber)?.intValue
+            guard location == 4 || location == 8,
+                  let stored = entry["path"] as? String, stored.hasPrefix("/") else { continue }
+            let path = normalized(stored)
+            let context = Context(browser: browser, profile: profile, extensionId: extensionId, path: path)
+            let folder = readExtension(context, settings: entry, access: unlinked)
+            switch folder {
+            case .success(let item):
+                result.extensions.append(item)
+            case .failure(let failure):
+                guard let manifest = entry["manifest"] as? [String: Any] else {
+                    result.errors.append(failure.message)
+                    continue
+                }
+                result.extensions.append(
+                    makeExtension(manifest: manifest, messages: nil, settings: entry, context: context)
+                )
             }
         }
         return result
@@ -152,7 +199,7 @@ enum ChromiumExtensionReader {
     static func installLocation(code: Int?, fromWebstore: Bool?) -> BrowserExtension.InstallLocation {
         switch code {
         case 1: return fromWebstore == true ? .webstore : .unknown
-        case 4: return .unpacked
+        case 4, 8: return .unpacked
         case 2, 3, 5, 6: return .external
         case 9, 11: return .policy
         case 10: return .component

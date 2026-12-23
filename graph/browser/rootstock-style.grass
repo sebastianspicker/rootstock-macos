@@ -7,7 +7,7 @@
     Application    → blue   (#4A90D9) - installed macOS apps
     TCC_Permission → red    (#E74C3C) - TCC access control entries
     Entitlement    → amber  (#F39C12) - code signing entitlements
-    XPC_Service    → green  (#27AE60) - LaunchDaemons and LaunchAgents
+    XPC_Service    → green  (#27AE60) - launchd jobs and their Mach services
     LaunchItem     → purple (#8E44AD) - persistence mechanisms
     Keychain_Item  → teal   (#1ABC9C) - Keychain ACL entries (no secrets)
     MDM_Profile    → gray   (#95A5A6) - MDM configuration profiles

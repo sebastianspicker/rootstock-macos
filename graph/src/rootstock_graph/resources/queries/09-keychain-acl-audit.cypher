@@ -23,6 +23,7 @@ WITH a, k,
      size(a.injection_methods) > 0 AS app_is_injectable
 
 RETURN
+    k.hostname          AS hostname,
     a.name              AS app_name,
     a.bundle_id         AS bundle_id,
     a.injection_methods AS injection_methods,

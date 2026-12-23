@@ -4,7 +4,7 @@ import RootstockCore
 /// Compound depth: third-party extractor × quarantine / Gatekeeper posture.
 ///
 /// Research basis: Unit 42 / Jamf archive extractor Gatekeeper non-inheritance research.
-/// Safety and behavior: extractor × (GK-off | quarantine hits | archive drops); never strips quarantine.
+/// Safety and behavior: extractor × (GK-off | archive drops); never strips quarantine.
 public struct ExtractorQuarantineCompoundVector: Check {
     public static let id = "rootstock.vector.codesign.extractor_quarantine_compound"
     public static let cost: CollectorCost = .low
@@ -25,7 +25,6 @@ public struct ExtractorQuarantineCompoundVector: Check {
 
     private static func hasCompoundGate(_ state: CollectedState) -> Bool {
         state.protections?.gatekeeperEnabled == false
-            || state.collectorNotes.keys.contains { $0.contains("quarantine") }
             || (state.archiveQuarantineExtractor?.archiveDropHints.count ?? 0) >= 1
     }
 
@@ -41,14 +40,13 @@ public struct ExtractorQuarantineCompoundVector: Check {
         let stock = aq?.stockExtractorPaths.count ?? 0
         let drops = aq?.archiveDropHints.count ?? 0
         let gkOff = state.protections?.gatekeeperEnabled == false
-        let quarantineHits = state.collectorNotes.keys.contains { $0.contains("quarantine") }
         let remote = Self.remoteAccess(state)
         var evidence: [Evidence] = [
             Evidence(
                 type: "extractor_quarantine_compound_summary",
                 detail:
                     "thirdParty=\(third) stock=\(stock) drops=\(drops) "
-                    + "gkOff=\(gkOff) quarantineHits=\(quarantineHits) remote=\(remote)"
+                    + "gkOff=\(gkOff) remote=\(remote)"
             ),
         ]
         if let aq {
@@ -61,9 +59,6 @@ public struct ExtractorQuarantineCompoundVector: Check {
             for n in aq.notes.prefix(4) {
                 evidence.append(Evidence(type: "extractor_note", detail: n))
             }
-        }
-        if quarantineHits {
-            evidence.append(Evidence(type: "compound_quarantine_note", detail: "collectorNotes include quarantine-related keys (path/meta only)"))
         }
         evidence.append(
             Evidence(
@@ -79,24 +74,23 @@ public struct ExtractorQuarantineCompoundVector: Check {
     private static func finding(for state: CollectedState, evidence: [Evidence]) -> Finding {
         let third = state.archiveQuarantineExtractor?.thirdPartyExtractorPaths.count ?? 0
         let gkOff = state.protections?.gatekeeperEnabled == false
-        let quarantineHits = state.collectorNotes.keys.contains { $0.contains("quarantine") }
         let remote = remoteAccess(state)
         let severity: Severity
         if third >= 1 && gkOff && remote {
             severity = .high
-        } else if third >= 1 && (gkOff || quarantineHits) {
+        } else if third >= 1 && gkOff {
             severity = .medium
         } else {
             severity = .low
         }
         return Finding(id: Self.id, title: gkOff
                     ? "Third-party archive extractors compound with Gatekeeper-off posture"
-                    : "Archive extractor × quarantine / drop-hint compound", severity: severity, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1204", "T1553.001", "T1036"], remediation: [
+                    : "Archive extractor × drop-hint compound", severity: severity, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1204", "T1553.001", "T1036"], remediation: [
                     "Prefer Archive Utility / managed extractors that preserve quarantine attributes",
                     "Train users against unpacking untrusted archives with third-party tools when GK is weak",
                     "Monitor process trees where extractors write into Downloads then spawn unsigned apps",
                     "OPSEC: Rootstock Red does not strip quarantine xattrs or craft bypass archives",
                 ], falsePositiveNotes: "Stock tar/unzip ship with macOS. Elevate when third-party extractors co-present "
-                    + "with Gatekeeper-off, quarantine collector hits, or archive drop paths."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 20, esfExpected: ["OPEN", "WRITE", "EXEC"]))
+                    + "with Gatekeeper-off or archive drop paths."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 20, esfExpected: ["OPEN", "WRITE", "EXEC"]))
     }
 }

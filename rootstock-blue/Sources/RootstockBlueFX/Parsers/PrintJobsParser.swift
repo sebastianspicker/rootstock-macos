@@ -18,52 +18,26 @@ public struct PrintJobsParser: ArtifactParser {
 
     public init() {}
 
+    private static let exportPaths = [
+        "Library/Preferences/print_jobs.json",
+        "Library/Preferences/cups_jobs.json",
+        "Library/Logs/print_jobs.jsonl",
+        "var/spool/cups/jobs.json",
+        "private/var/spool/cups/jobs.json"
+    ]
+
+    private static let exportNames: Set<String> = [
+        "print_jobs.json",
+        "cups_jobs.json",
+        "print_jobs.jsonl",
+        "jobs.json"
+    ]
+
     public func parse(source: ImageSource) throws -> [EventEnvelope] {
-        let root = ArtifactRoot(source: source)
-        var events: [EventEnvelope] = []
-        var seen = PathDeduper()
-
-        for rel in [
-            "Library/Preferences/print_jobs.json",
-            "Library/Preferences/cups_jobs.json",
-            "Library/Logs/print_jobs.jsonl",
-            "var/spool/cups/jobs.json",
-            "private/var/spool/cups/jobs.json",
-        ] {
-            if let url = root.firstExisting([rel]) {
-                if seen.insert(url) {
-                    events.append(contentsOf: parseFile(at: url))
-                }
-            }
+        ArtifactRoot(source: source).artifacts(at: Self.exportPaths, named: Self.exportNames).flatMap { url in
+            ArtifactIO.exportEntries(contentsOf: url, nestedKeys: ["jobs", "items"], identityKeys: ["job_id", "document"])
+                .compactMap { makeEvent(from: $0, sourceURL: url) }
         }
-
-        for url in root.enumerate(matching: { url in
-            let name = url.lastPathComponent
-            return name == "print_jobs.json"
-                || name == "cups_jobs.json"
-                || name == "print_jobs.jsonl"
-                || name == "jobs.json"
-        }) where seen.insert(url) {
-                events.append(contentsOf: parseFile(at: url))
-        }
-
-        return events
-    }
-
-    private func parseFile(at url: URL) -> [EventEnvelope] {
-        if url.pathExtension == "jsonl" {
-            return parseJSONL(at: url)
-        }
-        return ArtifactIO.jsonDictionaryEntries(
-            contentsOf: url,
-            nestedKeys: ["jobs", "items"],
-            identityKeys: ["job_id", "document"]
-        ).compactMap { makeEvent(from: $0, sourceURL: url) }
-    }
-
-    private func parseJSONL(at url: URL) -> [EventEnvelope] {
-        ArtifactIO.jsonlDictionaries(contentsOf: url)
-            .compactMap { makeEvent(from: $0, sourceURL: url) }
     }
 
     private func makeEvent(from item: [String: Any], sourceURL: URL) -> EventEnvelope? {
@@ -78,14 +52,14 @@ public struct PrintJobsParser: ArtifactParser {
         )
         guard !details.document.isEmpty || !details.jobID.isEmpty else { return nil }
 
-        return EventEnvelope(
+        return parsedEvent(
             identity: EventEnvelope.Identity(
                 kind: "print.job",
                 label: "PRINTJOBS"
             ),
             capture: EventEnvelope.Capture(
                 source: .parser,
-                eventTime: parseDate(item["completed_at"] ?? item["timestamp"] ?? item["created"])
+                eventTime: firstDate(item["completed_at"], item["timestamp"], item["created"])
                 ?? Date(timeIntervalSince1970: 0),
                 collectedAt: Date()
             ),
@@ -128,7 +102,7 @@ public struct PrintJobsParser: ArtifactParser {
             .contains(where: lowerDocument.contains) {
             appendRiskTag("sensitive_document", to: &risk)
         }
-        if ["evil", "payload"].contains(where: lowerDocument.contains) {
+        if namesSuspectWord(document, ["evil", "payload"]) {
             appendRiskTag("suspicious_document", to: &risk)
         }
         let lowerPrinter = printer.lowercased()

@@ -272,7 +272,7 @@
     "secure_boot_level": {
       "type": ["string", "null"],
       "default": null,
-      "description": "Secure boot level (e.g. 'full', 'medium', 'no_security')."
+      "description": "Secure boot level (e.g. 'full', 'reduced', 'permissive', 'medium', 'no_security')."
     },
     "external_boot_allowed": {
       "type": ["boolean", "null"],
@@ -1272,6 +1272,11 @@
         "nopasswd": {
           "type": "boolean",
           "description": "Whether NOPASSWD is set for this rule."
+        },
+        "run_as": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Users the command may run as; with nopasswd, those it needs no password for. The entries keep the order of the run-as lists, including '!' exclusions, because sudo uses the last match. An empty list means only the invoking user, as for '(:group)' and '()'."
         }
       }
     },
@@ -1958,7 +1963,7 @@
           "type": "array",
           "items": { "$ref": "#/$defs/HostsEntry" },
           "default": [],
-          "description": "Non-default /etc/hosts entries."
+          "description": "Entries of /etc/hosts that point to another host or block an Apple host. A note in errors counts other blocked names."
         }
       }
     },
@@ -1981,6 +1986,10 @@
         "recoverable": {
           "type": "boolean",
           "description": "Whether the collector continued after this error."
+        },
+        "note": {
+          "type": "boolean",
+          "description": "True when the entry explains how a value was found or a limit of the method, and nothing failed in this run. Written only when true."
         }
       }
     }

@@ -5,8 +5,7 @@ import RootstockCore
 /// Path-to-impact: download-origin files still carrying `com.apple.quarantine` xattr.
 ///
 /// Research basis: Gatekeeper / download-origin trust checks; PEASS quarantine inventory themes.
-/// Safety and behavior: metadata-only xattr probes (never strip quarantine); compounds with Gatekeeper off;
-/// collectorNotes force for tests.
+/// Safety and behavior: metadata-only xattr probes (never strip quarantine); compounds with Gatekeeper off.
 public struct QuarantineXattrSurfaceVector: Check {
     public static let id = "rootstock.vector.codesign.quarantine_xattr_surface"
     public static let cost: CollectorCost = .low
@@ -55,9 +54,9 @@ public struct QuarantineXattrSurfaceVector: Check {
     }
 
     private static func presentation(hits: [String], gkOff: Bool) -> (severity: Severity, title: String) {
-        if gkOff && !hits.isEmpty { return (.medium, "Quarantine xattr surface: download-origin hits with Gatekeeper off (\(hits.count))") }
-        if !hits.isEmpty { return (.low, "Quarantine xattr surface: download-origin files still tagged (\(hits.count))") }
-        return (.low, "Quarantine xattr surface: collector-forced inventory signals")
+        if gkOff && !hits.isEmpty { return (.info, "Quarantine xattr surface: download-origin hits with Gatekeeper off (\(hits.count))") }
+        if !hits.isEmpty { return (.info, "Quarantine xattr surface: download-origin files still tagged (\(hits.count))") }
+        return (.info, "Quarantine xattr surface: collector-forced inventory signals")
     }
 
     // MARK: - Probe helpers

@@ -5,6 +5,7 @@ import RootstockCore
 public struct LOLMultistagePlanLabAction: LabAction {
     public static let id = "lab.surface.lol_multistage_plan"
     public static let consent = ConsentPolicy.labDefault
+    public static let parameterNames: Set<String> = ["labRoot", "chain"]
 
     public init() {}
 

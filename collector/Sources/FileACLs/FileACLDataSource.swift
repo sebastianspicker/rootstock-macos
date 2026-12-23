@@ -30,7 +30,7 @@ public struct FileACLDataSource: DataSource {
         (MacSecurityPaths.systemLaunchDaemons + "/", "launch_daemon_dir"),
         (MacSecurityPaths.systemLaunchAgents + "/", "launch_agent_dir"),
         // Authorization database
-        ("/etc/authorization", "authorization_db"),
+        ("/var/db/auth.db", "authorization_db"),
     ]
 
     public init() {

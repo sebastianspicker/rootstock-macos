@@ -180,6 +180,12 @@
       "message" : "synthetic recoverable error",
       "recoverable" : true,
       "source" : "Acme Source"
+    },
+    {
+      "message" : "synthetic note",
+      "note" : true,
+      "recoverable" : true,
+      "source" : "Acme Source"
     }
   ],
   "external_boot_allowed" : false,
@@ -699,6 +705,9 @@
       "command" : "\/usr\/bin\/acme-widget-cli",
       "host" : "ALL",
       "nopasswd" : true,
+      "run_as" : [
+        "root"
+      ],
       "user" : "%admin"
     }
   ],

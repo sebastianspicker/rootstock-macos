@@ -1,6 +1,6 @@
 import { showConnectionGate, hideConnectionGate } from "./connection";
 /** Coordinates viewer lifecycle, state transitions, and UI-facing graph actions. */
-import { mountFolio, refreshFolio } from "./folio";
+import { mountFolio, refreshFolio, showLoadFailure } from "./folio";
 import { invalidateCanvasColors } from "./canvas-cache";
 
 import {
@@ -389,6 +389,7 @@ function viewerActions(): ViewerActions {
     inspectNode,
     markDirty,
     replaceGraph,
+    reportLoadFailure: showLoadFailure,
     resetPath,
     resetViewport,
     revealNode,

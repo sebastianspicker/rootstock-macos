@@ -6,13 +6,14 @@
 // ATT&CK: T1090, T1565.001
 // Prerequisites: rootstock-graph-import-scan must have run
 
+// An empty count means that the setting was not read.
 MATCH (c:Computer)
 RETURN c.hostname                         AS hostname,
        c.dns_servers                      AS dns_servers,
        c.search_domains                   AS search_domains,
-       coalesce(c.proxy_count, 0)         AS proxy_count,
+       c.proxy_count                      AS proxy_count,
        c.proxy_settings                   AS proxy_settings,
-       coalesce(c.hosts_entry_count, 0)   AS hosts_entry_count,
+       c.hosts_entry_count                AS hosts_entry_count,
        c.hosts_entries                    AS hosts_entries,
        c.dns_servers IS NOT NULL          AS network_configuration_collected
-ORDER BY proxy_count + hosts_entry_count DESC, hostname ASC
+ORDER BY coalesce(proxy_count, 0) + coalesce(hosts_entry_count, 0) DESC, hostname ASC

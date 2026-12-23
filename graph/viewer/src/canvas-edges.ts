@@ -7,6 +7,7 @@ import {
   canvasLabelColor,
 } from "./canvas-cache";
 import type { Bounds } from "./canvas-cache";
+import { edgeBasis } from "./folio-data";
 import { linkKey, nodeRadius } from "./model";
 import type { Controller } from "./runtime";
 import type { GraphEdge, ParallelSlot } from "./types";
@@ -36,7 +37,7 @@ const LABEL_MIN_ZOOM = 0.75;
 const PARALLEL_SPACING = 18;
 
 export function edgeIsInferred(edge: GraphEdge): boolean {
-  return edge.properties?.inferred === true || edge.properties?._inferred === true;
+  return edgeBasis(edge) === "inferred";
 }
 
 /** Matches path traversal: only an explicit `_traversable: false` opts a relationship out. */

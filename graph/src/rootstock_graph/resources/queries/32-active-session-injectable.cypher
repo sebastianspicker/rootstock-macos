@@ -13,13 +13,18 @@ MATCH (:Application {bundle_id: 'attacker.payload'})-[inj:CAN_INJECT_INTO]->(app
 MATCH (app)-[:HAS_TCC_GRANT {allowed: true}]->(t:TCC_Permission)
 // Join user to app: the user must run this app (via launch item)
 MATCH (app)-[:PERSISTS_VIA]->(li:LaunchItem)-[:RUNS_AS]->(u)
-RETURN u.name                           AS username,
+WITH u, s, app,
+     collect(DISTINCT inj.method)     AS injection_methods,
+     collect(DISTINCT t.service)      AS tcc_permissions,
+     collect(DISTINCT li.label)       AS user_launch_items
+RETURN u.hostname                       AS hostname,
+       u.name                           AS username,
        s.terminal                       AS terminal,
        s.session_type                   AS session_type,
        s.login_time                     AS login_time,
        app.name                         AS injectable_app,
        app.bundle_id                    AS bundle_id,
-       collect(DISTINCT inj.method)     AS injection_methods,
-       collect(DISTINCT t.service)      AS tcc_permissions,
-       collect(DISTINCT li.label)       AS user_launch_items
+       injection_methods,
+       tcc_permissions,
+       user_launch_items
 ORDER BY size(tcc_permissions) DESC, u.name ASC

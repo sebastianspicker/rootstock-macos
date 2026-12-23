@@ -21,15 +21,14 @@ public struct MDMProfileParseDepthVector: Check {
         let examined = mp?.examinedProfilePaths.count ?? 0
         let parsed = mp?.parsedProfileCount ?? 0
         let surface = mp?.parseSurfacePresent == true || examined > 0 || parsed > 0
-        let note = state.collectorNotes["collect.mdm_profile_parse_depth"] != nil
-        return surface || note
+        return surface
     }
 
     private func hasInventory(_ state: CollectedState) -> Bool {
         let mp = state.mdmProfileParseDepth
         let parsed = mp?.parsedProfileCount ?? 0
         let examined = mp?.examinedProfilePaths.count ?? 0
-        let unmanaged = state.mdm?.enrolled != true
+        let unmanaged = state.mdm?.looksUnmanaged == true
         let hasRootNote = mp?.notes.contains(where: { $0.hasPrefix("profile_root:") }) == true
         return parsed >= 1 || examined >= 1 || (unmanaged && hasRootNote)
     }
@@ -39,7 +38,7 @@ public struct MDMProfileParseDepthVector: Check {
         let examined = mp?.examinedProfilePaths.count ?? 0
         let parsed = mp?.parsedProfileCount ?? 0
         let types = mp?.payloadTypes.count ?? 0
-        let unmanaged = state.mdm?.enrolled != true
+        let unmanaged = state.mdm?.looksUnmanaged == true
         let sideload = (state.configProfileSideload?.userMobileconfigPaths.count ?? 0) > 0
         let remote = state.network?.remoteLoginSSH == true || state.network?.screenSharingARD == true
 
@@ -80,7 +79,7 @@ public struct MDMProfileParseDepthVector: Check {
     private static func finding(for state: CollectedState, evidence: [Evidence]) -> Finding {
         let parsed = state.mdmProfileParseDepth?.parsedProfileCount ?? 0
         let examined = state.mdmProfileParseDepth?.examinedProfilePaths.count ?? 0
-        let unmanaged = state.mdm?.enrolled != true
+        let unmanaged = state.mdm?.looksUnmanaged == true
         let sideload = (state.configProfileSideload?.userMobileconfigPaths.count ?? 0) > 0
         let remote = state.network?.remoteLoginSSH == true || state.network?.screenSharingARD == true
         let severity: Severity

@@ -25,9 +25,8 @@ public struct Wave8DeliveryLateralClusterCheck: Check {
             .init(name: "sec_mgmt_plane", isPresent: securityManagementPresent(state)),
             .init(name: "tcc_inheritance", isPresent: tccInheritancePresent(state)),
             .init(name: "ssh_key_depth", isPresent: sshKeyDepthPresent(state)),
-            .init(name: "remote", isPresent: remoteAccessPresent(state)),
-            .init(name: "sensor_gap", isPresent: sensorGapPresent(state)),
-            .init(name: "fda", isPresent: fullDiskAccessPresent(state)),
+            .init(name: "remote", isPresent: remoteAccessEnabled(state)),
+            .init(name: "sensor_gap", isPresent: sensorPresence(state) == .none),
         ])
     }
 
@@ -75,24 +74,12 @@ public struct Wave8DeliveryLateralClusterCheck: Check {
             || (ssh?.agentSocketPaths.count ?? 0) > 0
     }
 
-    private static func remoteAccessPresent(_ state: CollectedState) -> Bool {
-        state.network?.remoteLoginSSH == true || state.network?.screenSharingARD == true
-    }
-
-    private static func sensorGapPresent(_ state: CollectedState) -> Bool {
-        state.esf?.clientPaths.isEmpty == true
-    }
-
-    private static func fullDiskAccessPresent(_ state: CollectedState) -> Bool {
-        state.tcc?.fullDiskAccessLikely == true
-    }
-
     private static func compoundFinding(planes: [String], state: CollectedState) -> Finding {
         let sorted = planes.sorted()
         return Finding(
             id: "\(id).multi_plane",
             title: compoundTitle(for: sorted),
-            severity: compoundSeverity(for: sorted),
+            severity: .info,
             category: .misconfig,
             resolution: compoundResolution(for: sorted, state: state),
             runtime: .init(confidence: .low, dryRunSafe: true, opsecScore: 22, esfExpected: ["OPEN", "EXEC"])
@@ -102,13 +89,6 @@ public struct Wave8DeliveryLateralClusterCheck: Check {
     private static func compoundTitle(for planes: [String]) -> String {
         "Delivery×lateral compound: \(planes.count) planes "
             + "(\(planes.prefix(5).joined(separator: ", "))\(planes.count > 5 ? ", …" : ""))"
-    }
-
-    private static func compoundSeverity(for planes: [String]) -> Severity {
-        if planes.contains("clickfix_delivery") && planes.contains("remote") && planes.count >= 4 {
-            return .high
-        }
-        return planes.contains("remote") && planes.count >= 3 || planes.count >= 4 ? .medium : .low
     }
 
     private static func compoundResolution(for planes: [String], state: CollectedState) -> Finding.Resolution {
@@ -135,7 +115,7 @@ public struct Wave8DeliveryLateralClusterCheck: Check {
         let rules: [(label: String, planes: Set<String>)] = [
             ("initial_access_delivery", ["clickfix_delivery"]),
             ("lateral_path", ["rae_lateral", "ssh_key_depth", "remote"]),
-            ("collection_impact", ["spotlight_cache", "fda"]),
+            ("collection_impact", ["spotlight_cache"]),
             ("capability_inheritance", ["tcc_inheritance"]),
             ("detection_gap", ["sec_mgmt_plane", "sensor_gap"]),
         ]

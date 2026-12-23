@@ -24,6 +24,7 @@ import sys
 import zipfile
 from pathlib import Path
 
+from ..host_identity import refuse_legacy_graph
 from ..neo4j import add_neo4j_args, connect_from_args
 from .bounded_json import parse_json_bytes
 
@@ -132,6 +133,12 @@ def _properties(item: dict) -> dict:
     return value if isinstance(value, dict) else {}
 
 
+def _object_id(item: dict) -> str:
+    """SharpHound's SID: ``ObjectIdentifier``, or ``Properties.objectid`` as fallback."""
+    value = item.get("ObjectIdentifier") or _properties(item).get("objectid")
+    return value if isinstance(value, str) else ""
+
+
 def _members(group: dict) -> list[dict]:
     value = group.get("Members")
     return (
@@ -203,7 +210,7 @@ def _ad_user_batch(users_data: list[dict]) -> list[dict]:
 
 def _ad_user_row(user: dict) -> dict | None:
     props = _properties(user)
-    object_id = props.get("objectid", "")
+    object_id = _object_id(user)
     if not object_id:
         return None
     name = props.get("name", "")
@@ -225,7 +232,8 @@ def import_same_identity_edges(session) -> int:
 
     Matches by case-insensitive comparison of the ADUser's extracted username
     against the Rootstock User node's name. This enables cross-domain queries
-    linking AD principals to macOS local users.
+    linking AD principals to macOS local users. It crosses Macs on purpose: one
+    principal is linked to the account of that name on every Mac.
 
     Args:
         session: Neo4j session.
@@ -260,7 +268,7 @@ def import_ad_groups(session, groups_data: list[dict]) -> int:
     batch = []
     for group in groups_data:
         props = _properties(group)
-        object_id = props.get("objectid", "")
+        object_id = _object_id(group)
         name = props.get("name", "")
         domain = props.get("domain", "")
 
@@ -306,8 +314,7 @@ def import_ad_member_of_edges(session, groups_data: list[dict]) -> int:
     """
     batch = []
     for group in groups_data:
-        props = _properties(group)
-        group_object_id = props.get("objectid", "")
+        group_object_id = _object_id(group)
         members = _members(group)
 
         if not group_object_id:
@@ -315,7 +322,7 @@ def import_ad_member_of_edges(session, groups_data: list[dict]) -> int:
 
         for member in members:
             member_type = member.get("ObjectType", "")
-            member_sid = member.get("ObjectIdentifier", "")
+            member_sid = _object_id(member)
 
             # Only link User-type members (skip Group, Computer, etc.)
             if member_type != "User" or not member_sid:
@@ -407,7 +414,7 @@ def _skipped_record_counts(
 ) -> dict[str, int]:
     skipped = _empty_skipped_record_counts()
     skipped["users.missing_objectid"] = _count_users_missing_objectid(users_data)
-    skipped["groups.missing_objectid"] = _count_groups_missing_property(groups_data, "objectid")
+    skipped["groups.missing_objectid"] = sum(1 for group in groups_data if not _object_id(group))
     skipped["groups.missing_name"] = _count_groups_missing_property(groups_data, "name")
     skipped["members.user_missing_objectid"] = _count_user_members_missing_objectid(groups_data)
     return skipped
@@ -423,7 +430,7 @@ def _empty_skipped_record_counts() -> dict[str, int]:
 
 
 def _count_users_missing_objectid(users_data: list[dict]) -> int:
-    return sum(1 for user in users_data if not _properties(user).get("objectid"))
+    return sum(1 for user in users_data if not _object_id(user))
 
 
 def _count_groups_missing_property(groups_data: list[dict], property_name: str) -> int:
@@ -435,7 +442,7 @@ def _count_user_members_missing_objectid(groups_data: list[dict]) -> int:
         1
         for group in groups_data
         for member in _members(group)
-        if member.get("ObjectType") == "User" and not member.get("ObjectIdentifier")
+        if member.get("ObjectType") == "User" and not _object_id(member)
     )
 
 
@@ -451,6 +458,9 @@ def main() -> int:
     args = parser.parse_args()
 
     driver = connect_from_args(args)
+    if refuse_legacy_graph(driver):
+        driver.close()
+        return 1
 
     print(f"Importing SharpHound data from {args.zip}...")
     try:

@@ -1,7 +1,7 @@
 id: sample.quicklook_cache_depth
 title: QuickLook thumbnail cache residual depth surface present
-severity: high
-description: QuickLook cache depth markers indicate IR surface for purple operators.
+severity: low
+description: QuickLook cache depth markers indicate IR surface for purple operators. Presence marker: every quicklook.cache record matches.
 attack_techniques:
   - T1005
   - T1083

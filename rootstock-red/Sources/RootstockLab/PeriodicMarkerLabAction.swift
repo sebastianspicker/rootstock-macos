@@ -8,6 +8,7 @@ import RootstockCore
 public struct PeriodicMarkerLabAction: LabAction {
     public static let id = "lab.persist.periodic_marker"
     public static let consent = ConsentPolicy.labDefault
+    public static let parameterNames: Set<String> = ["labRoot"]
 
     public static let markerName = "rootstock-red-lab-periodic.marker"
     public static let techniqueNote = """

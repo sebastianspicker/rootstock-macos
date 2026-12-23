@@ -9,14 +9,16 @@
 
 MATCH (u:User)-[:MEMBER_OF]->(g:LocalGroup {name: 'admin'})
 MATCH (:Application {bundle_id: 'attacker.payload'})-[inj:CAN_INJECT_INTO]->(app:Application)
-WHERE app.path STARTS WITH '/Users/' + u.name + '/'
-   OR app.path STARTS WITH '/Applications/'
+WHERE (app.path STARTS WITH '/Users/' + u.name + '/'
+       OR app.path STARTS WITH '/Applications/')
+  AND EXISTS { MATCH (app)-[:INSTALLED_ON]->(:Computer {host_key: u.host_key}) }
 WITH u, g,
      collect(DISTINCT app.name)           AS injectable_apps,
      collect(DISTINCT app.bundle_id)      AS injectable_bundle_ids,
      collect(DISTINCT inj.method)         AS injection_methods
 WHERE size(injectable_apps) > 0
 RETURN u.name                             AS admin_user,
+       u.hostname                         AS hostname,
        g.gid                              AS group_gid,
        injectable_apps,
        injectable_bundle_ids,

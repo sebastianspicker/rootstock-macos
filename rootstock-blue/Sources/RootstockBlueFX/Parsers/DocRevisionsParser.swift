@@ -15,11 +15,11 @@ public struct DocRevisionsParser: ArtifactParser {
         var events: [EventEnvelope] = []
         var seen = PathDeduper()
 
-        appendEvents(from: standardURLs(in: root), to: &events, seen: &seen)
-        appendEvents(from: discoveredURLs(in: root), to: &events, seen: &seen)
+        appendEvents(from: standardURLs(in: root), root: root, to: &events, seen: &seen)
+        appendEvents(from: discoveredURLs(in: root), root: root, to: &events, seen: &seen)
         appendMarkerEvents(from: root, to: &events, seen: &seen)
 
-        return events
+        return root.inEvidence(events)
     }
 
     private func standardURLs(in root: ArtifactRoot) -> [URL] {
@@ -39,14 +39,14 @@ public struct DocRevisionsParser: ArtifactParser {
             .contains(url.lastPathComponent)
     }
 
-    private func appendEvents(from urls: [URL], to events: inout [EventEnvelope], seen: inout PathDeduper) {
+    private func appendEvents(from urls: [URL], root: ArtifactRoot, to events: inout [EventEnvelope], seen: inout PathDeduper) {
         for url in urls where seen.insert(url) {
-            events.append(contentsOf: parseFile(at: url))
+            events.append(contentsOf: parseFile(at: url, root: root))
         }
     }
 
     private func appendMarkerEvents(from root: ArtifactRoot, to events: inout [EventEnvelope], seen: inout PathDeduper) {
-        for url in root.enumerate(matching: { Self.isRevisionMarker($0) }) {
+        for url in root.enumerate(matching: { Self.isRevisionMarker($0, root: root) }) {
             let key = "docrev-marker:" + ArtifactRoot.pathKey(url)
             if seen.insert(pathKey: key) {
                 events.append(markerEvent(for: url))
@@ -54,8 +54,8 @@ public struct DocRevisionsParser: ArtifactParser {
         }
     }
 
-    private static func isRevisionMarker(_ url: URL) -> Bool {
-        let path = url.path
+    private static func isRevisionMarker(_ url: URL, root: ArtifactRoot) -> Bool {
+        let path = root.relativePath(url)
         guard path.contains("DocumentRevisions") || path.contains(".DocumentRevisions") else { return false }
         let name = url.lastPathComponent
         return name == "db-info.txt" || name.hasSuffix(".json") || name.hasSuffix(".marker")
@@ -63,7 +63,7 @@ public struct DocRevisionsParser: ArtifactParser {
 
     private func markerEvent(for url: URL) -> EventEnvelope {
         let path = ArtifactRoot.pathKey(url)
-        return EventEnvelope(
+        return parsedEvent(
             identity: EventEnvelope.Identity(
                 kind: "filesystem.doc_revision",
                 label: "DOCREVISIONS"
@@ -86,15 +86,16 @@ public struct DocRevisionsParser: ArtifactParser {
         )
     }
 
-    private func parseFile(at url: URL) -> [EventEnvelope] {
+    private func parseFile(at url: URL, root: ArtifactRoot) -> [EventEnvelope] {
         if url.pathExtension == "jsonl" {
             return parseJSONL(at: url)
         }
         guard let obj = ArtifactIO.jsonObject(contentsOf: url) else {
             // Non-JSON export markers still get a presence event when path matches
-            if url.path.contains("DocumentRevisions") || url.path.contains("doc_revision") {
+            let inside = root.relativePath(url)
+            if inside.contains("DocumentRevisions") || inside.contains("doc_revision") {
                 return [
-                    EventEnvelope(
+                    parsedEvent(
                         identity: EventEnvelope.Identity(
                             kind: "filesystem.doc_revision",
                             label: "DOCREVISIONS"
@@ -122,7 +123,7 @@ public struct DocRevisionsParser: ArtifactParser {
         return ArtifactIO.dictionaryEntries(
             from: obj,
             nestedKeys: ["revisions", "items", "versions"],
-            identityKeys: ["path"]
+            identityKeys: ["path"], of: url
         ).compactMap { makeEvent(from: $0, sourceURL: url) }
     }
 
@@ -145,14 +146,14 @@ public struct DocRevisionsParser: ArtifactParser {
         let risk = riskTags(for: item, path: path)
         let fields = revisionFields(item, path: path, version: version, risk: risk)
 
-        return EventEnvelope(
+        return parsedEvent(
             identity: EventEnvelope.Identity(
                 kind: "filesystem.doc_revision",
                 label: "DOCREVISIONS"
             ),
             capture: EventEnvelope.Capture(
                 source: .parser,
-                eventTime: parseDate(item["mtime"] ?? item["modified"]) ?? Date(timeIntervalSince1970: 0),
+                eventTime: firstDate(item["mtime"], item["modified"]) ?? Date(timeIntervalSince1970: 0),
                 collectedAt: Date()
             ),
             payload: EventEnvelope.Payload(

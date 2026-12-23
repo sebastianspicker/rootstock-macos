@@ -1,5 +1,5 @@
 // Name: Unconstrained Injectable Applications
-// Purpose: Find modeled injection relationships where launch constraints are absent
+// Purpose: Find modeled injection relationships into apps without Apple launch constraints
 // Category: Red Team
 // Severity: Critical
 // Parameters: none
@@ -7,7 +7,7 @@
 // Prerequisites: rootstock-graph-import-scan + rootstock-graph-infer must have run
 
 MATCH (attacker:Application {bundle_id: 'attacker.payload'})-[inj:CAN_INJECT_INTO]->(target:Application)
-WHERE coalesce(target.launch_constraint_category, 'unconstrained') = 'unconstrained'
+WHERE coalesce(target.launch_constraint_category, 'unconstrained') <> 'apple_signed'
 OPTIONAL MATCH (target)-[:HAS_TCC_GRANT {allowed: true}]->(perm:TCC_Permission)
 RETURN target.name                         AS app_name,
        target.bundle_id                    AS bundle_id,

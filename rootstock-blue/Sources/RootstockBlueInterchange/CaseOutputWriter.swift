@@ -3,7 +3,7 @@ import Foundation
 import RootstockBlueCase
 import RootstockBlueCore
 
-/// Writes exports beside, never into, a verified case package. The final link
+/// Writes exports beside, never into, a verified case package. The final publish
 /// operation is atomic and refuses an existing destination, so an export cannot
 /// silently replace operator output or case evidence.
 public enum CaseOutputWriter {
@@ -42,11 +42,12 @@ public enum CaseOutputWriter {
         // Re-check immediately before the no-clobber publish step. This narrows
         // the window in which a parent could be replaced after staging.
         try validate(destination, isOutside: package)
-        guard link(stage.path, destination.path) == 0 else {
-            if errno == EEXIST {
-                throw RootstockBlueError.io("refusing to overwrite existing export output: \(destination.path)")
-            }
-            throw RootstockBlueError.io("cannot publish staged export output")
+        let failure = NoClobberPublish.publish(stage.path, to: destination.path)
+        if failure == EEXIST {
+            throw RootstockBlueError.io("refusing to overwrite existing export output: \(destination.path)")
+        }
+        guard failure == 0 else {
+            throw RootstockBlueError.io("cannot publish staged export output: \(String(cString: strerror(failure)))")
         }
     }
 

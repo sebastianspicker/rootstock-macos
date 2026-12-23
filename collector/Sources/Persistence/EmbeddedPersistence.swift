@@ -1,3 +1,4 @@
+import FileACLInspection
 import Foundation
 import HostCommand
 import LaunchdPlists
@@ -13,7 +14,10 @@ extension PersistenceDataSource {
         let program: String?
     }
 
-    func collectEmbeddedItems(loadedState: LaunchctlLoadedState) -> ([LaunchItem], [String]) {
+    func collectEmbeddedItems(
+        loadedState: LaunchctlLoadedState,
+        writability: WritabilityInspector = WritabilityInspector()
+    ) -> ([LaunchItem], [String]) {
         var items: [LaunchItem] = []
         var errors: [String] = []
         let appPaths = Set(knownApps.map(\.path)).filter { !$0.hasPrefix("/System/") }.sorted()
@@ -28,20 +32,25 @@ extension PersistenceDataSource {
                         entry.resolvingBundleProgram(in: appPath),
                         type: type,
                         loadedState: loadedState,
-                        bundlePath: appPath
+                        bundlePath: appPath,
+                        writability: writability
                     )
                 }
                 errors += errs
             }
             let loginItemsDir = (library as NSString).appendingPathComponent("LoginItems")
             items += Self.embeddedLoginItems(in: loginItemsDir).map {
-                loginItem(from: $0, bundlePath: appPath)
+                loginItem(from: $0, bundlePath: appPath, writability: writability)
             }
         }
         return (items, errors)
     }
 
-    private func loginItem(from helper: EmbeddedLoginItem, bundlePath: String) -> LaunchItem {
+    private func loginItem(
+        from helper: EmbeddedLoginItem,
+        bundlePath: String,
+        writability: WritabilityInspector
+    ) -> LaunchItem {
         let facts = ProgramFacts(program: helper.program)
         return LaunchItem(
             label: helper.bundleId,
@@ -50,7 +59,10 @@ extension PersistenceDataSource {
             program: helper.program,
             runAtLoad: false,
             user: nil,
-            ownership: ownership(plistPath: helper.helperPath, program: helper.program),
+            ownership: ownership(
+                plistPath: helper.helperPath, program: helper.program,
+                type: .loginItem, user: nil, writability: writability
+            ),
             details: LaunchItem.Details(
                 programExists: facts.exists,
                 programSha256: facts.sha256,

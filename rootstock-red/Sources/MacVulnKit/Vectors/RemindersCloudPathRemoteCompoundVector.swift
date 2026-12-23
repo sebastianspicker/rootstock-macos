@@ -12,7 +12,7 @@ public struct RemindersCloudPathRemoteCompoundVector: Check {
         let b = s?.remindersStorePaths.count ?? 0
         guard a >= 1, b >= 1 || a >= 2 else { return [] }
         let compound = RemoteCompoundSignals(state: state)
-        guard admitsRemoteCompound(compound, primaryCount: a, secondaryCount: b) else { return [] }
+        guard compound.remote else { return [] }
         var evidence: [Evidence] = [
             Evidence(type: "reminders_cloud_path_compound", detail: "a=\(a) b=\(b) remote=\(compound.remote) fda=\(compound.fullDiskAccess) sensorThin=\(compound.sensorThin)"),
         ]
@@ -22,9 +22,8 @@ public struct RemindersCloudPathRemoteCompoundVector: Check {
             }
         }
         evidence.append(Evidence(type: "honesty", detail: "never reads reminder titles/bodies or exports Reminders databases."))
-        let severity = compound.severity
-        return [Finding(id: Self.id, title: compound.remote ? "Reminders cloud path × remote compound" : "Reminders cloud path × impact compound", severity: severity, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1005", "T1213", "T1083"], remediation: [
-                "Prioritize hosts co-locating Reminders cloud path with remote/FDA amplifiers",
+        return [Finding(id: Self.id, title: "Reminders cloud path × remote compound", severity: .info, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1005", "T1213", "T1083"], remediation: [
+                "Prioritize hosts co-locating Reminders cloud path with remote access",
                 "Use corresponding lab plans under ROE for purple validation",
                 "OPSEC: path-to-impact ranking only - not an auto-exploit chain",
             ], falsePositiveNotes: "Developer hosts may co-locate dual-use paths; rank production remote hosts first."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 27, esfExpected: ["OPEN", "EXEC", "READ"]))]

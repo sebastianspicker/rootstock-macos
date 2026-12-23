@@ -68,8 +68,8 @@ public struct ArchiveQuarantineExtractorCollector: Collector {
         stock = Array(Set(stock)).sorted()
         drops = Array(Set(drops)).sorted()
 
-        // Stock extractors alone are baseline macOS; third-party or multi-stock elevates surface.
-        let surface = !thirdParty.isEmpty || stock.count >= 3
+        // Stock extractors are baseline macOS; only a third-party one is a surface.
+        let surface = !thirdParty.isEmpty
 
         var state = CollectedState()
         state.archiveQuarantineExtractor = ArchiveQuarantineExtractorState(

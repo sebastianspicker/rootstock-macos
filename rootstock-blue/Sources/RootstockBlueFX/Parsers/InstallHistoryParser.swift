@@ -25,21 +25,12 @@ public struct InstallHistoryParser: ArtifactParser {
         for url in urls {
             events.append(contentsOf: parseHistory(at: url))
         }
-        return events
+        return root.inEvidence(events)
     }
 
     private func parseHistory(at url: URL) -> [EventEnvelope] {
-        guard let data = ArtifactIO.data(contentsOf: url) else { return [] }
-
-        let entries: [[String: Any]]
-        if let dict = ArtifactIO.plistDict(from: data),
-           let arr = dict["InstallHistory"] as? [[String: Any]] {
-            entries = arr
-        } else if let arr = ArtifactIO.plistArray(from: data) {
-            entries = arr
-        } else {
-            return []
-        }
+        guard let object = ArtifactIO.plistObject(contentsOf: url) else { return [] }
+        let entries = ArtifactIO.requiredRecordList(in: object, keys: ["InstallHistory"], of: url)
 
         return entries.enumerated().compactMap { installEvent(entry: $0.element, index: $0.offset, sourceURL: url) }
     }
@@ -53,14 +44,14 @@ public struct InstallHistoryParser: ArtifactParser {
         var entities: [EntityID] = [EntityID(kind: .file, value: "pkg:\(packages.first ?? displayName)")]
         if !process.isEmpty { entities.append(EntityID(kind: .process, value: "name=\(process)")) }
         let fields = ["software.display_name": displayName, "software.version": stringValue(entry["displayVersion"]) ?? stringValue(entry["DisplayVersion"]) ?? "", "software.process_name": process, "software.content_type": stringValue(entry["contentType"]) ?? stringValue(entry["ContentType"]) ?? "", "software.package_identifiers": packages.joined(separator: ","), "software.install_index": String(index), "software.source_path": rawRef, FieldTaxonomy.processPath: process, FieldTaxonomy.eventType: "software.install"]
-        return EventEnvelope(
+        return parsedEvent(
             identity: EventEnvelope.Identity(
                 kind: "software.install",
                 label: "INSTALLHISTORY"
             ),
             capture: EventEnvelope.Capture(
                 source: .parser,
-                eventTime: parseDate(entry["date"] ?? entry["Date"]) ?? Date(timeIntervalSince1970: 0),
+                eventTime: firstDate(entry["date"], entry["Date"]) ?? Date(timeIntervalSince1970: 0),
                 collectedAt: Date()
             ),
             payload: EventEnvelope.Payload(

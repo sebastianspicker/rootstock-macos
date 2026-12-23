@@ -21,53 +21,29 @@ public struct CookiesParser: ArtifactParser {
 
     public init() {}
 
+    private static let exportPaths = [
+        "Library/Preferences/cookies_inventory.json",
+        "Library/Preferences/browser_cookies.json",
+        "Library/Logs/cookies_export.jsonl"
+    ]
+
+    private static let exportNames: Set<String> = [
+        "cookies_inventory.json",
+        "browser_cookies.json",
+        "cookies_export.jsonl",
+        "Cookies.json"
+    ]
+
     public func parse(source: ImageSource) throws -> [EventEnvelope] {
         let root = ArtifactRoot(source: source)
-        var events: [EventEnvelope] = []
-        var seen = PathDeduper()
-
-        for rel in [
-            "Library/Preferences/cookies_inventory.json",
-            "Library/Preferences/browser_cookies.json",
-            "Library/Logs/cookies_export.jsonl",
-        ] {
-            if let url = root.firstExisting([rel]) {
-                if seen.insert(url) {
-                    events.append(contentsOf: parseFile(at: url))
-                }
-            }
+        root.noteUnsupported("a binary cookie store") { $0.lastPathComponent == "Cookies.binarycookies" }
+        return root.artifacts(at: Self.exportPaths, named: Self.exportNames).flatMap { url in
+            ArtifactIO.exportEntries(contentsOf: url, nestedKeys: ["cookies", "items", "entries"], identityKeys: ["domain", "host"])
+                .compactMap { makeEvent(from: $0, sourceURL: url, root: root) }
         }
-
-        for url in root.enumerate(matching: { url in
-            let name = url.lastPathComponent
-            return name == "cookies_inventory.json"
-                || name == "browser_cookies.json"
-                || name == "cookies_export.jsonl"
-                || name == "Cookies.json"
-        }) where seen.insert(url) {
-                events.append(contentsOf: parseFile(at: url))
-        }
-
-        return events
     }
 
-    private func parseFile(at url: URL) -> [EventEnvelope] {
-        if url.pathExtension == "jsonl" {
-            return parseJSONL(at: url)
-        }
-        return ArtifactIO.jsonDictionaryEntries(
-            contentsOf: url,
-            nestedKeys: ["cookies", "items", "entries"],
-            identityKeys: ["domain", "host"]
-        ).compactMap { makeEvent(from: $0, sourceURL: url) }
-    }
-
-    private func parseJSONL(at url: URL) -> [EventEnvelope] {
-        ArtifactIO.jsonlDictionaries(contentsOf: url)
-            .compactMap { makeEvent(from: $0, sourceURL: url) }
-    }
-
-    private func makeEvent(from item: [String: Any], sourceURL: URL) -> EventEnvelope? {
+    private func makeEvent(from item: [String: Any], sourceURL: URL, root: ArtifactRoot) -> EventEnvelope? {
         let domain = cookieValue(item, keys: ["domain", "host", "cookie.domain"])
         let nameMarker = cookieValue(item, keys: ["name_marker", "name", "cookie_name"])
         let engine = cookieValue(item, keys: ["engine", "browser", "browser.engine"])
@@ -83,7 +59,7 @@ public struct CookiesParser: ArtifactParser {
 
         let risk = riskTags(for: item, domain: domain, nameMarker: nameMarker, secure: secure)
 
-        let user = stringish(item["user"]) ?? inferUser(from: sourceURL.path) ?? ""
+        let user = stringish(item["user"]) ?? root.user(of: sourceURL) ?? ""
         let metadata = CookieMetadata(
             domain: domain,
             nameMarker: nameMarker,
@@ -96,14 +72,14 @@ public struct CookiesParser: ArtifactParser {
         )
         let fields = cookieFields(item, metadata: metadata, risk: risk)
 
-        return EventEnvelope(
+        return parsedEvent(
             identity: EventEnvelope.Identity(
                 kind: "browser.cookie",
                 label: "COOKIES"
             ),
             capture: EventEnvelope.Capture(
                 source: .parser,
-                eventTime: parseDate(item["created"] ?? item["last_access"] ?? item["timestamp"])
+                eventTime: firstDate(item["created"], item["last_access"], item["timestamp"])
                 ?? Date(timeIntervalSince1970: 0),
                 collectedAt: Date()
             ),
@@ -126,9 +102,8 @@ public struct CookiesParser: ArtifactParser {
         var tags = stringish(item["risk_tags"])?.split(separator: ",").map {
             $0.trimmingCharacters(in: .whitespaces)
         } ?? []
-        let lowerDomain = domain.lowercased()
-        append("evil_domain", when: ["evil", "malware", "c2."].contains { lowerDomain.contains($0) } || lowerDomain.hasSuffix(".evil"), to: &tags)
-        append("suspicious_domain", when: ["pastebin", "ngrok", "trycloudflare"].contains { lowerDomain.contains($0) }, to: &tags)
+        append("evil_domain", when: HardeningAssessment.namesSuspectHost(domain), to: &tags)
+        append("suspicious_domain", when: namesPasteOrTunnelHost(domain), to: &tags)
         let lowerName = nameMarker.lowercased()
         append("session_cookie", when: ["session", "sid", "auth", "token"].contains { lowerName.contains($0) }, to: &tags)
         append("insecure_flag", when: !secure && (tags.contains("session_cookie") || tags.contains("evil_domain")), to: &tags)

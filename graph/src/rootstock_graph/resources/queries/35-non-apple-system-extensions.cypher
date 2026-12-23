@@ -7,7 +7,8 @@
 // ATT&CK: T1014
 
 MATCH (se:SystemExtension)
-RETURN se.identifier      AS identifier,
+RETURN se.hostname        AS hostname,
+       se.identifier      AS identifier,
        se.team_id         AS team_id,
        se.extension_type  AS type,
        se.enabled         AS enabled,

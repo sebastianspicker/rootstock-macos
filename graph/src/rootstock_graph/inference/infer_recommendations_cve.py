@@ -25,9 +25,11 @@ _APP_UPDATE_RECOMMENDATIONS = """
     WITH app,
          count(DISTINCT v) AS cves,
          count(DISTINCT CASE WHEN coalesce(v.in_kev, false) THEN v END) AS kev_cves,
+         count(DISTINCT CASE WHEN v.in_kev IS NULL THEN v END) AS kev_unknown,
          max(v.cvss_score) AS max_cvss
     MERGE (r:Recommendation {key: 'patch_nvd:' + coalesce(app.scan_id, '') + ':' + app.bundle_id + ':' + coalesce(app.path, '')})
     SET r.category = 'vulnerability',
+        r.scan_id = app.scan_id,
         r.scope    = 'app',
         r.title    = 'Update ' + app.name,
         r.text     = 'Update ' + app.name + ' to the latest version; NVD lists '
@@ -36,6 +38,10 @@ _APP_UPDATE_RECOMMENDATIONS = """
                      + CASE WHEN kev_cves > 0
                             THEN ' ' + toString(kev_cves) + ' of them are in the CISA Known '
                                  + 'Exploited Vulnerabilities catalog; treat this as urgent.'
+                            ELSE '' END
+                     + CASE WHEN kev_unknown > 0
+                            THEN ' It is unknown whether ' + toString(kev_unknown)
+                                 + ' of them are in that catalog (no current CISA KEV data).'
                             ELSE '' END,
         r.priority = CASE WHEN kev_cves > 0 OR max_cvss >= 9.0 THEN 'critical' ELSE 'high' END
     MERGE (app)-[:HAS_RECOMMENDATION]->(r)
@@ -46,14 +52,21 @@ _MACOS_UPDATE_RECOMMENDATION = """
     MATCH (c:Computer)-[:AFFECTED_BY {match_tier: 'cpe'}]->(v:Vulnerability)
     WITH c,
          count(DISTINCT v) AS cves,
-         count(DISTINCT CASE WHEN coalesce(v.in_kev, false) THEN v END) AS kev_cves
+         count(DISTINCT CASE WHEN coalesce(v.in_kev, false) THEN v END) AS kev_cves,
+         count(DISTINCT CASE WHEN v.in_kev IS NULL THEN v END) AS kev_unknown
     MERGE (r:Recommendation {key: 'patch_macos:' + c.scan_id})
     SET r.category = 'vulnerability',
+        r.scan_id = c.scan_id,
         r.scope    = 'host',
         r.title    = 'Install the current macOS update',
         r.text     = 'macOS ' + coalesce(split(c.macos_cpe, ':')[5], c.macos_version, '')
-                     + ' has ' + toString(cves) + ' published CVE(s), ' + toString(kev_cves)
-                     + ' in CISA KEV; install the current macOS update.',
+                     + ' has ' + toString(cves) + ' published CVE(s)'
+                     + CASE WHEN kev_unknown = 0 THEN ', ' + toString(kev_cves) + ' in CISA KEV'
+                            WHEN kev_cves > 0
+                            THEN ', ' + toString(kev_cves) + ' in CISA KEV and unknown for '
+                                 + toString(kev_unknown) + ' more'
+                            ELSE ', CISA KEV status unknown for ' + toString(kev_unknown) END
+                     + '; install the current macOS update.',
         r.priority = CASE WHEN kev_cves > 0 THEN 'critical' ELSE 'high' END
     MERGE (c)-[:HAS_RECOMMENDATION]->(r)
     RETURN count(*) AS n
@@ -95,6 +108,9 @@ def create_patch_recommendations(session: Session) -> int:
                                 ELSE 'Update to the current vendor release.' END
                          + CASE WHEN coalesce(v.in_kev, false)
                                 THEN ' This CVE is in the CISA Known Exploited Vulnerabilities catalog; treat it as urgent.'
+                                ELSE '' END
+                         + CASE WHEN v.in_kev IS NULL
+                                THEN ' Whether it is in the CISA KEV catalog is unknown.'
                                 ELSE '' END,
             r.priority = CASE WHEN coalesce(v.in_kev, false) OR v.cvss_score >= 9.0 THEN 'critical' ELSE 'high' END
         WITH r, v, apps

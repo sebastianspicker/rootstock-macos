@@ -27,6 +27,8 @@ import logging
 import sys
 from pathlib import Path
 
+from ..constants import terminal_safe
+from ..host_identity import refuse_legacy_graph
 from ..neo4j import add_neo4j_args, connect_from_args
 from ..vulnerability.cve_reference import CWE_REGISTRY, REGISTRY_VERSION
 from ..vulnerability.cve_reference_catalog import GROUP_REGISTRY, GROUP_TECHNIQUE_MAP, REGISTRY
@@ -426,6 +428,11 @@ def _print_installed_counts(installed: dict | None) -> None:
         f"{installed['app_edges']} app AFFECTED_BY edges, "
         f"{installed['host_edges']} macOS AFFECTED_BY edges"
     )
+    if installed.get("candidate_edges"):
+        print(
+            f"  {installed['candidate_edges']} CVE candidate edges are not confirmed "
+            "(stale or incomplete NVD data, or unmet conditions); query 119 lists them"
+        )
     missing = installed["missing"]
     if missing:
         print(
@@ -433,7 +440,7 @@ def _print_installed_counts(installed: dict | None) -> None:
             "run the pipeline with --refresh-cve to fetch them:"
         )
         for target in missing:
-            print(f"    {target.name} {target.version} ({target.cpe_name})")
+            print(terminal_safe(f"    {target.name} {target.version} ({target.cpe_name})"))
 
 
 def main() -> int:
@@ -450,6 +457,9 @@ def main() -> int:
     args = parser.parse_args()
 
     driver = connect_from_args(args)
+    if refuse_legacy_graph(driver):
+        driver.close()
+        return 1
 
     print(f"Importing vulnerability data (registry v{REGISTRY_VERSION})...")
     with driver.session() as session:

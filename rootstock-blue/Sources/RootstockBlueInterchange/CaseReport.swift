@@ -49,7 +49,7 @@ public enum CaseReport {
         from package: CasePackage,
         findings: [Finding] = []
     ) throws -> Stats {
-        try package.verifyIntegrity()
+        // Loading verifies the whole case first.
         let events = try package.loadAllEvents()
         var pluginCounts: [String: Int] = [:]
         var typeCounts: [String: Int] = [:]
@@ -90,13 +90,20 @@ public enum CaseReport {
         let iso = ISO8601DateFormatter()
         return reportHeader(stats, iso: iso)
             + eventTable(title: "Events by source plugin", emptyMessage: "_No events in case._", rows: stats.byPlugin.map { ($0.plugin, $0.count) })
-            + eventTable(title: "Events by type", emptyMessage: "_No event types._", rows: stats.byEventType.prefix(40).map { ($0.eventType, $0.count) })
+            + eventTable(title: "Events by type", emptyMessage: "_No event types._", rows: stats.byEventType.prefix(typeRowLimit).map { ($0.eventType, $0.count) })
+            + omittedTypes(stats.byEventType.count)
             + findingsSection(stats.findings)
             + custodySection(stats.custodyLines)
     }
 
+    private static let typeRowLimit = 40
+
+    private static func omittedTypes(_ total: Int) -> String {
+        total > typeRowLimit ? "_\(total - typeRowLimit) more event types not listed._\n\n" : ""
+    }
+
     private static func reportHeader(_ stats: Stats, iso: ISO8601DateFormatter) -> String {
-        "# IR Case Report: \(stats.caseName)\n\n"
+        "# IR Case Report: \(OutputEscaping.markdown(stats.caseName))\n\n"
             + "- Generated: \(iso.string(from: stats.generatedAt))\n"
             + "- Case ID: `\(stats.caseID)`\n"
             + "- Timeline events: \(stats.eventCount)\n"
@@ -107,14 +114,18 @@ public enum CaseReport {
 
     private static func eventTable(title: String, emptyMessage: String, rows: [(String, Int)]) -> String {
         guard !rows.isEmpty else { return "## \(title)\n\n\(emptyMessage)\n\n" }
-        let body = rows.map { "| \($0.0) | \($0.1) |" }.joined(separator: "\n")
+        let body = rows.map { "| \(OutputEscaping.markdown($0.0)) | \($0.1) |" }.joined(separator: "\n")
         return "## \(title)\n\n| Item | Count |\n|------|------:|\n\(body)\n\n"
     }
 
     private static func findingsSection(_ findings: [Finding]) -> String {
         guard !findings.isEmpty else { return "## Findings\n\n_No detection findings attached to this report._\n\n" }
-        return ["critical", "high", "medium", "low", "info"].reduce(into: "## Findings\n\n") { section, severity in
-            let group = findings.filter { $0.severity.lowercased() == severity }
+        let known = ["critical", "high", "medium", "low", "info"]
+        return (known + ["other"]).reduce(into: "## Findings\n\n") { section, severity in
+            let group = findings.filter { finding in
+                let value = finding.severity.lowercased()
+                return (known.contains(value) ? value : "other") == severity
+            }
             guard !group.isEmpty else { return }
             section += "### \(severity.uppercased()) (\(group.count))\n\n"
             section += group.map(renderFinding).joined(separator: "\n") + "\n\n"
@@ -122,10 +133,16 @@ public enum CaseReport {
     }
 
     private static func renderFinding(_ finding: Finding) -> String {
-        var text = "- [\(finding.severity)] `\(finding.ruleID)` - \(finding.title)"
-        if !finding.attackTechniques.isEmpty { text += "\n  - ATT&CK: \(finding.attackTechniques.joined(separator: ", "))" }
-        if !finding.evidenceSummary.isEmpty { text += "\n  - Evidence: \(finding.evidenceSummary)" }
+        let escape = OutputEscaping.markdown
+        var text = "- [\(escape(finding.severity))] \(codeSpan(finding.ruleID)) - \(escape(finding.title))"
+        if !finding.attackTechniques.isEmpty { text += "\n  - ATT&CK: \(escape(finding.attackTechniques.joined(separator: ", ")))" }
+        if !finding.evidenceSummary.isEmpty { text += "\n  - Evidence: \(escape(finding.evidenceSummary))" }
         return text
+    }
+
+    /// Escapes do not work inside a code span, so a backtick is dropped instead.
+    private static func codeSpan(_ text: String) -> String {
+        "`\(OutputEscaping.terminal(text).replacingOccurrences(of: "`", with: "'"))`"
     }
 
     private static func custodySection(_ lineCount: Int) -> String {
@@ -140,7 +157,6 @@ public enum CaseReport {
         findings: [Finding] = [],
         actor: String = NSUserName()
     ) throws -> Stats {
-        try package.verifyIntegrity()
         let stats = try collectStats(from: package, findings: findings)
         let body = renderMarkdown(stats)
         // Check the case name before writing, so a rejected report leaves no file outside custody.
@@ -149,7 +165,7 @@ public enum CaseReport {
         try CaseOutputWriter.write(Data(body.utf8), from: package, to: url)
         // Also copy into case artifacts for package integrity
         _ = try package.copyArtifact(from: url, relativeName: destName)
-        try package.appendCustody(
+        try package.continuingEarlierWrite().appendCustody(
             CustodyEvent(
                 actor: actor,
                 action: "report",

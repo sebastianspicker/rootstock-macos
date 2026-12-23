@@ -1,7 +1,7 @@
 id: sample.vpn_config_dualuse
 title: VPN configuration dual-use residual surface surface present
-severity: high
-description: VPN config dual-use markers indicate IR surface for purple operators.
+severity: low
+description: VPN config dual-use markers indicate IR surface for purple operators. Presence marker: every vpn.config record matches.
 attack_techniques:
   - T1133
   - T1572

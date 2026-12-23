@@ -24,7 +24,8 @@ public enum FindingsJSONLImporter: Sendable {
             let confidence = obj["confidence"] as? String ?? "medium"
             let event = EventEnvelope(
                 identity: .init(kind: "finding.import", label: "rootstock-red"),
-                capture: .init(source: .parser),
+                // Red findings carry no time of their own; never substitute ingest time.
+                capture: .init(source: .parser, eventTime: Date(timeIntervalSince1970: 0)),
                 payload: .init(entityRefs: [
                     EntityID(kind: .auth, value: "finding:\(id)"),
                 ],
@@ -35,6 +36,7 @@ public enum FindingsJSONLImporter: Sendable {
                     "finding.category": category,
                     "finding.confidence": confidence,
                     "family.source": "rootstock-red",
+                    "timestamp_missing": "true",
                     FieldTaxonomy.eventType: "finding.import",
                 ], provenance: findingsURL.lastPathComponent,
                 confidence: 0.85
@@ -49,6 +51,7 @@ public enum FindingsJSONLImporter: Sendable {
                 actor: "rootstock-blue",
                 action: "import.findings_jsonl",
                 detail: "Imported \(events.count) findings from \(findingsURL.lastPathComponent)"
+                    + "; no finding time, events use epoch sentinel (timestamp_missing=true)"
             )
         )
         return events.count

@@ -1,5 +1,6 @@
 /// CLI entry surface for main.
 import Foundation
+import SQLite3
 import RootstockBlueCore
 import RootstockBlueCase
 import RootstockBlueSyntheticEvents
@@ -19,15 +20,16 @@ struct RootstockBlueCLI {
             exit(1)
         }
         guard let handler = commandHandler(for: command) else {
-            fputs("Unknown command: \(command)\n", stderr)
+            fputs("Unknown command: \(OutputEscaping.terminal(command))\n", stderr)
             printUsage()
             exit(1)
         }
 
         do {
+            try requireKnownOptions(command: command, args: Array(args.dropFirst()))
             try handler(Array(args.dropFirst()))
         } catch {
-            fputs("error: \(error.localizedDescription)\n", stderr)
+            fputs("error: \(OutputEscaping.terminal(error.localizedDescription))\n", stderr)
             exit(1)
         }
     }
@@ -62,12 +64,13 @@ struct RootstockBlueCLI {
 
     static func handleCase(_ args: [String]) throws {
         guard let sub = args.first else {
-            throw RootstockBlueError.io("case requires create|open|verify")
+            throw RootstockBlueError.io("case requires create|open|verify|unlock")
         }
         switch sub {
         case "create": try createCase(args)
         case "open": try openCase(args)
         case "verify": try verifyCase(args)
+        case "unlock": try unlockCase(args)
         default:
             throw RootstockBlueError.io("unknown case subcommand \(sub)")
         }
@@ -77,22 +80,28 @@ struct RootstockBlueCLI {
         guard args.count >= 2 else { throw RootstockBlueError.io("usage: case create <path>") }
         let name = optionValue("--name", in: args)
         let package = try CasePackage.create(at: URL(fileURLWithPath: args[1]), name: name)
-        print("created \(package.rootURL.path)")
+        printLine("created \(package.rootURL.path)")
         print("case_id \(package.manifest.caseID.uuidString)")
     }
 
     private static func openCase(_ args: [String]) throws {
         guard args.count >= 2 else { throw RootstockBlueError.io("usage: case open <path>") }
         let package = try CasePackage.open(at: URL(fileURLWithPath: args[1]))
-        print("opened \(package.manifest.name) (\(package.manifest.caseID.uuidString))")
+        printLine("opened \(package.manifest.name) (\(package.manifest.caseID.uuidString))")
     }
 
     private static func verifyCase(_ args: [String]) throws {
         guard args.count >= 2 else { throw RootstockBlueError.io("usage: case verify <path>") }
         let package = try CasePackage.open(at: URL(fileURLWithPath: args[1]))
-        try package.verifyIntegrity()
         let events = try package.loadAllEvents()
-        print("ok \(package.rootURL.path) events=\(events.count) jsonl_files=\(package.eventJSONLFileCount())")
+        printLine("ok \(package.rootURL.path) events=\(events.count) jsonl_files=\(package.eventJSONLFileCount())")
+    }
+
+    private static func unlockCase(_ args: [String]) throws {
+        guard args.count >= 2 else { throw RootstockBlueError.io("usage: case unlock <path>") }
+        let package = try CasePackage.open(at: URL(fileURLWithPath: args[1]))
+        try package.unlock()
+        printLine("unlocked \(package.rootURL.path)")
     }
 
     private static func optionValue(_ option: String, in args: [String]) -> String? {
@@ -148,12 +157,26 @@ struct RootstockBlueCLI {
         guard sql.trimmingCharacters(in: .whitespacesAndNewlines).uppercased().hasPrefix("SELECT") else {
             throw RootstockBlueError.io("case queries are read-only SELECT statements")
         }
-        let db = try CaseDatabase(url: pkg.databaseURL, readOnly: true)
-        let rows = try db.queryRows(sql)
-        print("rows=\(rows.count)")
-        for row in rows.prefix(50) {
-            let line = row.keys.sorted().map { "\($0)=\(row[$0] ?? "")" }.joined(separator: " ")
-            print(line)
+        try printQuery(sql, database: pkg.databaseURL)
+    }
+
+    private static func printQuery(_ sql: String, database: URL) throws {
+        let db = try SQLiteSupport.open(path: database.path, flags: SQLITE_OPEN_READONLY | SQLITE_OPEN_FULLMUTEX)
+        defer { SQLiteSupport.close(db) }
+        let shown = 50
+        let table = try SQLiteSupport.queryTable(db, sql: sql, limit: shown)
+        print("rows=\(table.total)")
+        for row in table.rows {
+            printLine(zip(table.columns, row).map { "\($0)=\($1)" }.joined(separator: " "))
+        }
+        if table.total > shown { print("showing \(shown) of \(table.total) rows") }
+        noteReservedTables(sql)
+    }
+
+    private static func noteReservedTables(_ sql: String) {
+        // The rows are already out: a failure here must not turn the query into an error.
+        for table in (try? CaseSchema.reservedTables(readBy: sql)) ?? [] {
+            fputs("note: this version never fills the table \(table); no rows from it does not mean that nothing was found\n", stderr)
         }
     }
 
@@ -186,7 +209,7 @@ struct RootstockBlueCLI {
         }
         print("findings=\(findings.count)")
         for f in findings {
-            print("- [\(f.severity)] \(f.ruleID): \(f.title)")
+            printLine("- [\(f.severity)] \(f.ruleID): \(f.title)")
         }
         if findings.isEmpty {
             print("note: zero findings (check fixtures or case events)")
@@ -212,7 +235,7 @@ struct RootstockBlueCLI {
         let events = try CaseTimeline.merged(from: pkg)
         let findings = try DetectionEngine().evaluate(rulesDirectory: rulesDir, events: events)
         let stats = try CaseReport.exportMarkdown(package: pkg, to: out, findings: findings)
-        print("report \(out.path) events=\(stats.eventCount) findings=\(stats.findings.count) custody=\(stats.custodyLines)")
+        printLine("report \(out.path) events=\(stats.eventCount) findings=\(stats.findings.count) custody=\(stats.custodyLines)")
     }
 
     static func handleCollect(_ args: [String]) throws {
@@ -236,10 +259,19 @@ struct RootstockBlueCLI {
         let source = URL(fileURLWithPath: args[srcIdx + 1])
         let runner = CollectRunner(skipStrictPreflight: offline)
         let result = try runner.run(pack: pack, sourceRoot: source, into: pkg)
-        print("pack=\(result.packName) files_copied=\(result.filesCopied) events_written=\(result.eventsWritten)")
+        print("pack=\(result.packName) files_copied=\(result.filesCopied) events_written=\(result.eventsWritten) skipped=\(result.skipped)")
+        for note in result.notes { printLine("  note: \(note)") }
         for item in result.preflight.items {
             let mark = item.ok ? "ok" : "need"
-            print("  [\(mark)] \(item.name): \(item.detail)")
+            printLine("  [\(mark)] \(item.name): \(item.detail)")
+        }
+        if let reason = result.stopReason {
+            throw RootstockBlueError.io("cannot write into the case, stopped: \(reason)")
+        }
+        // Scripts must see that evidence is missing, and tell it apart from a failed run.
+        if result.lost > 0 {
+            fputs("partial: \(result.lost) item(s) could not be collected; the case is valid\n", stderr)
+            exit(2)
         }
     }
 
@@ -250,29 +282,30 @@ struct RootstockBlueCLI {
         let source = ImageSource.infer(from: URL(fileURLWithPath: path))
         let engine = ForensicsEngine()
         guard let idx = args.firstIndex(of: "--case"), args.count > idx + 1 else {
-            let (events, failures) = try engine.parseCollectingFailures(source: source)
-            print("parsed_events=\(events.count) plugins=\(engine.runtime.parserIDs().joined(separator: ","))")
-            for e in events.prefix(10) {
-                print("  \(e.sourcePlugin) \(e.eventType) entities=\(e.entityRefs.count)")
+            try reportingArtifactFailures {
+                let events = try engine.parse(source: source)
+                print("parsed_events=\(events.count) plugins=\(engine.runtime.parserIDs().joined(separator: ","))")
+                for e in events.prefix(10) {
+                    printLine("  \(e.sourcePlugin) \(e.eventType) entities=\(e.entityRefs.count)")
+                }
+                noteNothingFound(events.count)
             }
-            try reportParseFailures(failures)
             return
         }
         let pkg = try CasePackage.open(at: URL(fileURLWithPath: args[idx + 1]))
-        let n = try engine.parse(source: source, into: CaseEventSink(package: pkg))
-        print("parsed_events=\(n) plugins=\(engine.runtime.parserIDs().joined(separator: ","))")
-        print("wrote \(n) events into case \(pkg.rootURL.path)")
-        try reportParseFailures(ArtifactIO.failures.snapshot())
+        try reportingArtifactFailures {
+            let n = try engine.parse(source: source, into: CaseEventSink(package: pkg))
+            print("parsed_events=\(n) plugins=\(engine.runtime.parserIDs().joined(separator: ","))")
+            printLine("wrote \(n) events into case \(pkg.rootURL.path)")
+            noteNothingFound(n)
+        }
     }
 
-    /// Prints artifact failures and fails the command so scripts see partial evidence.
-    private static func reportParseFailures(_ failures: [String]) throws {
-        guard !failures.isEmpty else { return }
-        print("failed_artifacts=\(failures.count)")
-        for note in failures.prefix(10) { print("  warning: \(note)") }
-        throw RootstockBlueError.io(
-            "\(failures.count) artifact(s) could not be read or parsed; events from readable artifacts were kept"
-        )
+    /// A source below the top of the evidence tree matches nothing, which must not pass unsaid.
+    private static func noteNothingFound(_ events: Int) {
+        guard events == 0 else { return }
+        ArtifactIO.failures.note(
+            "no known artifact found; the source must be the top of the evidence tree (the folder that holds Users, Library or private)")
     }
 
     static func handleTimeline(_ args: [String]) throws {
@@ -291,7 +324,7 @@ struct RootstockBlueCLI {
         print("timeline_events=\(merged.count)")
         for e in merged.prefix(limit) {
             let refs = e.entityRefs.map(\.description).joined(separator: ",")
-            print("\(ISO8601DateFormatter().string(from: e.eventTime)) [\(e.source.rawValue)/\(e.sourcePlugin)] \(e.eventType) refs=\(refs)")
+            printLine("\(ISO8601DateFormatter().string(from: e.eventTime)) [\(e.source.rawValue)/\(e.sourcePlugin)] \(e.eventType) refs=\(refs)")
         }
     }
 
@@ -310,7 +343,7 @@ struct RootstockBlueCLI {
             let pkg = try CasePackage.open(at: URL(fileURLWithPath: args[1]))
             let out = URL(fileURLWithPath: args[2])
             let eventCount = try JSONLExporter.exportCase(pkg, to: out)
-            print("exported \(out.path) events=\(eventCount)")
+            printLine("exported \(out.path) events=\(eventCount)")
         case "family":
             guard args.count >= 3 else {
                 throw RootstockBlueError.io("usage: export family <path.rsbcase> <out.json>")
@@ -318,7 +351,7 @@ struct RootstockBlueCLI {
             let pkg = try CasePackage.open(at: URL(fileURLWithPath: args[1]))
             let out = URL(fileURLWithPath: args[2])
             let eventCount = try FamilyOpenExporter.writeJSON(from: pkg, to: out)
-            print("exported_family \(out.path) events_in=\(eventCount)")
+            printLine("exported_family \(out.path) events_in=\(eventCount)")
         default:
             throw RootstockBlueError.io("unknown export kind: \(kind)")
         }
@@ -339,9 +372,18 @@ struct RootstockBlueCLI {
         let report = Preflight.check(for: pack, offlineFixtureMode: offline)
         print(report.passed ? "preflight_passed=true" : "preflight_incomplete")
         for item in report.items {
-            print("- \(item.name): \(item.ok ? "ok" : "pending") - \(item.detail)")
+            printLine("- \(item.name): \(item.ok ? "ok" : "pending") - \(item.detail)")
         }
-        print(UnifiedLogsSidecar.statusMessage())
+        printLine(UnifiedLogsSidecar.statusMessage())
+    }
+
+    private static func printImport(_ summary: ScanJSONImporter.Summary) {
+        print(
+            "import_scan_json events=\(summary.totalEvents) tcc=\(summary.tccEvents) "
+                + "launch_items=\(summary.launchItemEvents)"
+        )
+        for gap in summary.gaps { printLine("  warning: \(gap)") }
+        for note in summary.notes { printLine("  note: \(note)") }
     }
 
     static func handleImport(_ args: [String]) throws {
@@ -362,10 +404,7 @@ struct RootstockBlueCLI {
             }
             let scan = URL(fileURLWithPath: args[1])
             let summary = try ScanJSONImporter.importIntoCase(scanURL: scan, casePackage: pkg)
-            print(
-                "import_scan_json events=\(summary.totalEvents) tcc=\(summary.tccEvents) "
-                    + "launch_items=\(summary.launchItemEvents)"
-            )
+            printImport(summary)
         case "findings-jsonl":
             guard args.count >= 2 else {
                 throw RootstockBlueError.io(
@@ -389,7 +428,7 @@ struct RootstockBlueCLI {
         }
         switch sub {
         case "status":
-            print(UnifiedLogsSidecar.statusMessage())
+            printLine(UnifiedLogsSidecar.statusMessage())
         case "parse":
             guard args.count >= 2 else {
                 throw RootstockBlueError.io("usage: uls parse <logarchive> --out <jsonl>")
@@ -401,7 +440,7 @@ struct RootstockBlueCLI {
                 logarchive: URL(fileURLWithPath: args[1]),
                 outputJSONL: URL(fileURLWithPath: args[outIdx + 1])
             )
-            print("uls_ok \(args[outIdx + 1])")
+            printLine("uls_ok \(args[outIdx + 1])")
         default:
             throw RootstockBlueError.io("unknown uls subcommand")
         }
@@ -420,20 +459,34 @@ struct RootstockBlueCLI {
         }
         let logURL = URL(fileURLWithPath: args[1])
         let pkg = try CasePackage.open(at: URL(fileURLWithPath: args[caseIdx + 1]))
-        let events = try SantaBridge.eventsFromSantaLog(at: logURL)
+        try ingestSanta(logURL, into: pkg)
+    }
+
+    private static func ingestSanta(_ logURL: URL, into pkg: CasePackage) throws {
+        let ingest = try SantaBridge.ingest(at: logURL)
+        let events = ingest.events
+        let skipped = "other_records=\(ingest.otherRecords) unrecognized_lines=\(ingest.unrecognizedLines.count)"
+        guard !events.isEmpty else {
+            throw RootstockBlueError.io("No Santa decisions parsed from \(logURL.path) (\(skipped))")
+        }
         let sink = CaseEventSink(package: pkg, actor: NSUserName())
         try sink.append(
             events,
             custody: EventCustodyNote(
                 action: "santa_ingest",
-                detail: "Santa decision log \(logURL.lastPathComponent) → \(events.count) events"
+                detail: "Santa decision log \(logURL.lastPathComponent) → \(events.count) events, \(skipped)"
             )
         )
-        print("santa_ingest events_written=\(events.count) log=\(logURL.path)")
+        printLine("santa_ingest events_written=\(events.count) log=\(logURL.path) \(skipped)")
         for e in events.prefix(20) {
             let decision = e.fields["santa.decision"] ?? "?"
             let path = e.fields[FieldTaxonomy.processPath] ?? e.fields[FieldTaxonomy.filePath] ?? ""
-            print("  \(e.eventType) \(decision) \(path)")
+            printLine("  \(e.eventType) \(decision) \(path)")
+        }
+        // Readable decisions are kept; the exit code tells scripts that lines were lost.
+        guard ingest.unrecognizedLines.isEmpty else {
+            let first = ingest.unrecognizedLines.prefix(10).map(String.init).joined(separator: ", ")
+            throw RootstockBlueError.io("\(ingest.unrecognizedLines.count) unrecognized Santa log line(s), first: \(first)")
         }
     }
 }

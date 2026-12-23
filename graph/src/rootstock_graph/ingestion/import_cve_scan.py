@@ -48,8 +48,9 @@ def main() -> int:
         return 0
 
     driver = connect_from_args(args)
-    with driver.session() as session:
-        counts = import_cve_scan_export(session, export)
+    # One transaction: half an import would hide findings that are still current.
+    with driver.session() as session, session.begin_transaction() as transaction:
+        counts = import_cve_scan_export(transaction, export)
     driver.close()
 
     print(

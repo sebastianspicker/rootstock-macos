@@ -2,6 +2,7 @@ import Darwin
 import Foundation
 import HostCommand
 import Models
+import RootstockMacFacts
 
 /// Result of listing a directory: absent directories are not errors.
 enum DirectoryListing: Sendable {
@@ -20,9 +21,11 @@ enum FileContents: Sendable {
 /// Injectable file-system access so the readers stay pure and testable.
 struct BrowserFileAccess: Sendable {
     let listDirectory: @Sendable (String) -> DirectoryListing
-    let readFile: @Sendable (String, Int) -> FileContents
+    var readFile: @Sendable (String, Int) -> FileContents
     /// `lstat` check used to skip symlinked entries inside profile trees.
     var isSymbolicLink: @Sendable (String) -> Bool = { _ in false }
+    /// For files in folders that preferences name; nil reads them like any other.
+    var readUnpackedFile: (@Sendable (String, Int) -> FileContents)?
 
     static let manifestLimit = BoundedFileReader.defaultLimit
     static let preferencesLimit = 16 * 1024 * 1024
@@ -48,8 +51,34 @@ struct BrowserFileAccess: Sendable {
                 return .failed(String(describing: error))
             }
         },
-        isSymbolicLink: { SymbolicLinks.isLink(atPath: $0) }
+        isSymbolicLink: { SymbolicLinks.isLink(atPath: $0) },
+        readUnpackedFile: { readUnlinked($0, limit: $1, owner: requiredOwner()) }
     )
+
+    /// As root, only files of the assessed user are read from a folder the user named.
+    private static func requiredOwner() -> uid_t? {
+        geteuid() == 0 ? AssessedUser.userID() : nil
+    }
+
+    /// A regular file reached without any symbolic link and, with `owner`, belonging to it.
+    /// A missing and an unreadable file are not told apart.
+    static func readUnlinked(_ path: String, limit: Int, owner: uid_t?) -> FileContents {
+        let refused = FileContents.failed("not readable")
+        let descriptor = open(withoutSystemLinks(path), O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW_ANY)
+        guard descriptor >= 0 else { return refused }
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        var info = stat()
+        guard fstat(descriptor, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG,
+              info.st_size <= off_t(limit), owner == nil || info.st_uid == owner,
+              let data = try? handle.read(upToCount: limit) else { return refused }
+        return .data(data)
+    }
+
+    /// `/tmp`, `/var` and `/etc` are links that macOS itself provides.
+    private static func withoutSystemLinks(_ path: String) -> String {
+        let linked = ["/tmp/", "/var/", "/etc/"].contains(where: path.hasPrefix)
+        return linked ? "/private" + path : path
+    }
 
     private static func isMissing(_ error: NSError) -> Bool {
         if error.domain == NSCocoaErrorDomain, error.code == NSFileReadNoSuchFileError || error.code == NSFileNoSuchFileError {

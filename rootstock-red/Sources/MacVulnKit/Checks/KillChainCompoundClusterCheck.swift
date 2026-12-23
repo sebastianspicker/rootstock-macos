@@ -51,7 +51,7 @@ public struct KillChainCompoundClusterCheck: Check {
     }
 
     private static func tccDepthPresent(_ state: CollectedState) -> Bool {
-        state.tcc?.fullDiskAccessLikely == true || (state.tcc?.evidencedDomains.count ?? 0) >= 3
+        (state.tcc?.evidencedDomains.count ?? 0) >= 3
     }
 
     private static func injectTrustPresent(_ state: CollectedState) -> Bool {
@@ -62,12 +62,10 @@ public struct KillChainCompoundClusterCheck: Check {
     private static func sandboxPresent(_ state: CollectedState) -> Bool {
         (state.appSandboxEntitlements?.appSamples.count ?? 0) > 0
             || (state.appSandboxEntitlements?.unsandboxedRiskPaths.count ?? 0) > 0
-            || state.collectorNotes["collect.app_sandbox_entitlements"] != nil
     }
 
     private static func notarizationPresent(_ state: CollectedState) -> Bool {
         (state.notarizationStapling?.unstapledOrAdHocHints.count ?? 0) > 0
-            || state.collectorNotes["collect.notarization_stapling"] != nil
     }
 
     private static func virtualizationPresent(_ state: CollectedState) -> Bool {
@@ -85,13 +83,10 @@ public struct KillChainCompoundClusterCheck: Check {
         let fileVaultOn = state.fileVaultEscrow?.fileVaultOn ?? state.protections?.fileVaultOn
         return fileVaultOn == false
             || (state.fileVaultEscrow?.escrowPathHints.count ?? 0) > 0
-            || state.collectorNotes["collect.filevault_escrow"] != nil
     }
 
     private static func sensorGapPresent(_ state: CollectedState) -> Bool {
-        state.esf?.clientPaths.isEmpty == true
-            || (state.securityProducts.filter(\.present).isEmpty
-                && state.collectorNotes["collect.esf_endpoint_security"] != nil)
+        sensorPresence(state) == .none
     }
 
     private static func collectionPathsPresent(_ state: CollectedState) -> Bool {
@@ -108,7 +103,7 @@ public struct KillChainCompoundClusterCheck: Check {
         return Finding(
             id: "\(id).multi_plane",
             title: compoundTitle(planes: sorted),
-            severity: compoundSeverity(planes: sorted),
+            severity: compoundSeverity(planes: sorted, state: state),
             category: .misconfig,
             resolution: .init(
                 evidence: compoundEvidence(planes: sorted, state: state),
@@ -125,9 +120,10 @@ public struct KillChainCompoundClusterCheck: Check {
         )
     }
 
-    private static func compoundSeverity(planes: [String]) -> Severity {
-        if planes.contains("remote") && planes.contains("protections_weak") && planes.count >= 4 { return .high }
-        return planes.contains("remote") && planes.count >= 3 || planes.count >= 5 ? .medium : .low
+    /// Most planes are paths every Mac has, so observed settings decide the rating.
+    private static func compoundSeverity(planes: [String], state: CollectedState) -> Severity {
+        if remotePresent(state) && protectionsWeak(state) && planes.count >= 4 { return .high }
+        return .info
     }
 
     private static func compoundTitle(planes: [String]) -> String {

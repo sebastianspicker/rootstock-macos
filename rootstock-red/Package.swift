@@ -60,6 +60,11 @@ let package = Package(
             dependencies: ["RootstockCore", "MacEnumKit"],
             path: "Sources/MacVulnKit"
         ),
+        .testTarget(
+            name: "MacVulnKitTests",
+            dependencies: ["MacVulnKit", "RootstockCore"],
+            path: "Tests/MacVulnKitTests"
+        ),
         .target(
             name: "MacReportKit",
             dependencies: ["RootstockCore"],

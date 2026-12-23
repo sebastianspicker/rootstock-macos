@@ -1,4 +1,5 @@
 import Foundation
+import MacEnumKit
 import RootstockCore
 
 /// Multi-plane installer × collection × visibility compound ranking.
@@ -24,9 +25,8 @@ public struct Wave9InstallerCollectionClusterCheck: Check {
             .init(name: "stealer_paths", isPresent: stealerPathsPresent(state)),
             .init(name: "visibility_depth", isPresent: visibilityDepthPresent(state)),
             .init(name: "profile_parse", isPresent: profileParsePresent(state)),
-            .init(name: "remote", isPresent: remoteAccessPresent(state)),
-            .init(name: "fda", isPresent: fullDiskAccessPresent(state)),
-            .init(name: "sensor_gap", isPresent: sensorGapPresent(state)),
+            .init(name: "remote", isPresent: remoteAccessEnabled(state)),
+            .init(name: "sensor_gap", isPresent: sensorPresence(state) == .none),
         ])
     }
 
@@ -41,17 +41,12 @@ public struct Wave9InstallerCollectionClusterCheck: Check {
 
     private static func archiveExtractorPresent(_ state: CollectedState) -> Bool {
         let archive = state.archiveQuarantineExtractor
-        return archive?.extractorSurfacePresent == true
-            || (archive?.thirdPartyExtractorPaths.count ?? 0) > 0
-            || (archive?.stockExtractorPaths.count ?? 0) >= 3
+        return archive?.extractorSurfacePresent == true || archive?.thirdPartyExtractorPaths.isEmpty == false
     }
 
     private static func stealerPathsPresent(_ state: CollectedState) -> Bool {
         let stealer = state.infoStealerPathPlane
-        let pathCount = (stealer?.browserAdjacentPaths.count ?? 0)
-            + (stealer?.messagingAndVaultPaths.count ?? 0)
-            + (stealer?.walletAndSyncPaths.count ?? 0)
-        return stealer?.collectionSurfacePresent == true || pathCount >= 4
+        return stealer?.collectionSurfacePresent == true || (stealer?.thresholdPaths.total ?? 0) >= 4
     }
 
     private static func visibilityDepthPresent(_ state: CollectedState) -> Bool {
@@ -66,34 +61,9 @@ public struct Wave9InstallerCollectionClusterCheck: Check {
         return (profile?.parsedProfileCount ?? 0) > 0 || (profile?.examinedProfilePaths.count ?? 0) > 0
     }
 
-    private static func remoteAccessPresent(_ state: CollectedState) -> Bool {
-        state.network?.remoteLoginSSH == true || state.network?.screenSharingARD == true
-    }
-
-    private static func fullDiskAccessPresent(_ state: CollectedState) -> Bool {
-        state.tcc?.fullDiskAccessLikely == true
-    }
-
-    private static func sensorGapPresent(_ state: CollectedState) -> Bool {
-        state.esf?.clientPaths.isEmpty == true
-    }
-
     private static func compoundFinding(planes: [String], state: CollectedState) -> Finding {
         let sorted = planes.sorted()
-        return Finding(id: "\(id).multi_plane", title: title(for: sorted), severity: severity(for: sorted), category: .misconfig, resolution: resolution(for: sorted, state: state), runtime: runtime)
-    }
-
-    private static func severity(for planes: [String]) -> Severity {
-        if highSeverityPlanes(planes) { return .high }
-        return mediumSeverityPlanes(planes) ? .medium : .low
-    }
-
-    private static func highSeverityPlanes(_ planes: [String]) -> Bool {
-        planes.contains("stealer_paths") && planes.contains("fda") && planes.count >= 4
-    }
-
-    private static func mediumSeverityPlanes(_ planes: [String]) -> Bool {
-        planes.contains("installer_design") && planes.contains("remote") && planes.count >= 3 || planes.count >= 4
+        return Finding(id: "\(id).multi_plane", title: title(for: sorted), severity: .info, category: .misconfig, resolution: resolution(for: sorted, state: state), runtime: runtime)
     }
 
     private static func title(for planes: [String]) -> String {
@@ -114,7 +84,7 @@ public struct Wave9InstallerCollectionClusterCheck: Check {
 
     private static func stageLabels(for planes: [String]) -> [String] {
         let present = Set(planes)
-        let definitions = [("delivery_trust", ["archive_extractor"]), ("persistence_design", ["installer_design"]), ("collection_impact", ["stealer_paths", "fda"]), ("detection_gap", ["visibility_depth", "sensor_gap"]), ("config_abuse", ["profile_parse"]), ("lateral_path", ["remote"])]
+        let definitions = [("delivery_trust", ["archive_extractor"]), ("persistence_design", ["installer_design"]), ("collection_impact", ["stealer_paths"]), ("detection_gap", ["visibility_depth", "sensor_gap"]), ("config_abuse", ["profile_parse"]), ("lateral_path", ["remote"])]
         let stages = definitions.compactMap { label, signals in present.isDisjoint(with: signals) ? nil : label }
         return stages.isEmpty ? ["posture_inventory"] : stages
     }

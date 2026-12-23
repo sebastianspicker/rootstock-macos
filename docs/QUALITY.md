@@ -1,12 +1,19 @@
 # Quality gates
 
 Run `sh scripts/verify <lane>` from the repository root to check a component
-or workflow. CI runs the `release`, `quality`, `web`, `swift-core`,
+or workflow. In CI the lanes run only for pull requests opened by Dependabot
+or when `test.yml` is started by hand. On any other pull request the jobs are
+skipped, so run the affected lanes yourself before you open one.
+
+When CI runs, it covers the `release`, `quality`, `web`, `swift-core`,
 `swift-family` (on Swift 6.2 and 6.3), `graph`, `cve`, `shell`, and `neo4j`
-lanes after installing the required tools and locked dependencies; the
-`neo4j` lane runs against a Neo4j 5.26 Community service container with a
-separate read login, and the Swift lanes run only when Swift products, contracts,
-or the lanes themselves changed. The `full` lane runs locally only.
+lanes after installing the required tools and locked dependencies:
+
+- The `neo4j` lane runs against a Neo4j 5.26 Community service container with a
+  separate read login.
+- The Swift lanes run only when Swift products, contracts, the graph package,
+  or the lanes themselves changed.
+- The `full` lane runs locally only.
 
 | Lane | Runs | Requirements |
 | --- | --- | --- |
@@ -74,7 +81,8 @@ The `quality` lane reports problems without editing source. It checks:
   fingerprints; removed clones are allowed, while new clone fingerprints fail.
 - A 600-line global source ceiling. `.source-size-baseline.json` records exact
   ceilings for the remaining existing 501-600-line files. Those files may
-  shrink but not grow, and new maintained files may not exceed 500 lines.
+  shrink but not grow, and new maintained files may not exceed 500 lines. A
+  recorded ceiling that its file no longer needs fails the check.
 
 The root `package.json` holds only the jscpd gate; the viewer's
 `graph/viewer/package.json`, `biome.json`, and `eslint.config.mjs` define its

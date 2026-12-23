@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 from collections import defaultdict
+from datetime import datetime, timezone
 
+from ..constants import terminal_safe
 from .cve_scan_contract import CveScanExport, IMPORT_SOURCE, require_node_id, require_node_label
 
 
@@ -17,11 +20,48 @@ def import_cve_scan_export(session, export: CveScanExport) -> dict[str, int]:
     node_counts = _import_nodes(session, export)
     edge_count = _import_edges(session, export)
     alias_count = _import_affected_by_aliases(session, export)
+    _mark_current_export(session, export)
     return {
         "nodes": sum(node_counts.values()),
         "edges": edge_count,
         "affected_by_aliases": alias_count,
     }
+
+
+def _utc_time(value: str) -> str:
+    """One fixed form, so that export times compare as text in any time zone."""
+    try:
+        moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return value
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return moment.astimezone(timezone.utc).isoformat(timespec="microseconds")
+
+
+def _mark_current_export(session, export: CveScanExport) -> None:
+    # Nodes are shared and an export can be empty, so their stamps do not say which
+    # export of a scope is current. It is the one imported last: that import has put its
+    # own time on everything it shares with earlier ones.
+    generated_at = _utc_time(export.generated_at)
+    result = session.run(
+        """
+        MERGE (m:CveScanExport {scope_name: $scope_name})
+        WITH m, m.generated_at AS previous
+        SET m.generated_at = $generated_at
+        RETURN previous
+        """,
+        scope_name=export.scope_name,
+        generated_at=generated_at,
+    )
+    previous = result.single()["previous"]
+    if previous and previous > generated_at:
+        message = (
+            f"WARNING: this export of scope {export.scope_name!r} ({generated_at}) is older than "
+            f"the one imported before ({previous}). Queries now show this older export; import "
+            "the newer one again to return to it."
+        )
+        print(terminal_safe(message), file=sys.stderr)
 
 
 def build_node_records(export: CveScanExport) -> dict[str, list[dict[str, object]]]:
@@ -110,6 +150,15 @@ def _import_vulnerability_nodes(session, records: list[dict[str, object]]) -> in
     return count
 
 
+def _relationship_stamp(export: CveScanExport) -> dict[str, str]:
+    return {
+        "source": IMPORT_SOURCE,
+        "scope_name": export.scope_name,
+        "generated_at": _utc_time(export.generated_at),
+        "scan_profile": export.scan_profile,
+    }
+
+
 def _import_edges(session, export: CveScanExport) -> int:
     labels = {require_node_id(n, "node"): require_node_label(n, "node") for n in export.nodes}
     count = 0
@@ -128,10 +177,7 @@ def _import_edges(session, export: CveScanExport) -> int:
                 RETURN count(r) AS n
                 """,
                 records=group,
-                source=IMPORT_SOURCE,
-                scope_name=export.scope_name,
-                generated_at=export.generated_at,
-                scan_profile=export.scan_profile,
+                **_relationship_stamp(export),
             )
             count += int(result.single()["n"])
     return count
@@ -177,10 +223,7 @@ def _import_affected_by_aliases(session, export: CveScanExport) -> int:
             RETURN count(r) AS n
             """,
             records=group,
-            source=IMPORT_SOURCE,
-            scope_name=export.scope_name,
-            generated_at=export.generated_at,
-            scan_profile=export.scan_profile,
+            **_relationship_stamp(export),
         )
         count += int(result.single()["n"])
     return count
@@ -195,7 +238,7 @@ def _neo4j_properties(node: dict[str, object], export: CveScanExport) -> dict[st
             "source": IMPORT_SOURCE,
             "cve_scan_schema_version": export.schema_version,
             "cve_scan_scope_name": export.scope_name,
-            "cve_scan_generated_at": export.generated_at,
+            "cve_scan_generated_at": _utc_time(export.generated_at),
             "cve_scan_profile": export.scan_profile,
         }
     )

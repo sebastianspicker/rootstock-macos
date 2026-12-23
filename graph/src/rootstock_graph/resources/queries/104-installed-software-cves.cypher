@@ -15,6 +15,7 @@ RETURN app.name AS app_name,
        cpes AS cpe,
        size(cves) AS cve_count,
        size([cve IN cves WHERE coalesce(cve.in_kev, false)]) AS kev_count,
+       size([cve IN cves WHERE cve.in_kev IS NULL]) AS kev_unknown_count,
        reduce(best = 0.0, cve IN cves | CASE WHEN coalesce(cve.cvss_score, 0.0) > best THEN cve.cvss_score ELSE best END) AS max_cvss,
        [cve IN cves | cve.cve_id][..5] AS top_cves
 ORDER BY kev_count DESC, max_cvss DESC, cve_count DESC, app_name

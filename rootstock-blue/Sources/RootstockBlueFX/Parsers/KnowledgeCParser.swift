@@ -23,12 +23,12 @@ public struct KnowledgeCParser: ArtifactParser {
 
         var events: [EventEnvelope] = []
         for db in dbs {
-            events.append(contentsOf: ArtifactIO.attempt(db) { try parseDB(db) })
+            events.append(contentsOf: ArtifactIO.attempt(db) { try parseDB(db, user: root.user(of: db)) })
         }
         return events
     }
 
-    private func parseDB(_ url: URL) throws -> [EventEnvelope] {
+    private func parseDB(_ url: URL, user: String?) throws -> [EventEnvelope] {
         let reader = try SQLiteReader(url: url)
         // Prefer simplified fixture table; also tolerate ZOBJECT-like names if present.
         if try reader.tableExists("objects") {
@@ -43,7 +43,7 @@ public struct KnowledgeCParser: ArtifactParser {
                 FROM objects;
                 """
             )
-            return rows.map { mapObjectRow($0, dbPath: url) }
+            return rows.map { mapObjectRow($0, dbPath: url, user: user) }
         }
 
         if try reader.tableExists("ZOBJECT") {
@@ -62,13 +62,13 @@ public struct KnowledgeCParser: ArtifactParser {
                 """
             )
             ArtifactIO.noteTruncation(reader, url: url, rows: rows.count, cap: Self.rowCap, countSQL: "SELECT count(*) AS n FROM ZOBJECT;")
-            return rows.map { mapObjectRow($0, dbPath: url) }
+            return rows.map { mapObjectRow($0, dbPath: url, user: user) }
         }
 
         return []
     }
 
-    private func mapObjectRow(_ row: [String: String], dbPath: URL) -> EventEnvelope {
+    private func mapObjectRow(_ row: [String: String], dbPath: URL, user: String?) -> EventEnvelope {
         let stream = row["stream"] ?? ""
         let value = row["value_string"] ?? ""
         let start = Epochs.dateFromMacAbsolute(row["start_date"] ?? "")
@@ -87,7 +87,7 @@ public struct KnowledgeCParser: ArtifactParser {
             refs.append(EntityID(kind: .persistence, value: "bundle|\(value)"))
         }
 
-        return EventEnvelope(
+        return parsedEvent(
             identity: EventEnvelope.Identity(
                 kind: eventType,
                 label: "KNOWLEDGEC"
@@ -105,7 +105,7 @@ public struct KnowledgeCParser: ArtifactParser {
                 "pol.duration_seconds": String(Int(duration)),
                 "pol.object_id": row["id"] ?? "",
                 FieldTaxonomy.eventType: eventType,
-                FieldTaxonomy.userName: inferUser(from: dbPath) ?? "",
+                FieldTaxonomy.userName: user ?? "",
             ],
                 provenance: ArtifactRoot.pathKey(dbPath),
                 confidence: 0.85

@@ -40,23 +40,13 @@ public struct WifiParser: ArtifactParser {
                 events.append(contentsOf: parsePlist(at: url))
             }
         }
-        return events
+        return root.inEvidence(events)
     }
 
     private func parseJSON(at url: URL) -> [EventEnvelope] {
         guard let obj = ArtifactIO.jsonObject(contentsOf: url) else { return [] }
 
-        let entries: [[String: Any]]
-        if let arr = obj as? [[String: Any]] {
-            entries = arr
-        } else if let dict = obj as? [String: Any],
-                  let arr = dict["networks"] as? [[String: Any]] {
-            entries = arr
-        } else if let arr = obj as? [Any] {
-            entries = arr.compactMap { $0 as? [String: Any] }
-        } else {
-            return []
-        }
+        let entries = ArtifactIO.requiredRecordList(in: obj, keys: ["networks"], of: url)
 
         return entries.compactMap { entry in
             let ssid = stringValue(entry["ssid"]) ?? stringValue(entry["SSID"]) ?? ""
@@ -80,13 +70,27 @@ public struct WifiParser: ArtifactParser {
     }
 
     private func parsePlist(at url: URL) -> [EventEnvelope] {
-        guard let data = ArtifactIO.data(contentsOf: url) else { return [] }
-        if let dictionary = ArtifactIO.plistDict(from: data) {
-            let dictionaryEvents = plistDictionaryEvents(dictionary, sourceURL: url)
-            if !dictionaryEvents.isEmpty { return dictionaryEvents }
+        guard let object = ArtifactIO.plistObject(contentsOf: url) else { return [] }
+        guard let dictionary = object as? [String: Any] else {
+            return networkArrayEvents(ArtifactIO.requiredRecordList(in: object, keys: [], of: url), sourceURL: url)
         }
-        guard let networks = ArtifactIO.plistArray(from: data) else { return [] }
-        return networkArrayEvents(networks, sourceURL: url)
+        let events = plistDictionaryEvents(dictionary, sourceURL: url)
+        if isUnreadable(dictionary, events: events, url: url) { ArtifactIO.unexpectedShape(url) }
+        return events
+    }
+
+    /// A preferences file without network keys holds no networks. A network key of the wrong
+    /// type, or one that yields nothing though it is not empty, is a failure, and so is a
+    /// known-networks file in a layout without either key.
+    private func isUnreadable(_ dictionary: [String: Any], events: [EventEnvelope], url: URL) -> Bool {
+        let known = dictionary["KnownNetworks"]
+        let order = dictionary["PreferredOrder"]
+        if known != nil && !(known is [String: Any]) || order != nil && !(order is [Any]) { return true }
+        guard events.isEmpty else { return false }
+        if known == nil && order == nil {
+            return url.lastPathComponent == "com.apple.wifi.known-networks.plist" && !dictionary.isEmpty
+        }
+        return (known as? [String: Any])?.isEmpty == false || (order as? [Any])?.isEmpty == false
     }
 
     private func plistDictionaryEvents(_ dictionary: [String: Any], sourceURL: URL) -> [EventEnvelope] {
@@ -115,7 +119,8 @@ public struct WifiParser: ArtifactParser {
     }
 
     private func isSimplifiedNetwork(_ network: [String: Any]) -> Bool {
-        ["SecurityType", "LastConnected", "SSIDString", "Hidden", "security"]
+        // `SSID` marks the known-networks layout that lists each network at the top level.
+        ["SecurityType", "LastConnected", "SSIDString", "SSID", "Hidden", "security"]
             .contains { network[$0] != nil }
     }
 
@@ -149,11 +154,19 @@ public struct WifiParser: ArtifactParser {
         guard !ssid.isEmpty else { return nil }
         return makeEvent(
             ssid: ssid,
-            security: stringValue(network["SecurityType"]) ?? stringValue(network["security"]) ?? "",
-            lastConnected: dateString(network["LastConnected"] ?? network["last_connected"]),
+            security: stringValue(network["SecurityType"]) ?? stringValue(network["security"])
+                ?? stringValue(network["SupportedSecurityTypes"]) ?? "",
+            lastConnected: lastConnection(network),
             hidden: boolString(network["Hidden"] ?? network["hidden"]),
             sourceURL: sourceURL
         )
+    }
+
+    /// Falls back to the later of the two join times of the known-networks layout.
+    private func lastConnection(_ network: [String: Any]) -> String {
+        let stated = network["LastConnected"] ?? network["last_connected"]
+        let joined = ["JoinedByUserAt", "JoinedBySystemAt"].compactMap { firstDate(network[$0]) }.max()
+        return dateString(firstDate(stated, joined) ?? stated)
     }
 
     private func makeEvent(
@@ -165,16 +178,16 @@ public struct WifiParser: ArtifactParser {
     ) -> EventEnvelope {
         let attrs = try? FileManager.default.attributesOfItem(atPath: sourceURL.path)
         let mtime = (attrs?[.modificationDate] as? Date) ?? Date(timeIntervalSince1970: 0)
-        let eventTime = ISO8601DateFormatter().date(from: lastConnected) ?? mtime
+        let connected = firstDate(lastConnected)
 
-        return EventEnvelope(
+        return parsedEvent(
             identity: EventEnvelope.Identity(
                 kind: "network.wifi_preferred",
                 label: "WIFI"
             ),
             capture: EventEnvelope.Capture(
                 source: .parser,
-                eventTime: eventTime,
+                eventTime: connected ?? mtime,
                 collectedAt: Date()
             ),
             payload: EventEnvelope.Payload(
@@ -192,7 +205,8 @@ public struct WifiParser: ArtifactParser {
             ],
                 provenance: ArtifactRoot.pathKey(sourceURL),
                 confidence: 0.93
-            )
+            ),
+            fromFileTime: connected == nil
         )
     }
 
@@ -203,7 +217,7 @@ public struct WifiParser: ArtifactParser {
     }
 
     private func dateString(_ any: Any?) -> String {
-        if let d = parseDate(any) {
+        if let d = firstDate(any) {
             return ISO8601DateFormatter().string(from: d)
         }
         if let s = any as? String { return s }

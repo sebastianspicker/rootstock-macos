@@ -19,7 +19,7 @@ public struct SudoersParser: ArtifactParser {
         var events = parseNamedSudoersFiles(root: root, seen: &seen)
         events.append(contentsOf: parseSudoersDirectories(root: root, seen: &seen))
         events.append(contentsOf: parseEnumeratedSudoersFiles(root: root, seen: &seen))
-        return events
+        return root.inEvidence(events)
     }
 
     private func parseNamedSudoersFiles(root: ArtifactRoot, seen: inout PathDeduper) -> [EventEnvelope] {
@@ -50,14 +50,14 @@ public struct SudoersParser: ArtifactParser {
 
     private func parseEnumeratedSudoersFiles(root: ArtifactRoot, seen: inout PathDeduper) -> [EventEnvelope] {
         var events: [EventEnvelope] = []
-        for url in root.enumerate(matching: isSudoersIncludePath) where seen.insert(url) {
+        for url in root.enumerate(matching: { isSudoersIncludePath($0, root: root) }) where seen.insert(url) {
             events.append(contentsOf: parseSudoersFile(at: url))
         }
         return events
     }
 
-    private func isSudoersIncludePath(_ url: URL) -> Bool {
-        url.path.contains("/sudoers.d/") && !url.hasDirectoryPath && isSudoersInclude(url)
+    private func isSudoersIncludePath(_ url: URL, root: ArtifactRoot) -> Bool {
+        root.relativePath(url).contains("/sudoers.d/") && !url.hasDirectoryPath && isSudoersInclude(url)
     }
 
     private func parseSudoersFile(at url: URL) -> [EventEnvelope] {
@@ -83,7 +83,7 @@ public struct SudoersParser: ArtifactParser {
         let kind = sudoersEntryKind(line)
         let risk = riskTags(for: line)
         let fields = sudoersFields(line: line, kind: kind, lineNumber: lineNumber, path: path, risk: risk)
-        return EventEnvelope(
+        return parsedEvent(
             identity: EventEnvelope.Identity(
                 kind: "privilege.sudoers",
                 label: "SUDOERS"
@@ -98,7 +98,8 @@ public struct SudoersParser: ArtifactParser {
                 properties: fields,
                 provenance: path,
                 confidence: risk.isEmpty ? 0.9 : 0.97
-            )
+            ),
+            fromFileTime: true
         )
     }
 

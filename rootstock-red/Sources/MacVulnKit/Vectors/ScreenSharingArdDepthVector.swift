@@ -12,8 +12,7 @@ public struct ScreenSharingArdDepthVector: Check {
         let b = s?.ardAgentPaths.count ?? 0
         let c = s?.remoteMgmtPrefPaths.count ?? 0
         let surface = s?.ardSurfacePresent == true || a + b + c >= 2
-        let note = state.collectorNotes["collect.screen_sharing_ard_depth"] != nil
-        guard surface || note else { return [] }
+        guard surface else { return [] }
         guard a >= 1 || b >= 1 else { return [] }
         let compound = RemoteCompoundSignals(state: state)
         var evidence: [Evidence] = [
@@ -24,12 +23,11 @@ public struct ScreenSharingArdDepthVector: Check {
             evidence += VectorEvidence.notes(s.notes, type: "screen_sharing_ard_depth_note", limit: 5)
         }
         evidence.append(Evidence(type: "honesty", detail: "Assess never enables Screen Sharing or ARD, never connects to remote desktops."))
-        let severity = compound.surfaceSeverity(pathPairCount: a + b)
-        return [Finding(id: Self.id, title: compound.remote ? "Screen Sharing ARD depth with remote amplifier" : "Screen Sharing / ARD residual depth", severity: severity, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1021", "T1219", "T1133"], remediation: [
+        return [Finding(id: Self.id, title: compound.remote ? "Screen Sharing ARD depth with remote amplifier" : "Screen Sharing / ARD residual depth", severity: .info, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1021", "T1219", "T1133"], remediation: [
                 "Inventory and baseline Screen Sharing ARD depth paths via MDM/EDR",
                 "Correlate unexpected co-presence with delivery timelines",
-                "Prioritize hosts with remote/FDA amplifiers",
+                "Prioritize hosts with remote access enabled",
                 "OPSEC: Rootstock Red never enables Screen Sharing or ARD, never connects to remote desktops",
-            ], falsePositiveNotes: "Stock paths often exist. Elevate multi-path co-presence with remote/FDA."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 25, esfExpected: ["OPEN", "READ", "EXEC"]))]
+            ], falsePositiveNotes: "Stock paths often exist. Only remote access raises them."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 25, esfExpected: ["OPEN", "READ", "EXEC"]))]
     }
 }

@@ -90,7 +90,7 @@ enum SurfaceMarkerEngine {
 
         appendCanonicalURLs(root: root, stem: spec.fileStem, to: &urls, seen: &seen)
         appendDiscoveredURLs(root: root, stem: spec.fileStem, to: &urls, seen: &seen)
-        return urls.flatMap { events(in: $0, spec: spec) }
+        return urls.flatMap { events(in: $0, spec: spec, root: root) }
     }
 
     private static func appendCanonicalURLs(root: ArtifactRoot, stem: String, to urls: inout [URL], seen: inout PathDeduper) {
@@ -111,7 +111,7 @@ enum SurfaceMarkerEngine {
         }
     }
 
-    private static func events(in url: URL, spec: SurfaceMarkerSpec) -> [EventEnvelope] {
+    private static func events(in url: URL, spec: SurfaceMarkerSpec, root: ArtifactRoot) -> [EventEnvelope] {
         let items: [[String: Any]]
         if url.pathExtension == "jsonl" {
             items = ArtifactIO.jsonlDictionaries(contentsOf: url)
@@ -122,16 +122,16 @@ enum SurfaceMarkerEngine {
                 identityKeys: spec.keys.identityKeys
             )
         }
-        return items.compactMap { event(from: $0, sourceURL: url, spec: spec) }
+        return items.compactMap { event(from: $0, sourceURL: url, spec: spec, root: root) }
     }
 
-    private static func event(from item: [String: Any], sourceURL: URL, spec: SurfaceMarkerSpec) -> EventEnvelope? {
+    private static func event(from item: [String: Any], sourceURL: URL, spec: SurfaceMarkerSpec, root: ArtifactRoot) -> EventEnvelope? {
         let path = firstString(in: item, keys: spec.keys.pathKeys)
         let name = firstString(in: item, keys: spec.keys.nameKeys)
         guard !path.isEmpty || !name.isEmpty else { return nil }
 
         let prefix = spec.fieldPrefix
-        let user = stringish(item["user"]) ?? inferUser(from: path) ?? inferUser(from: sourceURL.path) ?? ""
+        let user = stringish(item["user"]) ?? inferUser(from: path) ?? root.user(of: sourceURL) ?? ""
         var fields: [String: String] = [
             "\(prefix).path": path,
             "\(prefix).name": name,
@@ -144,8 +144,8 @@ enum SurfaceMarkerEngine {
         if spec.keys.emitsOptionalFields {
             addOptionalFields(from: item, to: &fields, prefix: prefix)
         }
-        return recordEvent(at: item["timestamp"] ?? item["seen_at"]) { time in
-            EventEnvelope(
+        return recordEvent(at: firstDate(item["timestamp"], item["seen_at"])) { time in
+            parsedEvent(
                 identity: EventEnvelope.Identity(kind: spec.eventType, label: spec.manifest.id),
                 capture: EventEnvelope.Capture(
                     source: .parser,

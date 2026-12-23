@@ -19,75 +19,32 @@ public struct UtmpxParser: ArtifactParser {
         let authType: String
         let remote: Bool
         let eventTime: Date
+        let fromFileTime: Bool
         let sourceURL: URL
     }
 
     public func parse(source: ImageSource) throws -> [EventEnvelope] {
         let root = ArtifactRoot(source: source)
-        return parseRecords(discoveredURLs(root) + knownURLs(root))
-    }
-
-    private func discoveredURLs(_ root: ArtifactRoot) -> [URL] {
-        var urls: [URL] = []
         var seen = PathDeduper()
-        for found in root.enumerate(matching: isUtmpxRecord) {
-            if !seen.insert(found) { continue }
-            ArtifactRoot.appendUnique(&urls, found)
-        }
-        return urls
+        return root.inEvidence(parseRecords(root.enumerate(matching: isUtmpxRecord).filter { seen.insert($0) }))
     }
 
     private func isUtmpxRecord(_ url: URL) -> Bool {
         ["utmpx.jsonl", "wtmp.jsonl", "utmpx_export.jsonl", "btmp.jsonl", "lastlog.jsonl", "utmpx.json", "wtmp.json"].contains(url.lastPathComponent)
     }
 
-    private func knownURLs(_ root: ArtifactRoot) -> [URL] {
-        var urls: [URL] = []
-        var seen = PathDeduper()
-        for rel in [
-            "private/var/run/utmpx.jsonl",
-            "var/run/utmpx.jsonl",
-            "var/log/wtmp.jsonl",
-            "private/var/log/wtmp.jsonl",
-            "Library/Logs/utmpx_export.jsonl",
-        ] {
-            if let u = root.firstExisting([rel]) {
-                if seen.insert(u) {
-                    ArtifactRoot.appendUnique(&urls, u)
-                }
-            }
-        }
-        return urls
-    }
-
     private func parseRecords(_ urls: [URL]) -> [EventEnvelope] {
-        var events: [EventEnvelope] = []
-        for url in urls {
-            if url.pathExtension == "jsonl" || url.lastPathComponent.hasSuffix(".jsonl") {
-                events.append(contentsOf: parseJSONL(at: url))
-            } else {
-                events.append(contentsOf: parseJSON(at: url))
-            }
-        }
-        return events
+        urls.flatMap(parseFile)
     }
 
-    private func parseJSONL(at url: URL) -> [EventEnvelope] {
-        ArtifactIO.jsonlDictionaries(contentsOf: url).compactMap { makeEvent(from: $0, sourceURL: url) }
-    }
-
-    private func parseJSON(at url: URL) -> [EventEnvelope] {
-        guard let obj = ArtifactIO.jsonObject(contentsOf: url) else { return [] }
-        let entries = ArtifactIO.dictionaryEntries(
-            from: obj,
-            nestedKeys: ["records", "entries"]
-        )
-        return entries.compactMap { makeEvent(from: $0, sourceURL: url) }
+    private func parseFile(_ url: URL) -> [EventEnvelope] {
+        ArtifactIO.exportEntries(contentsOf: url, nestedKeys: ["records", "entries"])
+            .compactMap { makeEvent(from: $0, sourceURL: url) }
     }
 
     private func makeEvent(from item: [String: Any], sourceURL: URL) -> EventEnvelope? {
         guard let details = sessionDetails(item, sourceURL: sourceURL) else { return nil }
-        return EventEnvelope(
+        return parsedEvent(
             identity: EventEnvelope.Identity(
                 kind: details.eventType,
                 label: "UTMPX"
@@ -102,7 +59,8 @@ public struct UtmpxParser: ArtifactParser {
                 properties: sessionFields(details),
                 provenance: ArtifactRoot.pathKey(sourceURL),
                 confidence: 0.91
-            )
+            ),
+            fromFileTime: details.fromFileTime
         )
     }
 
@@ -113,10 +71,11 @@ public struct UtmpxParser: ArtifactParser {
         let type = firstString(item, keys: ["type", "ut_type", "event"])
         guard !user.isEmpty || !type.isEmpty || !tty.isEmpty else { return nil }
         let mapped = mapType(type, item: item)
+        let recorded = firstDate(item["timestamp"], item["time"], item["tv_sec"], item["login_time"])
         return SessionDetails(
             user: user, tty: tty, host: host, pid: firstString(item, keys: ["pid", "ut_pid"]),
             eventType: mapped.eventType, authType: mapped.authType, remote: isRemote(item, host: host),
-            eventTime: parseDate(item["timestamp"] ?? item["time"] ?? item["tv_sec"] ?? item["login_time"]) ?? fileMTime(sourceURL), sourceURL: sourceURL
+            eventTime: recorded ?? fileMTime(sourceURL), fromFileTime: recorded == nil, sourceURL: sourceURL
         )
     }
 

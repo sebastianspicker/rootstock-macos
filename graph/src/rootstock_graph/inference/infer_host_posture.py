@@ -4,6 +4,7 @@ infer_host_posture.py - Score the scanned host's own security settings.
 Runs in the score stage next to application risk scoring. Sets per Computer:
   - posture_findings (list[str]): settings that definitely weaken the machine
   - posture_unknown (list[str]): settings the collector could not read
+  - posture_possible_level: the level if every unread setting were at its worst
   - risk_score / risk_level derived from the findings (never from unknowns)
 
 Unknown and weak are kept apart on purpose: a sandboxed or unprivileged scan
@@ -20,7 +21,7 @@ macOS CVEs matched against the installed build when the vulnerability import set
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from neo4j import Session
 
@@ -72,6 +73,11 @@ class HostFacts:
     xprotect_version: str | None = None
     macos_cve_count: int | None = None
     macos_kev_cve_count: int | None = None
+    macos_kev_unknown_count: int | None = None
+    sudoers_incomplete: bool = False
+    login_settings_unread: bool = False
+    screen_lock_delay_unread: bool = False
+    cve_candidates: int = 0
 
 
 @dataclass(frozen=True)
@@ -80,6 +86,7 @@ class PostureAssessment:
     level: str
     findings: list[str]
     unknown: list[str]
+    possible_level: str
 
 
 _POSTURE_CHECKS: tuple[tuple[str, str, float, str], ...] = (
@@ -95,6 +102,27 @@ _POSTURE_CHECKS: tuple[tuple[str, str, float, str], ...] = (
     ),
     ("firewall_enabled", "application firewall", 1.5, "The application firewall is off"),
 )
+
+
+# (attribute, unknown label, worst value); None always means that the setting was not read.
+# external_boot_allowed is not here: only Macs with a T2 chip have the setting.
+_UNREAD_CHECKS: tuple[tuple[str, str, object], ...] = (
+    *((attribute, label, False) for attribute, label, _weight, _text in _POSTURE_CHECKS),
+    ("ssh_enabled", "Remote Login", True),
+    ("screen_sharing_enabled", "Screen Sharing", True),
+    ("root_account_enabled", "root account", True),
+    ("remote_apple_events_enabled", "Remote Apple Events", True),
+    ("remote_management_enabled", "Remote Management", True),
+    ("automatic_check", "Software Update settings", False),
+    ("secure_boot_level", "Secure Boot level", "reduced"),
+    ("bluetooth_discoverable", "Bluetooth discoverability", True),
+    ("proxy_count", "proxy settings", 1),
+    ("hosts_entry_count", "hosts file", 1),
+)
+
+
+def _boot_level_text(facts: HostFacts) -> str:
+    return (facts.secure_boot_level or "").removesuffix("_security")
 
 
 def _posture_extra_findings(facts: HostFacts) -> list[tuple[float, str]]:
@@ -123,7 +151,7 @@ def _posture_extra_findings(facts: HostFacts) -> list[tuple[float, str]]:
             3.0,
             f"{facts.writable_privileged_files} privileged file(s) are writable by non-root users",
         ),
-        (reduced_boot, 1.5, f"Secure Boot is set to {facts.secure_boot_level} security"),
+        (reduced_boot, 1.5, f"Secure Boot is set to {_boot_level_text(facts)} security"),
         (facts.external_boot_allowed is True, 1.0, "Booting from external media is allowed"),
         (facts.bluetooth_discoverable is True, 0.5, "Bluetooth is discoverable"),
     ]
@@ -190,21 +218,25 @@ def _settings_findings(facts: HostFacts) -> list[tuple[bool, float, str]]:
 
 
 def _macos_cve_findings(facts: HostFacts) -> list[tuple[bool, float, str]]:
+    unknown = facts.macos_kev_unknown_count
     if facts.macos_kev_cve_count:
+        more = f"; CISA KEV status is unknown for {unknown} more" if unknown else ""
         return [
             (
                 True,
                 3.0,
                 f"The installed macOS build is affected by {facts.macos_kev_cve_count} "
-                "actively exploited CVE(s) (CISA KEV)",
+                f"actively exploited CVE(s) (CISA KEV){more}",
             )
         ]
     if facts.macos_cve_count:
+        note = f"; CISA KEV status is unknown for {unknown} of them" if unknown else ""
         return [
             (
                 True,
                 1.0,
-                f"The installed macOS build is affected by {facts.macos_cve_count} known CVE(s)",
+                f"The installed macOS build is affected by {facts.macos_cve_count} "
+                f"known CVE(s){note}",
             )
         ]
     return []
@@ -212,10 +244,18 @@ def _macos_cve_findings(facts: HostFacts) -> list[tuple[bool, float, str]]:
 
 def _posture_unknowns(facts: HostFacts) -> list[str]:
     unknown = [
-        label for attribute, label, _w, _t in _POSTURE_CHECKS if getattr(facts, attribute) is None
+        label for attribute, label, _worst in _UNREAD_CHECKS if getattr(facts, attribute) is None
     ]
-    if facts.ssh_enabled is None:
-        unknown.append("Remote Login")
+    if facts.login_settings_unread:
+        unknown.append("guest account and automatic login")
+    if facts.screen_lock_delay_unread and facts.screen_lock_enabled:
+        unknown.append("screen lock delay")
+    if facts.sudoers_incomplete:
+        unknown.append("passwordless sudo rules")
+    if facts.cve_candidates:
+        unknown.append(
+            f"{facts.cve_candidates} CVE candidate(s) not confirmed (stale or incomplete NVD data)"
+        )
     if not facts.xprotect_version:
         unknown.append("XProtect version")
     if facts.unresolved_tcc_grants:
@@ -225,20 +265,47 @@ def _posture_unknowns(facts: HostFacts) -> list[str]:
     return unknown
 
 
-def assess_host(facts: HostFacts) -> PostureAssessment:
-    """Pure posture scoring: definite weaknesses count, unknown settings are listed apart."""
+def _at_worst(facts: HostFacts) -> HostFacts:
+    """The same host with every unread setting at its worst value."""
+    worst: dict[str, object] = {
+        attribute: value
+        for attribute, _label, value in _UNREAD_CHECKS
+        if getattr(facts, attribute) is None
+    }
+    if facts.automatic_check is None:
+        worst.update(install_security_responses=False, install_system_updates=False)
+    if facts.login_settings_unread:
+        worst.update(guest_account_enabled=True, auto_login_user="unknown")
+    if facts.screen_lock_delay_unread:
+        worst["screen_lock_delay"] = 60
+    if facts.sudoers_incomplete:
+        worst["nopasswd_rules"] = max(1, facts.nopasswd_rules)
+    return replace(facts, **worst)
+
+
+def _weighted_findings(facts: HostFacts) -> list[tuple[float, str]]:
     weighted = [
         (weight, text)
         for attribute, _label, weight, text in _POSTURE_CHECKS
         if getattr(facts, attribute) is False
     ]
-    weighted.extend(_posture_extra_findings(facts))
-    score = round(min(10.0, sum(weight for weight, _ in weighted)), 2)
+    return [*weighted, *_posture_extra_findings(facts)]
+
+
+def _score(weighted: list[tuple[float, str]]) -> float:
+    return round(min(10.0, sum(weight for weight, _ in weighted)), 2)
+
+
+def assess_host(facts: HostFacts) -> PostureAssessment:
+    """Pure posture scoring: definite weaknesses count, unknown settings are listed apart."""
+    weighted = _weighted_findings(facts)
+    score = _score(weighted)
     return PostureAssessment(
         score=score,
         level=risk_level(score),
         findings=[text for _, text in weighted],
         unknown=_posture_unknowns(facts),
+        possible_level=risk_level(_score(_weighted_findings(_at_worst(facts)))),
     )
 
 
@@ -285,7 +352,15 @@ _HOST_FACTS_QUERY = """
            c.hosts_entry_count AS hosts_entry_count,
            c.xprotect_version AS xprotect_version,
            c.macos_cve_count AS macos_cve_count,
-           c.macos_kev_cve_count AS macos_kev_cve_count
+           c.macos_kev_cve_count AS macos_kev_cve_count,
+           c.macos_kev_unknown_count AS macos_kev_unknown_count,
+           c.sudoers_incomplete AS sudoers_incomplete,
+           c.login_settings_unread AS login_settings_unread,
+           c.screen_lock_delay_unread AS screen_lock_delay_unread,
+           COUNT { MATCH (c)-[:HAS_CVE_CANDIDATE]->(:Vulnerability) }
+           + COUNT {
+               MATCH (c)<-[:INSTALLED_ON]-(:Application)-[:HAS_CVE_CANDIDATE]->(:Vulnerability)
+           } AS cve_candidates
 """
 
 
@@ -306,6 +381,10 @@ def _host_facts_from_record(record) -> HostFacts:
         external_boot_allowed=record["external_boot_allowed"],
         bluetooth_discoverable=record["bluetooth_discoverable"],
         unresolved_tcc_grants=int(record["unresolved_tcc_grants"] or 0),
+        sudoers_incomplete=bool(record.get("sudoers_incomplete")),
+        login_settings_unread=bool(record.get("login_settings_unread")),
+        screen_lock_delay_unread=bool(record.get("screen_lock_delay_unread")),
+        cve_candidates=int(record.get("cve_candidates") or 0),
         **_settings_facts_from_record(record),
     )
 
@@ -328,6 +407,7 @@ def _settings_facts_from_record(record) -> dict[str, object]:
         "xprotect_version": record["xprotect_version"],
         "macos_cve_count": record["macos_cve_count"],
         "macos_kev_cve_count": record["macos_kev_cve_count"],
+        "macos_kev_unknown_count": record["macos_kev_unknown_count"],
     }
 
 
@@ -346,6 +426,7 @@ def infer(session: Session) -> int:
                 "level": assessment.level,
                 "findings": assessment.findings,
                 "unknown": assessment.unknown,
+                "possible_level": assessment.possible_level,
             }
         )
     if not rows:
@@ -357,7 +438,8 @@ def infer(session: Session) -> int:
         SET c.{RISK_SCORE_PROPERTY} = row.score,
             c.{RISK_LEVEL_PROPERTY} = row.level,
             c.posture_findings = row.findings,
-            c.posture_unknown = row.unknown
+            c.posture_unknown = row.unknown,
+            c.posture_possible_level = row.possible_level
         """,
         rows=rows,
     )

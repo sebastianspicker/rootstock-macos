@@ -32,8 +32,7 @@ public struct LOOBinInventoryCheck: Check {
     }
 
     private func inventoryFinding(present: [LOOBinHit]) -> Finding {
-        var techniques = Set(present.flatMap(\.tactics))
-        techniques.formUnion(Self.mapTacticsToTechniques(Array(techniques)))
+        var techniques = Set(Self.mapTacticsToTechniques(present.flatMap(\.tactics)))
         if techniques.isEmpty { techniques.insert("T1218") }
         return Finding(
             id: Self.id,

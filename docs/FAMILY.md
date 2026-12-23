@@ -9,7 +9,7 @@ analysis. Each product keeps its own commands, data model, and storage.
 | Component | Primary operation | Primary artifact |
 | --- | --- | --- |
 | Core collector and graph | Local inventory, Neo4j import, inference, reports, and viewer | Legacy-unversioned `scan.json`, Neo4j data |
-| cve-scan | Explicitly scoped package, service, web, TLS, and IaC evidence | `rootstock-export.json`, schema v7 |
+| cve-scan | Explicitly scoped package, service, web, TLS, and IaC evidence | `rootstock-export.json`, schema v8 |
 | Rootstock Red | Read-only assessment and separately gated lab | Findings or project bundle |
 | Rootstock Blue | Offline artifact parsing, case management, detections, and reports | `.rsbcase` |
 | RootstockMacFacts | Shared read-only paths, catalogs, and parsers | Swift library values |
@@ -19,7 +19,7 @@ analysis. Each product keeps its own commands, data model, and storage.
 | Use case | Producer → consumer | Format definition |
 | --- | --- | --- |
 | Collector scan | Collector → graph / Blue scan import | `contracts/collector-scan/legacy-unversioned.schema.json` |
-| CVE evidence | cve-scan → graph | `contracts/cve-scan-export/v7/schema.json` |
+| CVE evidence | cve-scan → graph | `contracts/cve-scan-export/v8/schema.json` |
 | Family graph export | Red or Blue → graph | `contracts/family-open-export/v1/schema.json` |
 | Findings handoff | Red → Blue | `contracts/red-findings-to-blue-jsonl/v1/` |
 

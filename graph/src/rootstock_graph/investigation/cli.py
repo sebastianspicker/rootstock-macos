@@ -5,11 +5,10 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
 from pathlib import Path
 import sys
-import tempfile
 
+from ..ingestion.output_files import check_destination, refuse_input_overwrite, write_atomic
 from ..models import ScanResult
 from ..vulnerability.cve_enrichment_cache import read_json_object
 from ..vulnerability.nvd_installed import MAX_SCAN_JSON_BYTES
@@ -36,18 +35,7 @@ def load_artifact(path: Path) -> tuple[ScanResult, dict]:
 def write_private(path: Path, payload: str) -> None:
     """Owner-only atomic output; never truncate a destination or follow its symlink."""
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    descriptor, temporary = tempfile.mkstemp(
-        dir=path.parent, prefix=".investigation-", suffix=".tmp"
-    )
-    try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
-            os.fchmod(stream.fileno(), 0o600)
-            stream.write(payload)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary, path)
-    finally:
-        Path(temporary).unlink(missing_ok=True)
+    write_atomic(path, payload, private=True)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -58,10 +46,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output", "-o", type=Path)
     args = parser.parse_args(argv)
     try:
-        if args.output and args.output.resolve() in {
-            path.resolve() for path in (args.scan, args.baseline) if path
-        }:
-            raise ValueError("Output must not overwrite a source scan")
+        if args.output:
+            refuse_input_overwrite(args.output, (args.scan, args.baseline))
+            if args.output.parent.is_dir():  # a missing folder is created later
+                check_destination(args.output)
         scan, source = load_artifact(args.scan)
         baseline, baseline_source = load_artifact(args.baseline) if args.baseline else (None, None)
         report = investigate(scan, baseline)

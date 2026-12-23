@@ -12,7 +12,7 @@ public struct NotesMetadataPlaneRemoteCompoundVector: Check {
         let b = s?.notesStorePaths.count ?? 0
         guard a >= 1, b >= 1 || a >= 2 else { return [] }
         let compound = RemoteCompoundSignals(state: state)
-        guard admitsRemoteCompound(compound, primaryCount: a, secondaryCount: b) else { return [] }
+        guard compound.remote else { return [] }
         var evidence: [Evidence] = [
             Evidence(type: "notes_metadata_plane_compound", detail: "a=\(a) b=\(b) remote=\(compound.remote) fda=\(compound.fullDiskAccess) sensorThin=\(compound.sensorThin)"),
         ]
@@ -22,9 +22,8 @@ public struct NotesMetadataPlaneRemoteCompoundVector: Check {
             }
         }
         evidence.append(Evidence(type: "honesty", detail: "never reads Notes body contents or exports note secrets."))
-        let severity = compound.severity
-        return [Finding(id: Self.id, title: compound.remote ? "Notes metadata plane × remote compound" : "Notes metadata plane × impact compound", severity: severity, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1005", "T1114", "T1552"], remediation: [
-                "Prioritize hosts co-locating Notes metadata plane with remote/FDA amplifiers",
+        return [Finding(id: Self.id, title: "Notes metadata plane × remote compound", severity: .info, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1005", "T1114", "T1552"], remediation: [
+                "Prioritize hosts co-locating Notes metadata plane with remote access",
                 "Use corresponding lab plans under ROE for purple validation",
                 "OPSEC: path-to-impact ranking only - not an auto-exploit chain",
             ], falsePositiveNotes: "Developer hosts may co-locate dual-use paths; rank production remote hosts first."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 27, esfExpected: ["OPEN", "EXEC", "READ"]))]

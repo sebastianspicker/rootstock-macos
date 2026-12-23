@@ -1,6 +1,6 @@
 /** Renders the node dossier inspector: summary, tabs, evidence, relations, and remediation. */
 
-import { toggleOwned } from "./live";
+import { ownedRequest, toggleOwned } from "./live";
 import { nodeKindDescription } from "./glossary";
 import { displayKind } from "./model";
 import { element, propertyValue } from "./runtime";
@@ -106,7 +106,8 @@ function summaryRiskLine(risk: string, score: string, owned: boolean): HTMLEleme
 
 function inspectorActions(controller: Controller, node: ViewerNode): HTMLElement {
   const actions = element("div", { class: "inspector-actions" });
-  if (controller.state.live.enabled) actions.appendChild(ownedAction(controller, node));
+  if (controller.state.live.enabled && ownedRequest(node))
+    actions.appendChild(ownedAction(controller, node));
   const center = element("button", { type: "button", class: "secondary-action", text: "Center" });
   center.addEventListener("click", () => controller.actions.centerNode(controller, node.id));
   const focus = element("button", {
@@ -163,24 +164,23 @@ function listSection(title: string, items: string[], className: string): HTMLEle
   ];
 }
 
+function hostFindings(node: ViewerNode): HTMLElement[] {
+  const findings = stringList(node.properties.posture_findings);
+  if (findings.length) return listSection("Host findings", findings, "risk-reasons");
+  // An unscored host has no list at all; only a scored one can be said to be free of findings.
+  const text = Array.isArray(node.properties.posture_findings)
+    ? "No definite weaknesses in the collected settings."
+    : "Posture not scored";
+  return [element("h4", { text: "Host findings" }), element("p", { class: "field-help", text })];
+}
+
 /** "Why this score", and for the Computer node the host findings and uncollected settings. */
 export function evidenceExplanations(node: ViewerNode): HTMLElement[] {
   const reasons = stringList(node.properties.risk_reasons);
   const sections = reasons.length ? listSection("Why this score", reasons, "risk-reasons") : [];
   if (node.kind !== "rs_Computer") return sections;
-  const findings = stringList(node.properties.posture_findings);
   const unknown = stringList(node.properties.posture_unknown);
-  sections.push(
-    ...(findings.length
-      ? listSection("Host findings", findings, "risk-reasons")
-      : [
-          element("h4", { text: "Host findings" }),
-          element("p", {
-            class: "field-help",
-            text: "No definite weaknesses in the collected settings.",
-          }),
-        ]),
-  );
+  sections.push(...hostFindings(node));
   if (unknown.length) sections.push(...listSection("Not collected", unknown, "gap-list"));
   return sections;
 }
@@ -319,7 +319,7 @@ function selectInspectorPanel(tabs: HTMLElement, panels: HTMLElement[], active: 
   for (const panel of panels) panel.hidden = panel.dataset.inspectorPanel !== active;
 }
 
-function connectedRecommendations(controller: Controller, nodeId: NodeId): ViewerNode[] {
+export function connectedRecommendations(controller: Controller, nodeId: NodeId): ViewerNode[] {
   const adjacent = [
     ...(controller.state.graph.incoming.get(nodeId) ?? []).map((entry) => entry.source),
     ...(controller.state.graph.outgoing.get(nodeId) ?? []).map((entry) => entry.target),
@@ -328,7 +328,7 @@ function connectedRecommendations(controller: Controller, nodeId: NodeId): Viewe
     .map((id) => controller.state.graph.nodeById.get(id))
     .filter(
       (candidate): candidate is ViewerNode =>
-        candidate !== undefined && /recommendation/i.test(candidate.kind),
+        candidate !== undefined && /recommendation|CveRemediation/i.test(candidate.kind),
     );
 }
 
@@ -372,10 +372,13 @@ function recommendationText(node: ViewerNode, key: string): string {
   return typeof value === "string" ? value : "";
 }
 
-function recommendationCard(recommendation: ViewerNode): HTMLElement {
+export function recommendationCard(recommendation: ViewerNode): HTMLElement {
   const title =
     recommendationText(recommendation, "title") || (recommendation.label ?? recommendation.id);
-  const text = recommendationText(recommendation, "text");
+  // cve-scan remediations word their advice as the next action.
+  const text =
+    recommendationText(recommendation, "text") ||
+    recommendationText(recommendation, "best_next_action");
   const priority = recommendationText(recommendation, "priority").toLowerCase();
   const heading: HTMLElement[] = [element("strong", { text: title })];
   if (priority)

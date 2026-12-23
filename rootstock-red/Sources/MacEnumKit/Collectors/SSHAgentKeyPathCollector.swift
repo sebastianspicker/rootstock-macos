@@ -19,7 +19,8 @@ public struct SSHAgentKeyPathCollector: Collector {
         ]
 
         let agentSockets = Self.agentSocketPaths(fileManager: fm, home: home, notes: &notes)
-        let keyPaths = Self.keyPathHits(fileManager: fm, home: home, notes: &notes)
+        var denied: [String] = []
+        let keyPaths = Self.keyPathHits(fileManager: fm, home: home, notes: &notes, denied: &denied)
         let sshdSupport = Self.sshdSupportPaths(fileManager: fm, notes: &notes)
 
         let surface = !agentSockets.isEmpty || !keyPaths.isEmpty || !sshdSupport.isEmpty
@@ -35,6 +36,7 @@ public struct SSHAgentKeyPathCollector: Collector {
         state.collectorNotes[Self.id] =
             "agent=\(agentSockets.count) keys=\(keyPaths.count) "
             + "sshd=\(sshdSupport.count) surface=\(surface)"
+        state.recordDenied(denied, collector: Self.id)
         return state
     }
 
@@ -75,10 +77,11 @@ public struct SSHAgentKeyPathCollector: Collector {
         return Array(Set(paths)).sorted()
     }
 
-    private static func keyPathHits(
+    static func keyPathHits(
         fileManager: FileManager,
         home: String,
-        notes: inout [String]
+        notes: inout [String],
+        denied: inout [String]
     ) -> [String] {
         let candidates = [
             home + "/.ssh/authorized_keys",
@@ -103,14 +106,12 @@ public struct SSHAgentKeyPathCollector: Collector {
 
         // List additional public keys (*.pub) under ~/.ssh without reading material
         let directory = home + "/.ssh"
-        if fileManager.fileExists(atPath: directory),
-           let entries = try? fileManager.contentsOfDirectory(atPath: directory)
-        {
-            for entry in entries.prefix(40) where entry.hasSuffix(".pub") {
-                    let full = (directory as NSString).appendingPathComponent(entry)
-                    paths.append(full)
-                    notes.append("public_key_path: \(full)")
-            }
+        let publicKeys = DirectoryListing.names(in: directory, fileManager: fileManager, denied: &denied)
+            .filter { $0.hasSuffix(".pub") }
+        for entry in DirectoryListing.capped(publicKeys, limit: 40, label: "public keys", notes: &notes) {
+            let full = (directory as NSString).appendingPathComponent(entry)
+            paths.append(full)
+            notes.append("public_key_path: \(full)")
         }
         return Array(Set(paths)).sorted()
     }

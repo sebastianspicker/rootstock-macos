@@ -25,14 +25,12 @@ public struct TCCDataSource: DataSource {
 
     let userDBPath: String
     let systemDBPath: String?
-    let macOSVersion: MacOSVersion
 
     /// Default initializer - uses the standard macOS TCC database paths.
     public init() {
         let home = AssessedUser.homePath
         userDBPath = home + "/" + MacSecurityPaths.userTCCDatabaseRelative
         systemDBPath = MacSecurityPaths.systemTCCDatabase
-        macOSVersion = MacOSVersion.detect()
     }
 
     public func collect() async -> DataSourceResult {
@@ -59,7 +57,7 @@ public struct TCCDataSource: DataSource {
         } catch {
             return ([], [CollectionError(
                 source: name,
-                message: accessErrorMessage(for: error, path: path),
+                message: Self.accessErrorMessage(for: error),
                 recoverable: true
             )])
         }
@@ -127,16 +125,10 @@ public struct TCCDataSource: DataSource {
         )
     }
 
-    /// Returns a macOS-version-aware error message for open/auth failures.
-    private func accessErrorMessage(for error: Error, path: String) -> String {
-        let base = error.localizedDescription
-        switch macOSVersion {
-        case .sequoia, .tahoe:
-            return "\(base). On \(macOSVersion.displayString), TCC.db requires " +
-                   "Full Disk Access. Grant FDA to the binary or run with sudo."
-        default:
-            return base
-        }
+    /// Root does not grant TCC access, so the message names Full Disk Access only.
+    static func accessErrorMessage(for error: Error) -> String {
+        "\(error.localizedDescription). Reading TCC.db requires Full Disk Access for the terminal app "
+            + "that runs the collector."
     }
 }
 

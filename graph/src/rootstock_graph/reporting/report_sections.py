@@ -4,19 +4,27 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .query_header import row_limit_note
 from .query_runner import find_query
-from .report_query_results import query_rows
+from .report_query_results import query_rows, weak_posture_rows
 from .report_diagrams import (
     mermaid_icloud_risk_flow,
     mermaid_posture_summary,
     mermaid_tier_pie,
 )
 from ..vulnerability.cve_reference import get_context
+from .markdown_text import escape_report_value
 from .report_formatters import (
     format_generic_table,
     format_no_findings,
     format_vulnerability_summary,
 )
+
+
+def no_rows_text(query: dict, otherwise: str) -> str:
+    """A query with a declared data gap proves nothing by returning no rows."""
+    gap = query.get("data_gap")
+    return f"> Data gap: {escape_report_value(gap)}" if gap else otherwise
 
 
 def _section_for_queries(
@@ -36,9 +44,11 @@ def _section_for_queries(
         if isinstance(result, str):
             parts.append(f"> Error: {result}")
         elif not result:
-            parts.append(format_no_findings())
+            parts.append(no_rows_text(q, format_no_findings()))
         else:
             parts.append(format_generic_table(result))
+            if note := row_limit_note(q, result):
+                parts.append(f"\n> {note}")
         parts.append("")
     return "\n".join(parts)
 
@@ -260,7 +270,6 @@ PRIMARY_QUERY_CATEGORY_QUERIES: tuple[tuple[tuple[str, ...], tuple[str, ...]], .
         ("40-injectable-shared-keychain.cypher", "59-keychain-crown-jewels.cypher"),
     ),
     (("kerberos",), ("73-kerberos-ticket-theft.cypher",)),
-    (("physical_security",), ("64-weak-physical-posture.cypher",)),
     (
         ("authorization_hardening",),
         (
@@ -292,6 +301,7 @@ def _primary_fallback_category_conditions(
         (("electron_inheritance",), bool(state["electron_rows"])),
         (("apple_events", "tcc_bypass"), bool(state["apple_event_rows"])),
         (("icloud_risk",), any(state["icloud_rows"])),
+        (("physical_security",), bool(weak_posture_rows(query_results))),
     ] + _query_fallback_category_conditions(query_results, PRIMARY_QUERY_CATEGORY_QUERIES)
 
 

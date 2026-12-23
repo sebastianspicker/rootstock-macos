@@ -85,9 +85,6 @@ extension HardeningAssessment {
             let p = $0.fields["stealer.path"] ?? ""
             return "\(f):\(p)"
         }.joined(separator: " | ")
-        // Never include secret material in evidence/detail
-        let safeEvidence = sample
-            .replacingOccurrences(of: "password", with: "path", options: .caseInsensitive)
         return [
             Finding(
                 control: "infostealer_path_plane",
@@ -96,7 +93,7 @@ extension HardeningAssessment {
                 title: "Info-stealer multi-app path plane exposed",
                 detail: "\(rows.count) stealer-path marker(s) across \(families.count) family(ies) (browser/messaging/vault/wallet/sync). Path presence only - secrets not exported.",
                 remediation: "Harden FDA grants; review TCC for unexpected full-disk accessors. Enable FileVault; restrict browser/password-manager backup paths. Monitor multi-family file access via EDR/ESF. Rotate credentials if stealer activity suspected. Do not dump cookies, passwords, keychains, or wallet seeds into case exports.",
-                evidence: safeEvidence
+                evidence: sample
             ),
         ]
     }
@@ -206,7 +203,6 @@ extension HardeningAssessment {
             let extID = $0.fields["ext_dualuse.extension_id"] ?? ""
             return "\(browser):\(extID.isEmpty ? path : extID)"
         }.joined(separator: " | ")
-        let safe = sample.replacingOccurrences(of: "password", with: "path", options: .caseInsensitive)
         let broad = risky.contains(where: hasBroadExtensionPermissions)
         return [
             Finding(
@@ -216,7 +212,7 @@ extension HardeningAssessment {
                 title: "Browser extension dual-use persistence/collection plane",
                 detail: "\(rows.count) browser-extension dual-use marker(s) across \(browsers.count) browser(s). Path/meta only - secrets not exported.",
                 remediation: "Enforce enterprise extension allowlists via MDM/Chrome enterprise policy. Remove unapproved extensions; monitor Secure Preferences changes. Correlate extension installs with phishing. Do not export extension storage, cookies, or tokens into case packages.",
-                evidence: safe
+                evidence: sample
             ),
         ]
     }

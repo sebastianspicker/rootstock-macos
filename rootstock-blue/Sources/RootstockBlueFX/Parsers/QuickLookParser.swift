@@ -37,18 +37,18 @@ public struct QuickLookParser: ArtifactParser {
 
         events.append(contentsOf: parseMarkers(root: root, seen: &seen))
 
-        return events
+        return root.inEvidence(events)
     }
 
     private func parseMarkers(root: ArtifactRoot, seen: inout PathDeduper) -> [EventEnvelope] {
         var events: [EventEnvelope] = []
         for url in root.enumerate(matching: { url in
-            url.path.contains("QuickLook") && (url.lastPathComponent.hasSuffix(".marker") || url.lastPathComponent == "index.sqlite" || url.lastPathComponent.hasSuffix(".sqlite.marker"))
+            root.relativePath(url).contains("QuickLook") && (url.lastPathComponent.hasSuffix(".marker") || url.lastPathComponent == "index.sqlite" || url.lastPathComponent.hasSuffix(".sqlite.marker"))
         }) {
             let key = "ql-marker:" + ArtifactRoot.pathKey(url)
             if seen.insert(pathKey: key) {
                 events.append(
-                    EventEnvelope(
+                    parsedEvent(
                         identity: EventEnvelope.Identity(
                             kind: "filesystem.quicklook",
                             label: "QUICKLOOK"
@@ -117,7 +117,7 @@ public struct QuickLookParser: ArtifactParser {
             appendRisk("sensitive_path", to: &risk)
             appendRisk("credential_filename", to: &risk)
         }
-        if ["evil", "payload", "implant"].contains(where: lower.contains) { appendRisk("suspicious_name", to: &risk) }
+        if namesSuspectWord(path, ["evil", "payload", "implant"]) { appendRisk("suspicious_name", to: &risk) }
         return risk
     }
 
@@ -134,6 +134,6 @@ public struct QuickLookParser: ArtifactParser {
     }
 
     private func quickLookEnvelope(item: [String: Any], sourceURL: URL, details: QuickLookDetails, fields: [String: String]) -> EventEnvelope {
-        EventEnvelope(identity: EventEnvelope.Identity(kind: "filesystem.quicklook", label: "QUICKLOOK"), capture: EventEnvelope.Capture(source: .parser, eventTime: parseDate(item["mtime"]) ?? Date(timeIntervalSince1970: 0), collectedAt: Date()), payload: EventEnvelope.Payload(entityRefs: [.file(path: details.path)], properties: fields, provenance: ArtifactRoot.pathKey(sourceURL), confidence: 0.88))
+        parsedEvent(identity: EventEnvelope.Identity(kind: "filesystem.quicklook", label: "QUICKLOOK"), capture: EventEnvelope.Capture(source: .parser, eventTime: parseDate(item["mtime"]) ?? Date(timeIntervalSince1970: 0), collectedAt: Date()), payload: EventEnvelope.Payload(entityRefs: [.file(path: details.path)], properties: fields, provenance: ArtifactRoot.pathKey(sourceURL), confidence: 0.88))
     }
 }

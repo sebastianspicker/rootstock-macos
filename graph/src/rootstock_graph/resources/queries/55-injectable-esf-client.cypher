@@ -9,7 +9,10 @@
 // ATT&CK: T1014, T1562.001
 
 MATCH (a:Application)-[:CAN_BLIND_MONITORING]->(se:SystemExtension)
-RETURN a.name                  AS esf_app,
+MATCH (se)-[found:FOUND_ON]->(c:Computer)<-[:INSTALLED_ON]-(a)
+WHERE found.scan_id = c.scan_id
+RETURN se.hostname             AS hostname,
+       a.name                  AS esf_app,
        a.bundle_id             AS bundle_id,
        a.injection_methods     AS injection_methods,
        se.identifier           AS extension_id,

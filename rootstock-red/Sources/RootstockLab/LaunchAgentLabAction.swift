@@ -21,6 +21,7 @@ private struct LaunchAgentInstallRequest {
 public struct LaunchAgentLabAction: LabAction {
     public static let id = "lab.persist.launchagent"
     public static let consent = ConsentPolicy.labDefault
+    public static let parameterNames: Set<String> = ["directory", "label", "suffix"]
 
     public static let defaultLabelPrefix = "com.rootstock.red.lab"
     static let markerArgument = "rootstock-red-lab-marker"
@@ -62,7 +63,8 @@ public struct LaunchAgentLabAction: LabAction {
                 )
             )
         case .status:
-            return status(plistURL: plistURL, label: label)
+            try Self.assertLabOwnedIfPresent(plistURL: plistURL)
+            return try status(plistURL: plistURL, label: label)
         case .remove:
             try Self.assertLabOwnedIfPresent(plistURL: plistURL)
             return try remove(
@@ -148,8 +150,8 @@ public struct LaunchAgentLabAction: LabAction {
         )
     }
 
-    private func status(plistURL: URL, label: String) -> ActionResult {
-        let exists = LabMarkerLifecycle.markerExists(at: plistURL)
+    private func status(plistURL: URL, label: String) throws -> ActionResult {
+        let exists = try LabMarkerLifecycle.markerExistsChecked(at: plistURL)
         let steps = [
             "Check plist exists at \(plistURL.path): \(exists)",
             "Note: status does not query launchctl or BTM store (FileManager-only)",
@@ -237,7 +239,7 @@ public struct LaunchAgentLabAction: LabAction {
     /// Refuses to overwrite or remove an existing plist that is not a lab marker
     /// (Label under the lab prefix and the lab marker argument in ProgramArguments).
     static func assertLabOwnedIfPresent(plistURL: URL) throws {
-        guard try LabMarkerLifecycle.markerExistsChecked(at: plistURL) else { return }
+        guard try LabMarkerLifecycle.ownedMarkerExists(at: plistURL) else { return }
         guard let data = FileManager.default.contents(atPath: plistURL.path),
               let dict = (try? PropertyListSerialization.propertyList(from: data, options: [], format: nil)) as? [String: Any],
               let label = dict["Label"] as? String,

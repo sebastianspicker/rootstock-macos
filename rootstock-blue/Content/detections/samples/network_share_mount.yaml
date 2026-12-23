@@ -1,7 +1,7 @@
 id: sample.network_share_mount
 title: Network share / SMB mount dual-use lateral surface present
-severity: high
-description: Network share mount markers indicate IR surface for purple operators.
+severity: low
+description: Network share mount markers indicate IR surface for purple operators. Presence marker: every network.share_mount record matches.
 attack_techniques:
   - T1021.002
   - T1135

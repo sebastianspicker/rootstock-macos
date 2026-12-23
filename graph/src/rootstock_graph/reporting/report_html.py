@@ -414,7 +414,10 @@ def markdown_to_html(md: str) -> str:
             "HTML report rendering requires Markdown>=3.8.1,<4; install graph dependencies."
         ) from exc
 
-    body = md_lib.markdown(md, extensions=["tables", "fenced_code", "sane_lists"])
+    renderer = md_lib.Markdown(extensions=["tables", "fenced_code", "sane_lists"])
+    # Report text escapes "~" against strikethrough in other Markdown viewers.
+    renderer.ESCAPED_CHARS = [*renderer.ESCAPED_CHARS, "~"]
+    body = renderer.convert(md)
     body = _inert_report_html(body)
     body = _responsive_tables(body)
 

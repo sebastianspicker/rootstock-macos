@@ -21,9 +21,11 @@ public struct LaunchdOverrideDepthCollector: Collector {
         "com.crowdstrike.falcon",
         "com.jamf.management",
         "com.microsoft.wdav",
-        "com.apple.security",
         "osquery",
     ]
+
+    /// Exact labels: the Apple namespace also holds jobs that protect nothing.
+    private static let appleSecurityJobs = ["com.apple.security.syspolicy", "com.apple.security.xprotectd"]
 
     private static let keepalivePaths: [String] = [
         "/System/Library/LaunchDaemons",
@@ -48,6 +50,12 @@ public struct LaunchdOverrideDepthCollector: Collector {
         return labels.isEmpty ? nil : labels
     }
 
+    /// The security products named by the disabled labels.
+    static func securityHints(in disabled: [String]) -> [String] {
+        securityHints.filter { hint in disabled.contains { $0.localizedCaseInsensitiveContains(hint) } }
+            + appleSecurityJobs.filter(disabled.contains)
+    }
+
     public func collect(context: EvaluationContext) async throws -> CollectedState {
         let fm = FileManager.default
         var notes: [String] = [
@@ -60,7 +68,7 @@ public struct LaunchdOverrideDepthCollector: Collector {
                   let disabled = Self.disabledLabels(in: data) else { continue }
             overrides.append(path)
             notes.append("override_path: \(path)")
-            for hint in Self.securityHints where disabled.contains(where: { $0.localizedCaseInsensitiveContains(hint) }) {
+            for hint in Self.securityHints(in: disabled) {
                 notes.append("security_label_hint_in_override: \(hint) @ \(path)")
             }
         }

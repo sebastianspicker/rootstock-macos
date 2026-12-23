@@ -25,7 +25,8 @@ public struct TCCPermissionGraphDepthVector: Check {
         let screen: Bool
         let filesFolders: Bool
         let evidencedCount: Int
-        var interestingCount: Int { [fdaLikely, automation, screen, filesFolders].filter { $0 }.count }
+        // The assessor's own Full Disk Access is listed but not counted.
+        var interestingCount: Int { [automation, screen, filesFolders].filter { $0 }.count }
         var domains: [String] { [fdaLikely ? "FullDiskAccess" : nil, automation ? "Automation" : nil, screen ? "ScreenCapture" : nil, filesFolders ? "FilesAndFolders" : nil].compactMap { $0 } }
     }
 
@@ -35,8 +36,8 @@ public struct TCCPermissionGraphDepthVector: Check {
     }
 
     private static func shouldEmit(profile: SignalProfile, state: CollectedState) -> Bool {
-        let hasInventory = profile.signals.count >= 2 || state.collectorNotes["collect.tcc_permission_graph"] != nil
-        return hasInventory && (profile.interestingCount >= 2 || (profile.fdaLikely && !profile.signals.isEmpty) || profile.evidencedCount >= 4)
+        let hasInventory = profile.signals.count >= 2
+        return hasInventory && (profile.interestingCount >= 2 || profile.evidencedCount >= 4)
     }
 
     private static func finding(profile: SignalProfile, tcc: TCCState, state: CollectedState) -> Finding {
@@ -44,8 +45,7 @@ public struct TCCPermissionGraphDepthVector: Check {
         evidence += profile.signals.prefix(16).map { Evidence(type: "domain_signal", detail: $0) }
         evidence += tcc.notes.prefix(10).map { Evidence(type: "tcc_note", detail: $0) }
         if state.browserMeta.contains(where: \.exists) || state.credPaths.contains(where: \.exists) { evidence.append(Evidence(type: "pivot_targets", detail: "browserMetaPresent=\(state.browserMeta.filter(\.exists).count) credPathsPresent=\(state.credPaths.filter(\.exists).count) (metadata only - no secret material)")) }
-        let severity: Severity = profile.fdaLikely && (profile.automation || profile.screen) ? .high : profile.interestingCount >= 3 ? .medium : .low
-        let title = severity == .high ? "TCC graph depth: FDA plus Automation/Screen domain signals" : severity == .medium ? "TCC graph depth: multi-domain permission surface (\(profile.interestingCount) domains)" : "TCC permission graph surface (\(profile.signals.count) domain signals)"
-        return Finding(id: Self.id, title: title, severity: severity, category: .tcc, resolution: .init(evidence: evidence, attackTechniques: ["T1069", "T1005", "T1113", "T1059.002", "T1083"], remediation: ["Review System Settings → Privacy & Security grants per domain (FDA, Automation, Screen, AX)", "Deploy PPPC profiles for enterprise allowlists; revoke unexpected grants", "Treat multi-domain grant combinations as higher impact than single booleans", "OPSEC: assess uses non-prompting probes only - never force TCC dialogs"], falsePositiveNotes: "Domain signals are heuristics (tool presence / path listability), not live TCC.db grants. MDM PPPC may grant outside user-visible settings."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: profile.fdaLikely ? 38 : 24, tccDomains: profile.domains.isEmpty ? ["FullDiskAccess"] : profile.domains, esfExpected: ["OPEN"]))
+        let title = profile.fdaLikely && (profile.automation || profile.screen) ? "TCC graph depth: FDA plus Automation/Screen domain signals" : profile.interestingCount >= 3 ? "TCC graph depth: multi-domain permission surface (\(profile.interestingCount) domains)" : "TCC permission graph surface (\(profile.signals.count) domain signals)"
+        return Finding(id: Self.id, title: title, severity: .info, category: .tcc, resolution: .init(evidence: evidence, attackTechniques: ["T1069", "T1005", "T1113", "T1059.002", "T1083"], remediation: ["Review System Settings → Privacy & Security grants per domain (FDA, Automation, Screen, AX)", "Deploy PPPC profiles for enterprise allowlists; revoke unexpected grants", "Treat multi-domain grant combinations as higher impact than single booleans", "OPSEC: assess uses non-prompting probes only - never force TCC dialogs"], falsePositiveNotes: "Domain signals are heuristics (tool presence / path listability), not live TCC.db grants. MDM PPPC may grant outside user-visible settings."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: profile.fdaLikely ? 38 : 24, tccDomains: profile.domains.isEmpty ? ["FullDiskAccess"] : profile.domains, esfExpected: ["OPEN"]))
     }
 }

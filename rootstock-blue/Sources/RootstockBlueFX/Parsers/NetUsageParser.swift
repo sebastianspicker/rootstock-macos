@@ -16,31 +16,24 @@ public struct NetUsageParser: ArtifactParser {
     public init() {}
 
     public func parse(source: ImageSource) throws -> [EventEnvelope] {
-        let root = ArtifactRoot(source: source)
-        var events: [EventEnvelope] = []
-        var seen = PathDeduper()
-
-        let configured = Self.configuredPaths.compactMap { root.firstExisting([$0]) }
-        let discovered = root.enumerate(matching: { Self.artifactNames.contains($0.lastPathComponent) })
-        for url in configured + discovered where seen.insert(url) {
-            events.append(contentsOf: parseInventory(at: url))
-        }
-
-        return events
+        ArtifactRoot(source: source)
+            .artifacts(at: Self.configuredPaths, named: Self.artifactNames)
+            .flatMap { parseInventory(at: $0) }
     }
 
-    private func parseJSONInventory(_ json: Any, rawRef: String) -> [EventEnvelope] {
+    private func parseJSONInventory(_ json: Any, url: URL) -> [EventEnvelope] {
+        let rawRef = ArtifactRoot.pathKey(url)
         let items = ArtifactIO.dictionaryEntries(
             from: json,
             nestedKeys: ["usage", "entries", "processes", "items"],
-            identityKeys: ["process", "bytes_out", "domain"]
+            identityKeys: ["process", "bytes_out", "domain"], of: url
         )
         return items.compactMap { makeEvent(from: $0, rawRef: rawRef) }
     }
 
     private func parseInventory(at url: URL) -> [EventEnvelope] {
         guard let json = ArtifactIO.jsonObject(contentsOf: url) else { return [] }
-        return parseJSONInventory(json, rawRef: ArtifactRoot.pathKey(url))
+        return parseJSONInventory(json, url: url)
     }
 
     private static let configuredPaths = [
@@ -53,14 +46,14 @@ public struct NetUsageParser: ArtifactParser {
     private func makeEvent(from item: [String: Any], rawRef: String) -> EventEnvelope? {
         let record = NetworkUsageRecord(item: item, highVolumeThreshold: Self.highVolumeThreshold)
         guard record.isMeaningful else { return nil }
-        return EventEnvelope(
+        return parsedEvent(
             identity: EventEnvelope.Identity(
                 kind: "network.usage",
                 label: "NETUSAGE"
             ),
             capture: EventEnvelope.Capture(
                 source: .parser,
-                eventTime: parseDate(item["timestamp"] ?? item["last_seen"] ?? item["first_seen"]) ?? Date(timeIntervalSince1970: 0),
+                eventTime: firstDate(item["timestamp"], item["last_seen"], item["first_seen"]) ?? Date(timeIntervalSince1970: 0),
                 collectedAt: Date()
             ),
             payload: EventEnvelope.Payload(
@@ -118,9 +111,8 @@ public struct NetUsageParser: ArtifactParser {
         private static func riskTags(item: [String: Any], process: String, domain: String, bytesOut: Int64, highVolumeThreshold: Int64) -> [String] {
             var tags = stringish(item["risk_tags"])? .split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) } ?? []
             let lowerProcess = process.lowercased()
-            let lowerDomain = domain.lowercased()
-            let suspiciousProcess = ["evil", "/tmp/", "curl"].contains(where: lowerProcess.contains)
-            let anomalousDomain = lowerDomain.contains("evil.example") || lowerDomain.contains("c2.") || lowerDomain.hasSuffix(".evil") || (lowerDomain.contains("evil") && lowerDomain.contains("."))
+            let suspiciousProcess = namesSuspectWord(process, ["evil", "curl"]) || lowerProcess.contains("/tmp/")
+            let anomalousDomain = HardeningAssessment.namesSuspectHost(domain)
             append("suspicious_process", when: suspiciousProcess, to: &tags)
             append("high_volume", when: bytesOut >= highVolumeThreshold, to: &tags)
             append("anomalous_egress", when: anomalousDomain || (suspiciousProcess && bytesOut > 1_000_000), to: &tags)

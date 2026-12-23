@@ -7,7 +7,7 @@ CLI: rootstock-graph-report --neo4j bolt://localhost:7687 --output report.md
 
 Architecture:
   1. Connect to Neo4j and run all packaged Cypher queries
-  2. Format each result set into a Markdown section with tabulate
+  2. Format each result set into a Markdown section
   3. Generate Mermaid diagrams for critical findings
   4. Assemble full report document and write to output file
 
@@ -20,17 +20,18 @@ from __future__ import annotations
 
 import argparse
 import json
-import socket
 import sys
 from pathlib import Path
 
 from neo4j.exceptions import DriverError, Neo4jError
 
 from ..constants import DEFAULT_PARAMS
+from ..ingestion.output_files import refuse_input_overwrite, write_atomic
 from ..neo4j import add_neo4j_args, connect_from_args
 from .query_runner import discover_queries
 from ..cypher import first_cypher_statement, run_query
 from .report_assembly import assemble_report
+from .report_coverage import coverage_note
 from .report_html import markdown_to_html
 
 
@@ -146,7 +147,7 @@ def get_scan_metadata_from_json(json_path: Path) -> dict:
         elev = data.get("elevation") if isinstance(data.get("elevation"), dict) else {}
         return {
             "scan_id": data.get("scan_id", "unknown"),
-            "hostname": data.get("hostname", socket.gethostname()),
+            "hostname": data.get("hostname") or "unknown",
             "macos_version": data.get("macos_version", "unknown"),
             "collector_version": data.get("collector_version", "unknown"),
             "timestamp": data.get("timestamp", "unknown"),
@@ -165,7 +166,7 @@ def get_scan_metadata_from_json(json_path: Path) -> dict:
             "icloud_keychain_enabled": data.get("icloud_keychain_enabled"),
             **_inventory_counts(data),
         }
-    except (AttributeError, json.JSONDecodeError, OSError, TypeError) as e:
+    except (AttributeError, OSError, TypeError, ValueError) as e:
         raise ScanMetadataError(f"Cannot read scan metadata from {json_path}: {e}") from e
 
 
@@ -179,7 +180,11 @@ def _inventory_counts(data: dict) -> dict:
         "browser_extension_count": len(data.get("browser_extensions") or []),
         "installed_package_count": len(data.get("installed_packages") or []),
         "collection_error_sources": sorted(
-            {str(error.get("source")) for error in errors if isinstance(error, dict)}
+            {
+                str(error.get("source"))
+                for error in errors
+                if isinstance(error, dict) and not error.get("note")
+            }
         ),
     }
 
@@ -201,14 +206,19 @@ def main() -> int:
 
     print("Running queries…", file=sys.stderr)
     query_results = run_all_queries(driver)
+    note = _coverage_or_none(driver, metadata)
     driver.close()
 
-    if _report_query_failures(query_results):
+    if _report_query_failures(query_results) or note is None:
         return 1
 
     print("Assembling report…", file=sys.stderr)
-    md = assemble_report(query_results, metadata)
-    _write_report(args, md)
+    md = note + assemble_report(query_results, metadata)
+    try:
+        _write_report(args, md)
+    except (ValueError, OSError) as error:
+        print(f"ERROR: {error}", file=sys.stderr)
+        return 1
     return 0
 
 
@@ -231,9 +241,43 @@ def _parser() -> argparse.ArgumentParser:
 
 def _report_metadata(args: argparse.Namespace, driver) -> dict | ScanMetadataError:
     if args.scan_json:
-        return _metadata_from_scan_json(Path(args.scan_json))
+        metadata = _metadata_from_scan_json(Path(args.scan_json))
+        if isinstance(metadata, ScanMetadataError):
+            return metadata
+        return _metadata_in_graph(metadata, driver)
 
     return _checked_neo4j_metadata(driver)
+
+
+def _metadata_in_graph(metadata: dict, driver) -> dict | ScanMetadataError:
+    """Accept a scan file only for a scan in the graph, and take its import gaps from there."""
+    try:
+        with driver.session() as session:
+            row = session.run(
+                """
+                MATCH (c:Computer {scan_id: $scan_id})
+                RETURN c.hostname AS hostname,
+                       c.import_status AS import_status,
+                       c.collection_error_count AS collection_error_count,
+                       c.tcc_grants_skipped AS tcc_grants_skipped
+                LIMIT 1
+                """,
+                scan_id=metadata["scan_id"],
+            ).single()
+    except (DriverError, Neo4jError) as error:
+        return ScanMetadataError(f"cannot check the scan against the graph: {error}")
+    if row is None:
+        return ScanMetadataError(f"scan {metadata['scan_id']!r} is not in the graph")
+    return {**metadata, **dict(row), "from_scan_file": True}
+
+
+def _coverage_or_none(driver, metadata: dict) -> str | None:
+    try:
+        with driver.session() as session:
+            return coverage_note(session, metadata)
+    except (DriverError, Neo4jError) as error:
+        print(f"Coverage query failed: {error}", file=sys.stderr)
+        return None
 
 
 def _metadata_from_scan_json(path: Path) -> dict | ScanMetadataError:
@@ -266,7 +310,8 @@ def _report_query_failures(query_results: dict[str, list[dict] | str]) -> bool:
 def _write_report(args: argparse.Namespace, markdown: str) -> None:
     out_path = Path(args.output)
     content = markdown_to_html(markdown) if args.format == "html" else markdown
-    out_path.write_text(content, encoding="utf-8")
+    refuse_input_overwrite(out_path, (args.scan_json,))
+    write_atomic(out_path, content)
     print(f"Report written to {out_path}", file=sys.stderr)
 
 

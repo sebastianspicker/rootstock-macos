@@ -14,6 +14,7 @@ import RootstockCore
 public struct DylibSurfaceLabAction: LabAction {
     public static let id = "lab.surface.dylib_plan"
     public static let consent = ConsentPolicy.labDefault
+    public static let parameterNames: Set<String> = ["labRoot", "app"]
 
     public static let techniqueNote = """
     Technique documentation (alpha - no binary mutation): real dylib hijack would involve \
@@ -47,7 +48,7 @@ public struct DylibSurfaceLabAction: LabAction {
                 dryRun: context.dryRun
             )
         case .status:
-            return status(markerURL: markerURL, app: app)
+            return try status(markerURL: markerURL, app: app)
         case .remove:
             return try remove(markerURL: markerURL, app: app, dryRun: context.dryRun)
         }
@@ -102,6 +103,7 @@ public struct DylibSurfaceLabAction: LabAction {
             "No binary cleanup required",
         ]
 
+        _ = try LabMarkerLifecycle.ownedMarkerExists(at: markerURL)
         if dryRun {
             return ActionResult(
                 actionId: Self.id,
@@ -135,8 +137,8 @@ public struct DylibSurfaceLabAction: LabAction {
         )
     }
 
-    private func status(markerURL: URL, app: String) -> ActionResult {
-        let exists = LabMarkerLifecycle.markerExists(at: markerURL)
+    private func status(markerURL: URL, app: String) throws -> ActionResult {
+        let exists = try LabMarkerLifecycle.ownedMarkerExists(at: markerURL)
         return ActionResult(
             actionId: Self.id,
             success: true,
@@ -153,7 +155,7 @@ public struct DylibSurfaceLabAction: LabAction {
     }
 
     private func remove(markerURL: URL, app: String, dryRun: Bool) throws -> ActionResult {
-        let exists = try LabMarkerLifecycle.markerExistsChecked(at: markerURL)
+        let exists = try LabMarkerLifecycle.ownedMarkerExists(at: markerURL)
         let steps = [
             "Delete marker if present: \(markerURL.path)",
             "Leave application binaries untouched",

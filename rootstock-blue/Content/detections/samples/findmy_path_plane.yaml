@@ -1,7 +1,7 @@
 id: sample.findmy_path_plane
 title: Find My residual path plane surface present
-severity: high
-description: Find My path plane markers indicate IR surface.
+severity: low
+description: Find My path plane markers indicate IR surface. Presence marker: every findmy.path record matches.
 attack_techniques:
   - T1011
   - T1083

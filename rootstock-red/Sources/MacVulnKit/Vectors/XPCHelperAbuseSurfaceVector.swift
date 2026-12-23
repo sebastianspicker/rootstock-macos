@@ -14,7 +14,7 @@ public struct XPCHelperAbuseSurfaceVector: Check {
 
     public func evaluate(state: CollectedState, context: EvaluationContext) async throws -> [Finding] {
         let profile = riskProfile(for: state)
-        guard profile.hasInitialSignal, profile.hasPaths, profile.shouldFire else { return [] }
+        guard profile.hasPaths, profile.shouldFire else { return [] }
         return [makeFinding(for: state, profile: profile)]
     }
 
@@ -25,14 +25,12 @@ public struct XPCHelperAbuseSurfaceVector: Check {
         let writablePaths: [String]
         let injectCompound: Bool
         let scale: Bool
-        let flaggedNote: Bool
 
-        var hasInitialSignal: Bool { hasPaths || note != nil }
         var hasPaths: Bool { helperCount > 0 || extensionCount > 0 }
 
         var shouldFire: Bool {
             if !writablePaths.isEmpty || injectCompound { return true }
-            return scale || flaggedNote
+            return scale
         }
     }
 
@@ -46,8 +44,7 @@ public struct XPCHelperAbuseSurfaceVector: Check {
             note: note,
             writablePaths: writableHelperPaths(from: helpers, using: FileManager.default),
             injectCompound: hasInjectabilityCompound(in: state),
-            scale: helpers.count + extensions.count >= 2,
-            flaggedNote: isFlagged(note: note)
+            scale: helpers.count + extensions.count >= 2
         )
     }
 
@@ -80,10 +77,6 @@ public struct XPCHelperAbuseSurfaceVector: Check {
                 || $0.hardenedRuntime == false
                 || !$0.riskFlags.isEmpty
         }
-    }
-
-    private func isFlagged(note: String?) -> Bool {
-        note?.localizedCaseInsensitiveContains("denied") == true
     }
 
     private func makeFinding(for state: CollectedState, profile: XPCHelperRiskProfile) -> Finding {
@@ -125,7 +118,7 @@ public struct XPCHelperAbuseSurfaceVector: Check {
 
     private func severity(for profile: XPCHelperRiskProfile) -> Severity {
         if !profile.writablePaths.isEmpty { return .high }
-        return profile.injectCompound && profile.helperCount >= 1 ? .medium : .low
+        return profile.injectCompound && profile.helperCount >= 1 ? .medium : .info
     }
 
     private func evidence(for state: CollectedState, profile: XPCHelperRiskProfile) -> [Evidence] {

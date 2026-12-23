@@ -35,7 +35,6 @@ public struct ThirdPartyTCCInheritanceVector: Check {
         let counts = counts(state)
         return state.thirdPartyTCCInheritance?.inheritanceSurfacePresent == true
             || (counts.thick > 0 && counts.interpreters > 0)
-            || state.collectorNotes["collect.third_party_tcc_inheritance"] != nil
     }
 
     private static func axSignals(_ state: CollectedState) -> Bool {
@@ -45,7 +44,7 @@ public struct ThirdPartyTCCInheritanceVector: Check {
     private static func hasInheritanceSignal(_ state: CollectedState) -> Bool {
         let counts = counts(state)
         return counts.thick >= 1 && (counts.interpreters >= 1 || counts.electron >= 1
-            || state.tcc?.fullDiskAccessLikely == true || axSignals(state) || counts.thick >= 2)
+            || axSignals(state) || counts.thick >= 2)
     }
 
     private func evidence(for state: CollectedState) -> [Evidence] {
@@ -62,7 +61,7 @@ public struct ThirdPartyTCCInheritanceVector: Check {
 
     private static func finding(for state: CollectedState, evidence: [Evidence]) -> Finding {
         let counts = counts(state), fda = state.tcc?.fullDiskAccessLikely == true, ax = axSignals(state)
-        let severity: Severity = (fda || ax) && (counts.interpreters >= 1 || counts.electron >= 1) ? .medium : .low
+        let severity: Severity = counts.thick >= 1 ? .low : .info
         return Finding(id: Self.id, title: counts.electron > 0 ? "Third-party TCC inheritance surface with Electron/embedded helpers" : "Third-party TCC inheritance / embedded-interpreter surface", severity: severity, category: .tcc, resolution: .init(evidence: evidence, attackTechniques: ["T1059", "T1559", "T1548"], remediation: ["Review TCC grants for high-value thick clients (Screen, Accessibility, FDA)", "Prefer sandboxed / Hardened Runtime builds; limit embedded debug interpreters", "Monitor child process trees from Electron shells and IDE helpers", "OPSEC: Rootstock Red does not forge TCC grants or deliver inheritance exploits"], falsePositiveNotes: "Electron apps and host interpreters are common on developer workstations. " + "Prioritize production hosts with broad TCC grants on thick clients."), runtime: .init(confidence: .low, dryRunSafe: true, opsecScore: 22, tccDomains: fda ? ["FullDiskAccess"] : (ax ? ["Accessibility"] : []), esfExpected: ["OPEN", "EXEC"]))
     }
 }

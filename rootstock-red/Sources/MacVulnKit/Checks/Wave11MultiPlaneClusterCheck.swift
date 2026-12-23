@@ -1,4 +1,5 @@
 import Foundation
+import MacEnumKit
 import RootstockCore
 
 /// Multi-plane compound ranking (URL handlers × launchd overrides × browser extensions × Shortcuts).
@@ -44,10 +45,10 @@ public struct Wave11MultiPlaneClusterCheck: Check {
     private static func browserExtensionPresent(_ state: CollectedState) -> Bool {
         let browserExtension = state.browserExtensionDualUse
         let total = (browserExtension?.chromiumExtensionPaths.count ?? 0)
-            + (browserExtension?.safariExtensionPaths.count ?? 0)
+            + (browserExtension?.countedSafariPaths.count ?? 0)
         return browserExtension?.extensionSurfacePresent == true
             || total >= 1
-            || (browserExtension?.preferencePaths.count ?? 0) >= 2
+            || (browserExtension?.countedPreferences ?? 0) >= 2
     }
 
     private static func shortcutsAppIntentsPresent(_ state: CollectedState) -> Bool {
@@ -63,7 +64,7 @@ public struct Wave11MultiPlaneClusterCheck: Check {
         return Finding(
             id: "\(id).multi_plane",
             title: "Multi-plane compound: \(sorted.count) planes (\(sorted.joined(separator: ", ")))",
-            severity: compoundSeverity(planes: sorted, amplifiers: amps),
+            severity: .info,
             category: .misconfig,
             resolution: .init(
                 evidence: compoundEvidence(planes: sorted, amplifiers: amps, state: state),
@@ -78,11 +79,6 @@ public struct Wave11MultiPlaneClusterCheck: Check {
             ),
             runtime: .init(confidence: .low, dryRunSafe: true, opsecScore: 28, esfExpected: ["OPEN", "EXEC", "READ", "WRITE"])
         )
-    }
-
-    private static func compoundSeverity(planes: [String], amplifiers: [String]) -> Severity {
-        if planes.contains("launchd_override_depth") && planes.contains("browser_extension_dualuse") && amplifiers.contains("fda") && amplifiers.contains("remote") { return .high }
-        return planes.count >= 3 || (planes.count >= 2 && amplifiers.count >= 2) ? .medium : .low
     }
 
     private static func compoundEvidence(planes: [String], amplifiers: [String], state: CollectedState) -> [Evidence] {

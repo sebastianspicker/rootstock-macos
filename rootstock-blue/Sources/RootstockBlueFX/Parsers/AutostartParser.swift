@@ -12,19 +12,19 @@ public struct AutostartParser: ArtifactParser {
         let root = ArtifactRoot(source: source)
         let plists = root.enumerate { url in
             guard url.pathExtension == "plist" else { return false }
-            let path = url.path
+            let path = root.relativePath(url)
             return path.contains("LaunchAgents")
                 || path.contains("LaunchDaemons")
                 || path.contains("LaunchItems")
-        }
+        }.filter { !ArtifactIO.isEmptyGuess($0) }
 
         var events: [EventEnvelope] = []
         for plistURL in plists {
-            if let event = parsePlist(at: plistURL) {
+            if let event = parsePlist(at: plistURL, root: root) {
                 events.append(event)
             }
         }
-        return events
+        return root.inEvidence(events)
     }
 
     private struct PlistDetails {
@@ -37,9 +37,9 @@ public struct AutostartParser: ArtifactParser {
         let keepAlive: Bool
     }
 
-    private func persistenceKind(for url: URL) -> String {
-        if url.path.contains("LaunchDaemons") { return "launch_daemon" }
-        if url.path.contains("LaunchAgents") { return "launch_agent" }
+    private func persistenceKind(for path: String) -> String {
+        if path.contains("LaunchDaemons") { return "launch_daemon" }
+        if path.contains("LaunchAgents") { return "launch_agent" }
         return "launch_item"
     }
 
@@ -59,7 +59,22 @@ public struct AutostartParser: ArtifactParser {
             FieldTaxonomy.eventType: "persistence.item",
         ]
         if !details.program.isEmpty { fields[FieldTaxonomy.processPath] = details.program }
+        let tags = writableFolderTags([details.program] + details.arguments)
+        if !tags.isEmpty { fields[FieldTaxonomy.persistenceRiskTags] = tags.joined(separator: ",") }
         return fields
+    }
+
+    /// Paths as the Mac sees them, so that `tmp` in a home folder is not the system's.
+    private static let writableFolders = [
+        "temporary_program": ["/tmp/", "/private/tmp/", "/var/tmp/", "/private/var/tmp/"],
+        "shared_program": ["/Users/Shared/"],
+    ]
+
+    /// An interpreter is often the program and the file that runs its argument.
+    private func writableFolderTags(_ paths: [String]) -> [String] {
+        Self.writableFolders.filter { _, folders in
+            paths.contains { path in folders.contains { path.hasPrefix($0) } }
+        }.keys.sorted()
     }
 
     private func persistenceEntities(kind: String, label: String, url: URL, program: String) -> [EntityID] {
@@ -71,11 +86,11 @@ public struct AutostartParser: ArtifactParser {
         return entities
     }
 
-    private func parsePlist(at url: URL) -> EventEnvelope? {
+    private func parsePlist(at url: URL, root: ArtifactRoot) -> EventEnvelope? {
         guard let dict = ArtifactIO.plistDict(contentsOf: url) else { return nil }
-        let summary = LaunchdPlistFacts.summarize(path: url.path, dict: dict)
+        let summary = LaunchdPlistFacts.summarize(path: root.relativePath(url), dict: dict)
         let details = PlistDetails(
-            kind: persistenceKind(for: url),
+            kind: persistenceKind(for: root.relativePath(url)),
             label: summary.label ?? url.deletingPathExtension().lastPathComponent,
             url: url,
             program: summary.program ?? summary.programArguments.first ?? "",
@@ -85,7 +100,7 @@ public struct AutostartParser: ArtifactParser {
         )
         let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
         let mtime = (attrs?[.modificationDate] as? Date) ?? Date(timeIntervalSince1970: 0)
-        return EventEnvelope(
+        return parsedEvent(
             identity: EventEnvelope.Identity(
                 kind: "persistence.item",
                 label: "AUTOSTART"
@@ -100,7 +115,8 @@ public struct AutostartParser: ArtifactParser {
                 properties: persistenceFields(details),
                 provenance: url.path,
                 confidence: 0.98
-            )
+            ),
+            fromFileTime: true
         )
     }
 }

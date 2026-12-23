@@ -12,8 +12,7 @@ public struct ScreenCapturePrivacyDualUseVector: Check {
         let b = s?.screenCaptureKitPaths.count ?? 0
         let c = s?.screenshotDropHints.count ?? 0
         let surface = s?.captureSurfacePresent == true || a + b + c >= 2
-        let note = state.collectorNotes["collect.screencapture_privacy_dualuse"] != nil
-        guard surface || note else { return [] }
+        guard surface else { return [] }
         guard a >= 1 || b >= 1 else { return [] }
         let compound = RemoteCompoundSignals(state: state)
         var evidence: [Evidence] = [
@@ -24,12 +23,11 @@ public struct ScreenCapturePrivacyDualUseVector: Check {
             evidence += VectorEvidence.notes(s.notes, type: "screencapture_note", limit: 6)
         }
         evidence.append(Evidence(type: "honesty", detail: "Assess never captures screens or dumps Screen Recording TCC rows."))
-        let severity = compound.surfaceSeverity(pathPairCount: a + b)
-        return [Finding(id: Self.id, title: compound.remote ? "ScreenCapture privacy dual-use with remote access amplifier" : "ScreenCapture / screenshot privacy dual-use depth", severity: severity, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1113", "T1125", "T1005"], remediation: [
+        return [Finding(id: Self.id, title: compound.remote ? "ScreenCapture privacy dual-use with remote access amplifier" : "ScreenCapture / screenshot privacy dual-use depth", severity: .info, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1113", "T1125", "T1005"], remediation: [
                 "Inventory and baseline ScreenCapture privacy dual-use paths via MDM/EDR",
                 "Correlate unexpected co-presence with delivery timelines",
-                "Prioritize hosts with remote/FDA amplifiers",
+                "Prioritize hosts with remote access enabled",
                 "OPSEC: Rootstock Red never captures screens or dumps Screen Recording TCC rows",
-            ], falsePositiveNotes: "Stock macOS paths often exist. Elevate multi-path co-presence with remote/FDA."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 25, esfExpected: ["OPEN", "READ", "EXEC"]))]
+            ], falsePositiveNotes: "Stock macOS paths often exist. Only remote access raises them."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 25, esfExpected: ["OPEN", "READ", "EXEC"]))]
     }
 }

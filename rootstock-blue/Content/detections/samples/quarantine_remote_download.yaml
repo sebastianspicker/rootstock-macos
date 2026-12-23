@@ -1,11 +1,11 @@
 id: sample.quarantine_remote
 title: Quarantine event with remote origin URL
-severity: medium
-description: File arrived via remote origin tracked by LSQuarantine.
+severity: low
+description: Every quarantined file with a web origin. Ordinary downloads match too.
 attack_techniques:
   - T1105
 match:
   event_type: quarantine.event
   field_contains:
-    quarantine.origin_url: "https://"
+    quarantine.origin_url: "http"
 fixture: quarantine_remote_download.jsonl

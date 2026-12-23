@@ -11,7 +11,7 @@ public struct BrowserExtensionCollectionCompoundVector: Check {
     public func evaluate(state: CollectedState, context: EvaluationContext) async throws -> [Finding] {
         let be = state.browserExtensionDualUse
         let chromium = be?.chromiumExtensionPaths.count ?? 0
-        let safari = be?.safariExtensionPaths.count ?? 0
+        let safari = be?.countedSafariPaths.count ?? 0
         guard chromium + safari >= 1 else { return [] }
 
         let fda = state.tcc?.fullDiskAccessLikely == true
@@ -19,7 +19,7 @@ public struct BrowserExtensionCollectionCompoundVector: Check {
             state.network?.remoteLoginSSH == true
             || state.network?.screenSharingARD == true
         let stealerAdj = state.infoStealerPathPlane?.collectionSurfacePresent == true
-        guard fda || remote || stealerAdj || (chromium >= 1 && safari >= 1) else { return [] }
+        guard remote || stealerAdj || (chromium >= 1 && safari >= 1) else { return [] }
 
         var evidence: [Evidence] = [
             Evidence(
@@ -40,14 +40,7 @@ public struct BrowserExtensionCollectionCompoundVector: Check {
             )
         )
 
-        let severity: Severity
-        if fda && remote && chromium + safari >= 2 {
-            severity = .high
-        } else if fda || (remote && stealerAdj) {
-            severity = .medium
-        } else {
-            severity = .low
-        }
+        let severity: Severity = remote ? .medium : .low
 
         return [
             Finding(id: Self.id, title: fda

@@ -1,5 +1,6 @@
 /// CollectionPack - Rootstock product source (see package README for product doctrine).
 import Foundation
+import RootstockBlueCase
 import RootstockBlueCore
 
 public struct CollectionPack: Codable, Sendable {
@@ -86,8 +87,7 @@ public enum CollectionPackLoader {
             throw RootstockBlueError.io("collection pack name must use only letters, numbers, dot, underscore, or hyphen")
         }
         for artifact in pack.artifacts {
-            let components = artifact.split(separator: "/", omittingEmptySubsequences: false)
-            guard !artifact.isEmpty, !artifact.hasPrefix("/"), components.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." }) else {
+            guard CasePath.isSafeRelative(artifact) else {
                 throw RootstockBlueError.io("collection pack artifact must be a safe relative path")
             }
         }

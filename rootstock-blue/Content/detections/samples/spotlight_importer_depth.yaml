@@ -1,7 +1,7 @@
 id: sample.spotlight_importer_depth
 title: Spotlight importer residual depth surface present
-severity: high
-description: Spotlight importer depth markers indicate IR surface.
+severity: low
+description: Spotlight importer depth markers indicate IR surface. Presence marker: every spotlight.importer record matches.
 attack_techniques:
   - T1083
   - T1005

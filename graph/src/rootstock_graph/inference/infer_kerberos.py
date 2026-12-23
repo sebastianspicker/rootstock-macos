@@ -10,7 +10,7 @@ app could plausibly read the artifact.  Four rules:
    that ccache (same-UID read)
 3. World-readable artifact → any injectable app CAN_READ_KERBEROS
    (misconfigured permissions)
-4. Group-readable artifact → injectable app whose user is in the same group
+4. Group-readable artifact → injectable app that runs as a member of that group
    CAN_READ_KERBEROS (POSIX group-read access)
 
 All inferred edges carry {inferred: true} to distinguish from explicit data.
@@ -94,16 +94,25 @@ def _infer_world_readable(session: Session) -> int:
 
 
 def _infer_group_readable(session: Session) -> int:
-    """Rule 4: Group-readable artifact → injectable app on same host whose user is in the group."""
+    """Rule 4: Group-readable artifact → injectable app on same host that runs as a member of the group."""
     result = session.run(
         """
         MATCH (ka:KerberosArtifact {is_group_readable: true})
         WHERE ka.group_name IS NOT NULL
         MATCH (ka)-[:FOUND_ON]->(c:Computer)
-        MATCH (lg:LocalGroup {name: ka.group_name})
-        MATCH (u:User)-[:MEMBER_OF]->(lg)
+        MATCH (lg:LocalGroup {name: ka.group_name, host_key: ka.host_key})
+        MATCH (u:User)-[m:MEMBER_OF]->(lg)
         MATCH (a:Application)-[:INSTALLED_ON]->(c)
-        WHERE size(a.injection_methods) > 0
+        WHERE m.scan_id = a.scan_id
+          AND (
+              EXISTS { MATCH (a)-[:PERSISTS_VIA]->(:LaunchItem)-[:RUNS_AS]->(u) }
+              // A launch daemon without a user runs as root.
+              OR u.name = 'root' AND EXISTS {
+                  MATCH (a)-[:PERSISTS_VIA]->(li:LaunchItem {type: 'daemon'})
+                  WHERE NOT EXISTS { MATCH (li)-[:RUNS_AS]->(:User) }
+              }
+          )
+          AND size(a.injection_methods) > 0
           AND NOT coalesce(a.is_sip_protected, false)
           AND a.bundle_id <> $attacker_id
         WITH DISTINCT a, ka
@@ -121,6 +130,14 @@ def infer(session: Session) -> int:
     Infer all CAN_READ_KERBEROS relationships. Returns total edge count.
     Idempotent: uses MERGE, safe to re-run.
     """
+    # Rule 4 overwrites the method of an edge an earlier rule also found, so the
+    # old edges go before any rule runs.
+    session.run(
+        """
+        MATCH ()-[r:CAN_READ_KERBEROS {method: 'group_readable'}]->()
+        DELETE r
+        """
+    )
     total = 0
     total += _infer_fda_reads(session)
     total += _infer_same_user_reads(session)

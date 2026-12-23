@@ -1,4 +1,5 @@
 import Foundation
+import MacEnumKit
 import RootstockCore
 
 /// Multi-plane residual pair compound ranking (installer × extractor × stealer × visibility).
@@ -38,20 +39,15 @@ public struct Wave10ResidualPairClusterCheck: Check {
 
     private static func archiveExtractorPresent(_ state: CollectedState) -> Bool {
         let archive = state.archiveQuarantineExtractor
-        return archive?.extractorSurfacePresent == true
-            || (archive?.thirdPartyExtractorPaths.count ?? 0) > 0
-            || (archive?.stockExtractorPaths.count ?? 0) >= 3
+        return archive?.extractorSurfacePresent == true || archive?.thirdPartyExtractorPaths.isEmpty == false
     }
 
     private static func stealerPathsPresent(_ state: CollectedState) -> Bool {
         let stealer = state.infoStealerPathPlane
-        let pathCount = (stealer?.browserAdjacentPaths.count ?? 0)
-            + (stealer?.messagingAndVaultPaths.count ?? 0)
-            + (stealer?.walletAndSyncPaths.count ?? 0)
+        let counted = stealer?.thresholdPaths ?? .zero
         return stealer?.collectionSurfacePresent == true
-            || pathCount >= 3
-            || ((stealer?.browserAdjacentPaths.count ?? 0) >= 1
-                && (stealer?.messagingAndVaultPaths.count ?? 0) >= 1)
+            || counted.total >= 3
+            || (counted.browser >= 1 && counted.messaging >= 1)
     }
 
     private static func visibilityDepthPresent(_ state: CollectedState) -> Bool {
@@ -69,7 +65,7 @@ public struct Wave10ResidualPairClusterCheck: Check {
         return Finding(
             id: "\(id).multi_plane",
             title: compoundTitle(planes: sorted),
-            severity: compoundSeverity(planes: sorted, amplifiers: amps),
+            severity: .info,
             category: .misconfig,
             resolution: .init(
                 evidence: compoundEvidence(planes: sorted, amplifiers: amps, state: state),
@@ -79,11 +75,6 @@ public struct Wave10ResidualPairClusterCheck: Check {
             ),
             runtime: .init(confidence: .low, dryRunSafe: true, opsecScore: 26, esfExpected: ["OPEN", "EXEC", "READ"])
         )
-    }
-
-    private static func compoundSeverity(planes: [String], amplifiers: [String]) -> Severity {
-        if planes.contains("stealer_paths") && planes.contains("visibility_depth") && amplifiers.contains("fda") && amplifiers.contains("remote") { return .high }
-        return planes.count >= 3 || (planes.count >= 2 && amplifiers.count >= 2) ? .medium : .low
     }
 
     private static func compoundTitle(planes: [String]) -> String {

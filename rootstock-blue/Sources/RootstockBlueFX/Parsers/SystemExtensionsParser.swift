@@ -22,20 +22,20 @@ public struct SystemExtensionsParser: ArtifactParser {
         var seen = PathDeduper()
         var urls = enumeratedExtensionFiles(root: root, seen: &seen)
         appendExplicitExtensionFile(root: root, seen: &seen, to: &urls)
-        return urls.flatMap { parseExtensionsFile(at: $0) }
+        return root.inEvidence(urls.flatMap { parseExtensionsFile(at: $0) })
     }
 
     private func enumeratedExtensionFiles(root: ArtifactRoot, seen: inout PathDeduper) -> [URL] {
         var urls: [URL] = []
-        for url in root.enumerate(matching: isExtensionArtifact) where seen.insert(url) {
+        for url in root.enumerate(matching: { isExtensionArtifact($0, root: root) }) where seen.insert(url) {
             ArtifactRoot.appendUnique(&urls, url)
         }
         return urls
     }
 
-    private func isExtensionArtifact(_ url: URL) -> Bool {
+    private func isExtensionArtifact(_ url: URL, root: ArtifactRoot) -> Bool {
         let name = url.lastPathComponent
-        let path = url.path
+        let path = root.relativePath(url)
         if name == "extensions.json" && (path.contains("SystemExtensions") || path.contains("SystemPolicy")) {
             return true
         }
@@ -53,35 +53,30 @@ public struct SystemExtensionsParser: ArtifactParser {
         ArtifactRoot.appendUnique(&urls, url)
     }
 
+    private static let inventoryNames = ["extensions.json", "db.plist"]
+    private static let listKeys = ["extensions", "items", "Extensions"]
+
     private func parseExtensionsFile(at url: URL) -> [EventEnvelope] {
-        guard let data = ArtifactIO.data(contentsOf: url) else { return [] }
-
-        if let items = parseJSONItems(data) {
-            return items.compactMap { makeEvent(item: $0, sourceURL: url) }
-        }
-
-        if let dict = ArtifactIO.plistDict(from: data),
-           let items = extractItems(from: dict) {
-            return items.compactMap { makeEvent(item: $0, sourceURL: url) }
-        }
-
-        return []
+        let isInventory = Self.inventoryNames.contains(url.lastPathComponent)
+        let items = isInventory ? inventoryItems(at: url) : listedItems(at: url)
+        return items.compactMap { makeEvent(item: $0, sourceURL: url) }
     }
 
-    private func parseJSONItems(_ data: Data) -> [[String: Any]]? {
-        guard let obj = ArtifactIO.jsonObject(from: data) else { return nil }
-        return extractItems(from: obj)
+    /// Only the inventory files have a known layout, so only they are recorded as failures.
+    private func inventoryItems(at url: URL) -> [[String: Any]] {
+        guard let object = ArtifactIO.structuredObject(contentsOf: url) else { return [] }
+        return ArtifactIO.requiredRecordList(in: object, keys: Self.listKeys, of: url)
     }
 
-    private func extractItems(from obj: Any) -> [[String: Any]]? {
-        if let arr = obj as? [[String: Any]] { return arr }
-        if let arr = obj as? [Any] { return arr.compactMap { $0 as? [String: Any] } }
-        if let dict = obj as? [String: Any] {
-            if let items = dict["extensions"] as? [[String: Any]] { return items }
-            if let items = dict["items"] as? [[String: Any]] { return items }
-            if let items = dict["Extensions"] as? [[String: Any]] { return items }
-        }
-        return nil
+    /// The folders also hold bundle and policy plists. Records they list are read; the rest
+    /// is not this parser's to judge.
+    private func listedItems(at url: URL) -> [[String: Any]] {
+        guard let data = ArtifactIO.data(contentsOf: url),
+              let object = ArtifactIO.jsonObject(from: data) ?? ArtifactIO.plistObject(from: data)
+        else { return [] }
+        let dict = object as? [String: Any]
+        let list = object as? [Any] ?? Self.listKeys.lazy.compactMap { dict?[$0] as? [Any] }.first
+        return (list ?? []).compactMap { $0 as? [String: Any] }
     }
 
     private func makeEvent(item: [String: Any], sourceURL: URL) -> EventEnvelope? {
@@ -90,8 +85,9 @@ public struct SystemExtensionsParser: ArtifactParser {
                 ?? stringValue(item["CFBundleIdentifier"]) ?? stringValue(item["identifier"]) ?? "",
             state: stringValue(item["state"]) ?? stringValue(item["State"]) ?? stringValue(item["status"]) ?? "",
             teamID: stringValue(item["team_id"]) ?? stringValue(item["teamId"])
-                ?? stringValue(item["TeamIdentifier"]) ?? stringValue(item["team"]) ?? "",
-            category: stringValue(item["category"]) ?? stringValue(item["Category"]) ?? stringValue(item["type"]) ?? "",
+                ?? stringValue(item["teamID"]) ?? stringValue(item["TeamIdentifier"]) ?? stringValue(item["team"]) ?? "",
+            category: stringValue(item["category"]) ?? stringValue(item["Category"]) ?? categoryList(item)
+                ?? stringValue(item["type"]) ?? "",
             path: stringValue(item["path"]) ?? stringValue(item["URL"]) ?? stringValue(item["url"]) ?? ""
         )
         guard !extensionInfo.bundleID.isEmpty || !extensionInfo.path.isEmpty else { return nil }
@@ -100,7 +96,7 @@ public struct SystemExtensionsParser: ArtifactParser {
             bundleID: extensionInfo.bundleID,
             category: extensionInfo.category
         )
-        return EventEnvelope(
+        return parsedEvent(
             identity: EventEnvelope.Identity(
                 kind: eventType,
                 label: "SYSTEMEXTENSIONS"
@@ -125,8 +121,14 @@ public struct SystemExtensionsParser: ArtifactParser {
             ),
                 provenance: ArtifactRoot.pathKey(sourceURL),
                 confidence: 0.93
-            )
+            ),
+            fromFileTime: true
         )
+    }
+
+    private func categoryList(_ item: [String: Any]) -> String? {
+        let names = (item["categories"] as? [Any])?.compactMap { stringValue($0) } ?? []
+        return names.isEmpty ? nil : names.joined(separator: ",")
     }
 
     private func systemExtensionEventType(bundleID: String, category: String) -> String {

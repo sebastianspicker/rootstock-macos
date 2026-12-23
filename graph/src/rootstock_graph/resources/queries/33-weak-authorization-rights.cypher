@@ -9,7 +9,8 @@
 MATCH (ar:AuthorizationRight)
 WHERE ar.allow_root = true
    OR ar.require_authentication = false
-RETURN ar.name                    AS right_name,
+RETURN ar.hostname                AS hostname,
+       ar.name                    AS right_name,
        ar.rule                    AS rule,
        ar.allow_root              AS allow_root,
        ar.require_authentication  AS requires_auth,

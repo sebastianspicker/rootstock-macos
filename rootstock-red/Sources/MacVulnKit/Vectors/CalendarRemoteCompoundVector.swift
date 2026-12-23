@@ -12,7 +12,7 @@ public struct CalendarRemoteCompoundVector: Check {
         let b = s?.remindersPaths.count ?? 0
         guard a >= 1, b >= 1 || a >= 2 else { return [] }
         let compound = RemoteCompoundSignals(state: state)
-        guard admitsRemoteCompound(compound, primaryCount: a, secondaryCount: b) else { return [] }
+        guard compound.remote else { return [] }
         var evidence: [Evidence] = [
             Evidence(type: "calendar_reminders_compound", detail: "a=\(a) b=\(b) remote=\(compound.remote) fda=\(compound.fullDiskAccess) sensorThin=\(compound.sensorThin)"),
         ]
@@ -22,9 +22,8 @@ public struct CalendarRemoteCompoundVector: Check {
             }
         }
         evidence.append(Evidence(type: "honesty", detail: "never reads event contents or creates malicious calendar invites."))
-        let severity = compound.severity
-        return [Finding(id: Self.id, title: compound.remote ? "Calendar/Reminders automation × remote compound" : "Calendar/Reminders automation × impact compound", severity: severity, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1059", "T1546", "T1115"], remediation: [
-                "Prioritize hosts co-locating Calendar/Reminders automation with remote/FDA amplifiers",
+        return [Finding(id: Self.id, title: "Calendar/Reminders automation × remote compound", severity: .info, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1059", "T1546", "T1115"], remediation: [
+                "Prioritize hosts co-locating Calendar/Reminders automation with remote access",
                 "Use corresponding lab plans under ROE for purple validation",
                 "OPSEC: path-to-impact ranking only - not an auto-exploit chain",
             ], falsePositiveNotes: "Developer hosts may co-locate dual-use paths; rank production remote hosts first."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 27, esfExpected: ["OPEN", "EXEC", "READ"]))]

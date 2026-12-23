@@ -1,9 +1,9 @@
 import Foundation
 import RootstockCore
 
-/// Delivery / trust surface cluster: quarantine xattrs × XProtect inventory × GK+remote compound.
+/// Delivery / trust surface cluster: XProtect inventory × GK+remote compound.
 ///
-/// Research basis: PEASS download-quarantine themes; XProtect inventory; remote-access trust gaps.
+/// Research basis: XProtect inventory; remote-access trust gaps.
 /// Safety and behavior: multi-rule API-first Findings over CollectedState + local path probe; no quarantine strip,
 /// no XProtect bypass, no Gatekeeper disable tooling.
 public struct DeliveryTrustClusterCheck: Check {
@@ -17,34 +17,12 @@ public struct DeliveryTrustClusterCheck: Check {
 
     public func evaluate(state: CollectedState, context: EvaluationContext) async throws -> [Finding] {
         var findings: [Finding] = []
-        if let f = Self.quarantineHits(state: state) { findings.append(f) }
         if let f = Self.xprotectSurface() { findings.append(f) }
         if let f = Self.gatekeeperOffWithRemote(state: state) { findings.append(f) }
         return findings
     }
 
     // MARK: - Rules
-
-    /// Quarantine delivery signals from collector notes or protections notes.
-    private static func quarantineHits(state: CollectedState) -> Finding? {
-        var evidence: [Evidence] = []
-
-        let protNotes = state.protections?.notes ?? []
-        let quarantineNotes = protNotes.filter {
-            $0.localizedCaseInsensitiveContains("quarantine")
-        }
-        for note in quarantineNotes.prefix(12) {
-            evidence.append(Evidence(type: "protection_note", detail: note))
-        }
-
-        guard !evidence.isEmpty else { return nil }
-
-        return Finding(id: "\(id).quarantine_hits", title: "Delivery-trust cluster: quarantine / download-delivery signals present", severity: .low, category: .codesign, resolution: .init(evidence: Array(evidence.prefix(30)), attackTechniques: ["T1553.001", "T1204.002", "T1105"], remediation: [
-                "Inventory com.apple.quarantine xattrs on managed download paths via MDM",
-                "Do not mass-strip quarantine; prefer Gatekeeper + notarization policy",
-                "Correlate download provenance with allowlisted installers only",
-            ], falsePositiveNotes: "Legitimate user downloads commonly carry quarantine; this is surface inventory, not malware"), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 12, esfExpected: ["OPEN"]))
-    }
 
     /// Built-in XProtect definitions bundle path - inventory only (not a bypass check).
     private static func xprotectSurface() -> Finding? {

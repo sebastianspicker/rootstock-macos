@@ -8,10 +8,13 @@ import Models
 struct LaunchctlLoadedState: Sendable {
     let userLabels: Set<String>?
     let systemLabels: Set<String>?
+    /// Why a domain was not asked, when that is no failure.
+    let note: String?
 
-    init(userLabels: Set<String>? = nil, systemLabels: Set<String>? = nil) {
+    init(userLabels: Set<String>? = nil, systemLabels: Set<String>? = nil, note: String? = nil) {
         self.userLabels = userLabels
         self.systemLabels = systemLabels
+        self.note = note
     }
 
     /// Agents are looked up in the user domain, daemons in the system domain; other types are nil.
@@ -23,14 +26,24 @@ struct LaunchctlLoadedState: Sendable {
         }
     }
 
-    /// Runs each launchctl command once. Returns one message per command that failed.
-    static func collect(run: ShellCommand = ShellCommandRunner.run) -> (LaunchctlLoadedState, [String]) {
+    /// Runs each launchctl command once. Returns one message per unknown domain. As root,
+    /// `launchctl list` answers for the system domain, so user agents stay unknown.
+    static func collect(
+        effectiveUID: uid_t = geteuid(),
+        run: ShellCommand = ShellCommandRunner.run
+    ) -> (LaunchctlLoadedState, [String]) {
         var errors: [String] = []
-        let user = labels(from: run("/bin/launchctl", ["list"], Shell.defaultTimeoutSeconds),
+        var user: Set<String>?
+        var note: String?
+        if effectiveUID == 0 {
+            note = "Loaded state of user agents is unknown: launchctl list as root shows the system domain"
+        } else {
+            user = labels(from: run("/bin/launchctl", ["list"], Shell.defaultTimeoutSeconds),
                           command: "launchctl list", parser: parseList, errors: &errors)
+        }
         let system = labels(from: run("/bin/launchctl", ["print", "system"], Shell.defaultTimeoutSeconds),
                             command: "launchctl print system", parser: parsePrintServices, errors: &errors)
-        return (LaunchctlLoadedState(userLabels: user, systemLabels: system), errors)
+        return (LaunchctlLoadedState(userLabels: user, systemLabels: system, note: note), errors)
     }
 
     private static func labels(

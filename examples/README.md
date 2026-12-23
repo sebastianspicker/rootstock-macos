@@ -22,7 +22,7 @@ Use this scan to test the graph pipeline without running the collector.
 
 ### `cve-scan-export.json`
 
-This synthetic `rootstock-export.json` fixture demonstrates the version 7 CVE
+This synthetic `rootstock-export.json` fixture demonstrates the version 8 CVE
 graph export. See the [cve-scan README](../modules/cve-scan/README.md) and
 [product-family map](../docs/FAMILY.md).
 

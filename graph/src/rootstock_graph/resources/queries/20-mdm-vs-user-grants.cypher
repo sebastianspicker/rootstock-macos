@@ -8,16 +8,17 @@
 // Use case: Enterprise compliance - verify that expected apps are MDM-managed
 // and that no unexpected user-granted permissions have been added outside policy.
 //
-// MDM grants (auth_reason=4) take precedence over user grants and cannot be revoked
-// by the user via System Settings. User grants (auth_reason=1) can be revoked.
+// MDM grants ('mdm') take precedence over user grants and cannot be revoked by the
+// user via System Settings. User grants ('user_consent', 'user_set') can be revoked.
+// Apple does not document the auth_reason codes behind these names.
 
 MATCH (app:Application)-[r:HAS_TCC_GRANT {allowed: true}]->(perm:TCC_Permission)
 WITH perm.display_name AS permission,
      perm.service      AS service,
      sum(CASE WHEN r.auth_reason = 'mdm' THEN 1 ELSE 0 END) AS mdm_granted,
-     sum(CASE WHEN r.auth_reason = 'user_prompt' THEN 1 ELSE 0 END) AS user_granted,
-     sum(CASE WHEN r.auth_reason = 'entitlement' THEN 1 ELSE 0 END) AS entitlement_granted,
-     sum(CASE WHEN r.auth_reason = 'system' THEN 1 ELSE 0 END) AS system_granted,
+     sum(CASE WHEN r.auth_reason IN ['user_consent', 'user_set'] THEN 1 ELSE 0 END) AS user_granted,
+     sum(CASE WHEN r.auth_reason = 'entitled' THEN 1 ELSE 0 END) AS entitlement_granted,
+     sum(CASE WHEN r.auth_reason IN ['system_set', 'service_policy'] THEN 1 ELSE 0 END) AS system_granted,
      count(*) AS total_grants
 
 RETURN permission,

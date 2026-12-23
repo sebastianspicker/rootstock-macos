@@ -14,19 +14,13 @@ public struct DockRemoteCompoundVector: Check {
         let b = s?.recentItemsPaths.count ?? 0
         guard a >= 1, b >= 1 || a >= 2 else { return [] }
 
-        let remote =
-            state.network?.remoteLoginSSH == true
-            || state.network?.screenSharingARD == true
-        let fda = state.tcc?.fullDiskAccessLikely == true
-        let sensorThin =
-            state.esf?.clientPaths.isEmpty == true
-            || state.securityProducts.filter(\.present).isEmpty
-        guard remote || fda || sensorThin || a + b >= 3 else { return [] }
+        let compound = RemoteCompoundSignals(state: state)
+        guard compound.remote else { return [] }
 
         var evidence: [Evidence] = [
             Evidence(
                 type: "dock_persist_compound",
-                detail: "a=\(a) b=\(b) remote=\(remote) fda=\(fda) sensorThin=\(sensorThin)"
+                detail: "a=\(a) b=\(b) remote=\(compound.remote) fda=\(compound.fullDiskAccess) sensorThin=\(compound.sensorThin)"
             ),
         ]
         if let s {
@@ -36,20 +30,10 @@ public struct DockRemoteCompoundVector: Check {
         }
         evidence.append(Evidence(type: "honesty", detail: "never modifies Dock.plist or plants malicious Dock entries."))
 
-        let severity: Severity
-        if remote && fda {
-            severity = .high
-        } else if remote || fda || sensorThin {
-            severity = .medium
-        } else {
-            severity = .low
-        }
 
         return [
-            Finding(id: Self.id, title: remote
-                    ? "Dock persistence dual-use × remote compound"
-                    : "Dock persistence dual-use × impact compound", severity: severity, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1547", "T1012", "T1083"], remediation: [
-                    "Prioritize hosts co-locating Dock persistence dual-use with remote/FDA amplifiers",
+            Finding(id: Self.id, title: "Dock persistence dual-use × remote compound", severity: .info, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1547", "T1012", "T1083"], remediation: [
+                    "Prioritize hosts co-locating Dock persistence dual-use with remote access",
                     "Use corresponding lab plans under ROE for purple validation",
                     "OPSEC: path-to-impact ranking only - not an auto-exploit chain",
                 ], falsePositiveNotes: "Developer hosts may co-locate many dual-use paths; rank production remote hosts first."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 27, esfExpected: ["OPEN", "EXEC", "READ"])),

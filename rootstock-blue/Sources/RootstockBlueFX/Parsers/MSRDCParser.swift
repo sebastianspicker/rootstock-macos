@@ -37,7 +37,7 @@ public struct MSRDCParser: ArtifactParser {
         ] {
             if let url = root.firstExisting([rel]) {
                 if seen.insert(url) {
-                    events.append(contentsOf: parseFile(at: url))
+                    events.append(contentsOf: parseFile(at: url, root: root))
                 }
             }
         }
@@ -45,37 +45,29 @@ public struct MSRDCParser: ArtifactParser {
     }
 
     private func discoveredConnectionEvents(_ root: ArtifactRoot, seen: inout PathDeduper) -> [EventEnvelope] {
-        root.enumerate(matching: isConnectionFile).flatMap { url in
-            seen.insert(url) ? parseFile(at: url) : []
+        root.enumerate(matching: { isConnectionFile($0, root: root) }).flatMap { url in
+            seen.insert(url) ? parseFile(at: url, root: root) : []
         }
     }
 
-    private func isConnectionFile(_ url: URL) -> Bool {
+    private func isConnectionFile(_ url: URL, root: ArtifactRoot) -> Bool {
         let name = url.lastPathComponent
         return ["msrdc_connections.json", "rdp_connections.json", "msrdc_connections.jsonl", "com.microsoft.rdc.macos.json"].contains(name)
-            || (name == "connections.json" && url.path.lowercased().contains("rdc"))
+            || (name == "connections.json" && root.relativePath(url).lowercased().contains("rdc"))
     }
 
-    private func parseFile(at url: URL) -> [EventEnvelope] {
-        if url.pathExtension == "jsonl" {
-            return parseJSONL(at: url)
-        }
-        return ArtifactIO.jsonDictionaryEntries(
+    private func parseFile(at url: URL, root: ArtifactRoot) -> [EventEnvelope] {
+        ArtifactIO.exportEntries(
             contentsOf: url,
             nestedKeys: ["connections", "items", "hosts"],
             identityKeys: ["host", "hostname", "pc_name"]
-        ).compactMap { makeEvent(from: $0, sourceURL: url) }
+        ).compactMap { makeEvent(from: $0, sourceURL: url, root: root) }
     }
 
-    private func parseJSONL(at url: URL) -> [EventEnvelope] {
-        ArtifactIO.jsonlDictionaries(contentsOf: url)
-            .compactMap { makeEvent(from: $0, sourceURL: url) }
-    }
-
-    private func makeEvent(from item: [String: Any], sourceURL: URL) -> EventEnvelope? {
-        guard let details = connectionDetails(item, sourceURL: sourceURL) else { return nil }
+    private func makeEvent(from item: [String: Any], sourceURL: URL, root: ArtifactRoot) -> EventEnvelope? {
+        guard let details = connectionDetails(item, sourceURL: sourceURL, root: root) else { return nil }
         let risks = connectionRisks(item, host: details.host)
-        return EventEnvelope(
+        return parsedEvent(
             identity: EventEnvelope.Identity(
                 kind: "remote.rdp_connection",
                 label: "MSRDC"
@@ -94,7 +86,7 @@ public struct MSRDCParser: ArtifactParser {
         )
     }
 
-    private func connectionDetails(_ item: [String: Any], sourceURL: URL) -> ConnectionDetails? {
+    private func connectionDetails(_ item: [String: Any], sourceURL: URL, root: ArtifactRoot) -> ConnectionDetails? {
         let host = firstString(item, keys: ["host", "hostname", "pc_name", "server"])
         guard !host.isEmpty else { return nil }
         return ConnectionDetails(
@@ -102,8 +94,8 @@ public struct MSRDCParser: ArtifactParser {
             client: firstString(item, keys: ["client", "app"], fallback: "msrdc"),
             lastConnected: firstString(item, keys: ["last_connected", "timestamp", "last_used"]),
             port: firstString(item, keys: ["port"], fallback: "3389"),
-            localUser: stringish(item["local_user"]) ?? inferUser(from: sourceURL.path) ?? "",
-            eventTime: parseDate(item["last_connected"] ?? item["timestamp"] ?? item["last_used"]) ?? Date(timeIntervalSince1970: 0)
+            localUser: stringish(item["local_user"]) ?? root.user(of: sourceURL) ?? "",
+            eventTime: firstDate(item["last_connected"], item["timestamp"], item["last_used"]) ?? Date(timeIntervalSince1970: 0)
         )
     }
 
@@ -113,13 +105,12 @@ public struct MSRDCParser: ArtifactParser {
         var risks = stringish(item["risk_tags"])?.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) } ?? []
         appendUnique("remote_connection", to: &risks)
         let lower = host.lowercased()
-        if suspiciousHost(lower) { appendUnique("suspicious_host", to: &risks) }
+        if HardeningAssessment.namesSuspectHost(host) { appendUnique("suspicious_host", to: &risks) }
         if internalHost(lower) { appendUnique("internal_host", to: &risks) }
         else if lower.contains("."), !lower.hasSuffix(".local") { appendUnique("external_host", to: &risks) }
         return risks
     }
 
-    private func suspiciousHost(_ host: String) -> Bool { host.contains("evil") || host.contains("c2") || host.contains("malware") || host.hasSuffix(".evil") }
     private func internalHost(_ host: String) -> Bool { host.hasPrefix("10.") || host.hasPrefix("192.168.") || host.hasPrefix("172.") }
     private func appendUnique(_ value: String, to items: inout [String]) { if !items.contains(value) { items.append(value) } }
 

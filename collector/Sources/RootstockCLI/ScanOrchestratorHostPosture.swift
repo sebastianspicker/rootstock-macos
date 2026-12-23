@@ -131,17 +131,11 @@ extension ScanOrchestrator {
     private static func iCloudServiceStatus(
         from accounts: [[String: Any]]
     ) -> ICloudProbeResult {
-        var driveEnabled = false
-        var keychainEnabled = false
-        var sawServices = false
-        for account in accounts {
-            if let services = account["Services"] as? [String: Any] {
-                sawServices = true
-                if services["MOBILE_DOCUMENTS"] != nil { driveEnabled = true }
-                if services["KEYCHAIN_SYNC"] != nil { keychainEnabled = true }
-            }
+        let services = accounts.compactMap { account in
+            account["Services"].flatMap(iCloudServices)
         }
-        guard sawServices else {
+        let complete = services.count == accounts.count
+        guard !services.isEmpty else {
             return ICloudProbeResult(
                 signedIn: true,
                 driveEnabled: nil,
@@ -149,12 +143,41 @@ extension ScanOrchestrator {
                 error: postureError("iCloud probe could not read service sync status; Drive and Keychain posture unknown")
             )
         }
+        let drive = iCloudServiceEnabled("MOBILE_DOCUMENTS", in: services, complete: complete)
+        let keychain = iCloudServiceEnabled("KEYCHAIN_SYNC", in: services, complete: complete)
         return ICloudProbeResult(
             signedIn: true,
-            driveEnabled: driveEnabled,
-            keychainEnabled: keychainEnabled,
-            error: nil
+            driveEnabled: drive,
+            keychainEnabled: keychain,
+            error: drive != nil && keychain != nil
+                ? nil
+                : postureError("iCloud probe could not tell whether a service is enabled; its posture is unknown")
         )
+    }
+
+    /// One account's services by name, each with its `Enabled` flag. `Services` is a list of
+    /// dictionaries with `Name` and `Enabled`, or a dictionary keyed by name; nil otherwise.
+    private static func iCloudServices(_ value: Any) -> [String: Bool?]? {
+        if let list = value as? [[String: Any]] {
+            let named = list.compactMap { entry in
+                (entry["Name"] as? String).map { ($0, entry["Enabled"] as? Bool) }
+            }
+            return Dictionary(named) { first, _ in first }
+        }
+        guard let keyed = value as? [String: Any] else { return nil }
+        return keyed.mapValues { ($0 as? [String: Any])?["Enabled"] as? Bool }
+    }
+
+    /// True when any account enables the service; false only when every account could be read
+    /// and none leaves it enabled or unstated.
+    private static func iCloudServiceEnabled(
+        _ name: String,
+        in services: [[String: Bool?]],
+        complete: Bool
+    ) -> Bool? {
+        let states = services.compactMap { $0[name] }
+        if states.contains(true) { return true }
+        return complete && !states.contains(nil) ? false : nil
     }
 
     /// Under root (sudo), names the home the per-user sources were read from and the launchctl caveat.
@@ -163,9 +186,12 @@ extension ScanOrchestrator {
         home: String = AssessedUser.homePath
     ) -> CollectionError? {
         guard effectiveUID == 0 else { return nil }
-        return postureError(
-            "Running as root: per-user sources were read from \(home); "
-                + "launchctl list under sudo shows the system domain, not the user's agents"
+        return CollectionError(
+            source: "Host Posture",
+            message: "Running as root: per-user files were read from \(home). Session state is reported as unknown "
+                + "where root cannot ask for that user (launchctl list, keychain, trust settings, preferences)",
+            recoverable: true,
+            note: true
         )
     }
 

@@ -52,14 +52,16 @@ public struct ConfigProfileSideloadCollector: Collector {
             "Prefs filter excludes SystemProfiler and other non-config-profile names",
         ]
 
+        var denied: [String] = []
         let mobileconfigs = Self.discoverMobileconfigs(
             fileManager: fileManager,
             home: home,
-            notes: &notes
+            notes: &notes,
+            denied: &denied
         )
         var userPaths = mobileconfigs.paths
         var profileHints = mobileconfigs.downloadHints
-        profileHints += Self.preferenceHints(fileManager: fileManager, home: home, notes: &notes)
+        profileHints += Self.preferenceHints(fileManager: fileManager, home: home, notes: &notes, denied: &denied)
         let profileStorePresent = Self.profileStorePresent(fileManager: fileManager, notes: &notes)
 
         userPaths = Self.capped(userPaths, named: "userMobileconfigPaths", notes: &notes)
@@ -77,41 +79,33 @@ public struct ConfigProfileSideloadCollector: Collector {
         state.collectorNotes[Self.id] =
             "mobileconfigs=\(userPaths.count) hints=\(profileHints.count) "
             + "profileDb=\(profileStorePresent.map(String.init(describing:)) ?? "nil")"
+        state.recordDenied(denied, collector: Self.id)
         return state
     }
 
-    private static func discoverMobileconfigs(
+    static func discoverMobileconfigs(
         fileManager: FileManager,
         home: String,
-        notes: inout [String]
+        notes: inout [String],
+        denied: inout [String]
     ) -> (paths: [String], downloadHints: [String]) {
-        let downloads = (home as NSString).appendingPathComponent("Downloads")
         var paths: [String] = []
         var downloadHints: [String] = []
-
-        switch (fileManager.fileExists(atPath: downloads), try? fileManager.contentsOfDirectory(atPath: downloads)) {
-        case (true, let items?):
-            let names = items.filter { $0.lowercased().hasSuffix(".mobileconfig") }
-            let found = names.map { (downloads as NSString).appendingPathComponent($0) }
+        for name in ["Downloads", "Desktop", "Documents"] {
+            let directory = (home as NSString).appendingPathComponent(name)
+            let unlisted = denied.count
+            let found = DirectoryListing.names(in: directory, fileManager: fileManager, denied: &denied)
+                .filter { $0.lowercased().hasSuffix(".mobileconfig") }
+                .map { (directory as NSString).appendingPathComponent($0) }
             paths += found
-            downloadHints += found
-            notes.append("Downloads mobileconfig count=\(found.count) dir=\(downloads)")
-        case (true, nil):
-            notes.append("Downloads present but listing denied: \(downloads)")
-        case (false, _):
-            notes.append("Downloads directory absent: \(downloads)")
-        }
-
-        for directory in ["Desktop", "Documents"].map({ (home as NSString).appendingPathComponent($0) }) {
-            guard
-                fileManager.fileExists(atPath: directory),
-                let items = try? fileManager.contentsOfDirectory(atPath: directory)
-            else { continue }
-
-            for name in items where name.lowercased().hasSuffix(".mobileconfig") {
-                let path = (directory as NSString).appendingPathComponent(name)
-                paths.append(path)
-                notes.append("user_mobileconfig: \(path)")
+            if name == "Downloads" { downloadHints += found }
+            notes.append(contentsOf: found.map { "user_mobileconfig: \($0)" })
+            if denied.count > unlisted {
+                notes.append("\(name) present but listing denied: \(directory)")
+            } else if fileManager.fileExists(atPath: directory) {
+                notes.append("\(name) mobileconfig count=\(found.count) dir=\(directory)")
+            } else {
+                notes.append("\(name) directory absent: \(directory)")
             }
         }
         return (paths, downloadHints)
@@ -120,13 +114,11 @@ public struct ConfigProfileSideloadCollector: Collector {
     private static func preferenceHints(
         fileManager: FileManager,
         home: String,
-        notes: inout [String]
+        notes: inout [String],
+        denied: inout [String]
     ) -> [String] {
         let directory = (home as NSString).appendingPathComponent("Library/Preferences")
-        guard let items = try? fileManager.contentsOfDirectory(atPath: directory) else {
-            notes.append("User Preferences dir unreadable or absent")
-            return []
-        }
+        let items = DirectoryListing.names(in: directory, fileManager: fileManager, denied: &denied)
 
         let profileHints = items.filter(isConfigurationProfilePrefName)
         for name in profileHints {

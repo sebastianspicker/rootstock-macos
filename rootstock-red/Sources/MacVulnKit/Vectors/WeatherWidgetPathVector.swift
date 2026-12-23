@@ -12,8 +12,7 @@ public struct WeatherWidgetPathVector: Check {
         let b = s?.weatherContainerPaths.count ?? 0
         let c = s?.widgetServicePaths.count ?? 0
         let surface = s?.weatherSurfacePresent == true || a + b + c >= 2
-        let note = state.collectorNotes["collect.weather_widget_path"] != nil
-        guard surface || note else { return [] }
+        guard surface else { return [] }
         guard a >= 1 || b >= 1 else { return [] }
         let compound = RemoteCompoundSignals(state: state)
         var evidence: [Evidence] = [
@@ -24,12 +23,11 @@ public struct WeatherWidgetPathVector: Check {
             evidence += VectorEvidence.notes(s.notes, type: "weather_widget_path_note", limit: 4)
         }
         evidence.append(Evidence(type: "honesty", detail: "Assess never dumps weather personalization data or widget timeline contents."))
-        let severity = compound.surfaceSeverity(pathPairCount: a + b)
-        return [Finding(id: Self.id, title: compound.remote ? "Weather widget residual with remote amplifier" : "Weather / widget data residual plane", severity: severity, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1005", "T1083", "T1518"], remediation: [
+        return [Finding(id: Self.id, title: compound.remote ? "Weather widget residual with remote amplifier" : "Weather / widget data residual plane", severity: .info, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1005", "T1083", "T1518"], remediation: [
                 "Inventory and baseline Weather widget residual paths via MDM/EDR",
                 "Correlate unexpected co-presence with delivery timelines",
-                "Prioritize hosts with remote/FDA amplifiers",
+                "Prioritize hosts with remote access enabled",
                 "OPSEC: Rootstock Red never dumps weather personalization data or widget timeline contents",
-            ], falsePositiveNotes: "Stock paths often exist. Elevate multi-path co-presence with remote/FDA."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 25, esfExpected: ["OPEN", "READ", "EXEC"]))]
+            ], falsePositiveNotes: "Stock paths often exist. Only remote access raises them."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 25, esfExpected: ["OPEN", "READ", "EXEC"]))]
     }
 }

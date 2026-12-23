@@ -1,7 +1,7 @@
 id: sample.handoff_clipboard_depth
 title: Handoff / Universal Clipboard residual depth surface present
-severity: high
-description: Handoff clipboard depth markers indicate IR surface.
+severity: low
+description: Handoff clipboard depth markers indicate IR surface. Presence marker: every handoff.clipboard record matches.
 attack_techniques:
   - T1115
   - T1020

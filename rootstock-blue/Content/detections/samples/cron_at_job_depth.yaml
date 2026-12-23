@@ -1,7 +1,7 @@
 id: sample.cron_at_job_depth
 title: Cron / at job dual-use residual depth surface present
-severity: high
-description: Cron/at job depth markers indicate IR surface for purple operators.
+severity: low
+description: Cron/at job depth markers indicate IR surface for purple operators. Presence marker: every cron.at_job record matches.
 attack_techniques:
   - T1053.003
   - T1053

@@ -1,4 +1,4 @@
-"""replace_host.py - Remove earlier scans of a host before re-importing it.
+"""replace_host.py - Remove earlier scans of a host once it has been imported again.
 
 Application, Computer and TCC identity is scan-scoped (the scan_id is part of the
 node key), so re-importing a host would otherwise leave the earlier scan's graph
@@ -25,6 +25,8 @@ from collections.abc import Iterable, Mapping
 
 from neo4j import Session
 
+from ..constants import terminal_safe
+
 __all__ = [
     "add_replace_host_arg",
     "previous_scan_ids",
@@ -48,7 +50,7 @@ def add_replace_host_arg(parser) -> None:
         help=(
             "Keep earlier scans of the same Mac (hostname and hardware UUID) in the graph "
             "instead of deleting them "
-            "before this import (every finding then appears once per scan)"
+            "after this import (every finding then appears once per scan)"
         ),
     )
 
@@ -99,11 +101,11 @@ def previous_scan_ids(
     )
     same, other = split_previous_scans(result, hardware_uuid)
     for other_scan in other:
-        print(
+        message = (
             f"  Warning: keeping scan {other_scan}: hostname {hostname!r} matches but the "
-            "hardware UUID differs (another Mac with the same name)",
-            file=sys.stderr,
+            "hardware UUID differs (another Mac with the same name)"
         )
+        print(terminal_safe(message), file=sys.stderr)
     return same
 
 
@@ -117,7 +119,7 @@ def replace_host_scans(
 
     # shortcut: label-less scans touch the whole graph per import; fine for a few
     # hundred Macs, split the deletes by label once imports slow down.
-    # Relationships between global nodes (MEMBER_OF, SUDO_NOPASSWD, ACCESSIBLE_BY)
+    # Relationships between nodes that outlive a scan (MEMBER_OF, SUDO_NOPASSWD, ACCESSIBLE_BY)
     # carry the scan_id on the edge, so they are removed first.
     _delete_in_batches(
         session,
@@ -130,13 +132,25 @@ def replace_host_scans(
         """,
         scan_ids,
     )
-    return _delete_in_batches(
+    # The Computer goes last: it is what a later run finds an unfinished removal by.
+    removed = _delete_in_batches(
         session,
         """
         MATCH (n)
-        WHERE n.scan_id IN $scan_ids
+        WHERE n.scan_id IN $scan_ids AND NOT n:Computer
         WITH n LIMIT $batch_size
         DETACH DELETE n
+        RETURN count(*) AS n
+        """,
+        scan_ids,
+    )
+    return removed + _delete_in_batches(
+        session,
+        """
+        MATCH (c:Computer)
+        WHERE c.scan_id IN $scan_ids
+        WITH c LIMIT $batch_size
+        DETACH DELETE c
         RETURN count(*) AS n
         """,
         scan_ids,

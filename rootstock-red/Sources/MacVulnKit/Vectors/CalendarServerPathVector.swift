@@ -12,8 +12,7 @@ public struct CalendarServerPathVector: Check {
         let b = s?.calendarsStorePaths.count ?? 0
         let c = s?.calendarAgentPaths.count ?? 0
         let surface = s?.caldavSurfacePresent == true || a + b + c >= 2
-        let note = state.collectorNotes["collect.calendar_server_path"] != nil
-        guard surface || note else { return [] }
+        guard surface else { return [] }
         guard a >= 1 || b >= 1 else { return [] }
         let compound = RemoteCompoundSignals(state: state)
         var evidence: [Evidence] = [
@@ -24,12 +23,11 @@ public struct CalendarServerPathVector: Check {
             evidence += VectorEvidence.notes(s.notes, type: "calendar_server_path_note", limit: 4)
         }
         evidence.append(Evidence(type: "honesty", detail: "Assess never reads calendar event bodies or credentials from CalDAV stores."))
-        let severity = compound.surfaceSeverity(pathPairCount: a + b)
-        return [Finding(id: Self.id, title: compound.remote ? "Calendar CalDAV residual with remote amplifier" : "Calendar server / CalDAV residual surface", severity: severity, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1213", "T1005", "T1071"], remediation: [
+        return [Finding(id: Self.id, title: compound.remote ? "Calendar CalDAV residual with remote amplifier" : "Calendar server / CalDAV residual surface", severity: .info, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1213", "T1005", "T1071"], remediation: [
                 "Inventory and baseline Calendar CalDAV residual paths via MDM/EDR",
                 "Correlate unexpected co-presence with delivery timelines",
-                "Prioritize hosts with remote/FDA amplifiers",
+                "Prioritize hosts with remote access enabled",
                 "OPSEC: Rootstock Red never reads calendar event bodies or credentials from CalDAV stores",
-            ], falsePositiveNotes: "Stock paths often exist. Elevate multi-path co-presence with remote/FDA."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 25, esfExpected: ["OPEN", "READ", "EXEC"]))]
+            ], falsePositiveNotes: "Stock paths often exist. Only remote access raises them."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 25, esfExpected: ["OPEN", "READ", "EXEC"]))]
     }
 }

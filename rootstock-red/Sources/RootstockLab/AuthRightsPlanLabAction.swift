@@ -8,6 +8,7 @@ import RootstockCore
 public struct AuthRightsPlanLabAction: LabAction {
     public static let id = "lab.surface.auth_rights_plan"
     public static let consent = ConsentPolicy.labDefault
+    public static let parameterNames: Set<String> = ["labRoot", "rights"]
 
     public init() {}
 

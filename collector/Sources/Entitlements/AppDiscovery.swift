@@ -96,6 +96,11 @@ struct AppDiscovery {
         limits = .default
     }
 
+    init(directories: [URL], limits: AppDiscoveryLimits = .default) {
+        self.directories = directories
+        self.limits = limits
+    }
+
     /// Discover all .app bundles across configured directories.
     /// Scans the directory directly, plus one level into any subdirectories.
     func discover() -> AppDiscoveryResult {
@@ -137,7 +142,7 @@ struct AppDiscovery {
         guard let enumerator = fileManager.enumerator(
             at: dir,
             includingPropertiesForKeys: [.isDirectoryKey],
-            options: [.skipsHiddenFiles],
+            options: [],
             errorHandler: { url, error in
                 traversalErrors.append(CollectionError(
                     source: "Entitlements",
@@ -181,7 +186,8 @@ struct AppDiscovery {
                 break
             }
 
-            if item.pathExtension == "app" {
+            // `._Name.app` files are AppleDouble metadata, not bundles.
+            if item.pathExtension == "app", !isAppleDoubleFile(item) {
                 enumerator.skipDescendants()
                 candidates.append(item)
             } else if enumerator.level >= 2 {
@@ -201,6 +207,12 @@ struct AppDiscovery {
             )
         }
         return found
+    }
+
+    private func isAppleDoubleFile(_ url: URL) -> Bool {
+        var isDirectory: ObjCBool = false
+        return url.lastPathComponent.hasPrefix("._")
+            && fileManager.fileExists(atPath: url.path, isDirectory: &isDirectory) && !isDirectory.boolValue
     }
 
     private func appendDiscoveredApp(
@@ -413,18 +425,15 @@ struct AppDiscovery {
     }
 
     private func applicationName(from plist: [String: Any], resolvedURL: URL) -> String {
-        (plist["CFBundleName"] as? String)
-            ?? (plist["CFBundleDisplayName"] as? String)
+        (plist["CFBundleName"] as? String)?.nonBlank
+            ?? (plist["CFBundleDisplayName"] as? String)?.nonBlank
             ?? resolvedURL.deletingPathExtension().lastPathComponent
     }
 
     /// Detects Electron apps by checking for the Electron Framework bundle.
     private func detectElectron(contentsURL: URL) -> Bool {
-        let frameworksURL = contentsURL.appendingPathComponent("Frameworks")
-        return fileManager.fileExists(
-            atPath: frameworksURL.appendingPathComponent("Electron Framework.framework").path
-        ) || fileManager.fileExists(
-            atPath: frameworksURL.appendingPathComponent("Squirrel.framework").path
+        fileManager.fileExists(
+            atPath: contentsURL.appendingPathComponent("Frameworks/Electron Framework.framework").path
         )
     }
 }

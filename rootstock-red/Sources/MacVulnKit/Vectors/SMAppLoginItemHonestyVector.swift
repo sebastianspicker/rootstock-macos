@@ -26,10 +26,9 @@ public struct SMAppLoginItemHonestyVector: Check {
         state.loginItems?.btmStorePresent == true || state.btmStorePresent == true
     }
 
+    /// The background item store is on every Mac: evidence, but no surface of its own.
     private static func hasLoginItemSurface(_ state: CollectedState) -> Bool {
-        let paths = loginPaths(state)
-        let legacy = paths.contains { $0.localizedCaseInsensitiveContains("loginitem") || $0.localizedCaseInsensitiveContains("backgrounditems") || $0.localizedCaseInsensitiveContains("ServiceManagement") || $0.localizedCaseInsensitiveContains("LoginItems") }
-        return btmPresent(state) || !paths.isEmpty || (state.loginItems != nil && (!state.launchAgents.isEmpty || legacy))
+        !loginPaths(state).isEmpty || (state.loginItems != nil && !state.launchAgents.isEmpty)
     }
 
     private func evidence(for state: CollectedState) -> [Evidence] {
@@ -46,7 +45,9 @@ public struct SMAppLoginItemHonestyVector: Check {
 
     private static func finding(for state: CollectedState, evidence: [Evidence]) -> Finding {
         let btm = btmPresent(state), agents = state.launchAgents, paths = loginPaths(state)
-        let title = btm && !agents.isEmpty ? "Login-item / SMAppService honesty: BTM present with user LaunchAgents (\(agents.count))" : (btm ? "Login-item / SMAppService honesty: BTM store evidence present" : "Login-item path surface without confirmed BTM store (\(paths.count) paths)")
-        return Finding(id: Self.id, title: title, severity: !agents.isEmpty && btm ? .medium : .low, category: .persist, resolution: .init(evidence: evidence, attackTechniques: ["T1547.015", "T1543.001", "T1547"], remediation: ["Review System Settings → General → Login Items & Extensions for unexpected items", "Prefer SMAppService-registered apps over ad-hoc LaunchAgent drops in authorized labs", "OPSEC: treat login-item registration as high user-visibility / high OPSEC cost", "Do not claim silent persistence on modern macOS - BTM may notify the user"], falsePositiveNotes: "BTM store presence is normal after apps register background tasks. " + "Opaque BTM format is not fully decoded - path/size evidence only."), runtime: .init(confidence: btm ? .high : .low, dryRunSafe: true, opsecScore: 70, esfExpected: ["OPEN", "USER_PROMPT"], osRange: ">=13.0"))
+        let title = agents.isEmpty
+            ? "Login-item path surface (\(paths.count) paths)"
+            : "Login-item / SMAppService honesty: user LaunchAgents (\(agents.count)) beside \(paths.count) login-item paths"
+        return Finding(id: Self.id, title: title, severity: agents.isEmpty ? .info : .low, category: .persist, resolution: .init(evidence: evidence, attackTechniques: ["T1547.015", "T1543.001", "T1547"], remediation: ["Review System Settings → General → Login Items & Extensions for unexpected items", "Prefer SMAppService-registered apps over ad-hoc LaunchAgent drops in authorized labs", "OPSEC: treat login-item registration as high user-visibility / high OPSEC cost", "Do not claim silent persistence on modern macOS - BTM may notify the user"], falsePositiveNotes: "BTM store presence is normal after apps register background tasks. " + "Opaque BTM format is not fully decoded - path/size evidence only."), runtime: .init(confidence: btm ? .high : .low, dryRunSafe: true, opsecScore: 70, esfExpected: ["OPEN", "USER_PROMPT"], osRange: ">=13.0"))
     }
 }

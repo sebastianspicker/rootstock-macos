@@ -6,8 +6,8 @@ work together today.
 
 ## Core decisions
 
-The table lists DD-001 through DD-014. DD-001 through DD-008 are described
-below; DD-009 through DD-014 have separate pages.
+The table lists DD-001 through DD-015. DD-001 through DD-008 are described
+below; DD-009 through DD-015 have separate pages.
 
 | ID | Title | Status | Summary |
 |---|---|---|---|
@@ -25,6 +25,7 @@ below; DD-009 through DD-014 have separate pages.
 | DD-012 | [Installed Software CVE Matching](installed-software-cve-matching.md) | Accepted | Exact-version NVD `cpeName` lookups, client-side range re-checks, and an offline cache beside the curated registry |
 | DD-013 | [Graph Node Identity](graph-node-identity.md) | Accepted | Launch items keyed by `item_key` and XPC services by plist path instead of label |
 | DD-014 | [Offline Investigation](offline-investigation.md) | Implemented; review pending | Evidence-backed offline reports, baseline changes, explicit CVE uncertainty and coverage |
+| DD-015 | [Graph Host Identity](graph-host-identity.md) | Accepted | Accounts, launch items, files and other per-Mac nodes are keyed by Mac |
 
 ### DD-001: Collector Language Choice
 

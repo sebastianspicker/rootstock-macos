@@ -1,7 +1,7 @@
 id: sample.mail_rules_automation
 title: Mail rules / Apple Mail automation persistence surface present
-severity: high
-description: Mail rules automation markers indicate IR surface for purple operators.
+severity: low
+description: Mail rules automation markers indicate IR surface for purple operators. Presence marker: every mail.rules record matches.
 attack_techniques:
   - T1114
   - T1059

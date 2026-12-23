@@ -29,7 +29,11 @@ from neo4j import Session
 from neo4j.exceptions import Neo4jError
 
 from ..category_predicates import RISK_CATEGORY_PREDICATES
-from ..constants import ATTACKER_BUNDLE_ID
+from ..constants import ATTACKER_BUNDLE_ID, SCRIPTING_INTERPRETERS
+from .infer_recommendations_cleanup import (
+    delete_recommendation_edges,
+    delete_unused_recommendations,
+)
 from .infer_recommendations_cve import (
     create_nvd_update_recommendations,
     create_patch_recommendations,
@@ -38,6 +42,9 @@ from .infer_recommendations_inventory import RULES as _INVENTORY_RULES
 from .recommendation_rule import RecommendationRule
 
 logger = logging.getLogger(__name__)
+
+
+_INTERPRETER_IDS = ", ".join(f"'{bundle_id}'" for bundle_id in SCRIPTING_INTERPRETERS)
 
 
 # ── Recommendation definitions ───────────────────────────────────────────────
@@ -247,7 +254,7 @@ _RECOMMENDATIONS: list[RecommendationRule] = [
         "administrator to scope the PPPC payload to the specific tools that need it.",
         "high",
         ("T1548.004",),
-        RISK_CATEGORY_PREDICATES["mdm_risk"],
+        f"app.bundle_id IN [{_INTERPRETER_IDS}] AND {RISK_CATEGORY_PREDICATES['mdm_risk']}",
     ),
     # ── Host settings ───────────────────────────────────────────────────────
     RecommendationRule(
@@ -389,6 +396,7 @@ def infer(session: Session) -> int:
     total_edges = 0
     edge_failures: list[str] = []
 
+    delete_recommendation_edges(session)
     for rule in _RECOMMENDATIONS:
         _merge_recommendation_node(session, rule)
         _link_recommendation_techniques(session, rule)
@@ -418,6 +426,7 @@ def infer(session: Session) -> int:
 
     if edge_failures:
         raise RuntimeError("Recommendation edge creation failed: " + "; ".join(edge_failures))
+    delete_unused_recommendations(session, [rule.key for rule in _RECOMMENDATIONS])
     return total_edges
 
 

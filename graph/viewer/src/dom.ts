@@ -43,8 +43,6 @@ export interface ViewerDom {
   clearSearch: HTMLButtonElement;
   searchStatus: HTMLParagraphElement;
   riskSummary: HTMLDivElement;
-  evidenceCoverage: HTMLElement;
-  evidenceCoverageBar: HTMLElement;
   nodeFilters: HTMLDivElement;
   edgeFilters: HTMLDivElement;
   clearFilters: HTMLButtonElement;
@@ -156,8 +154,6 @@ export function collectDom(): ViewerDom {
     clearSearch: required("clear-search"),
     searchStatus: required("search-status"),
     riskSummary: required("risk-summary"),
-    evidenceCoverage: required("evidence-coverage"),
-    evidenceCoverageBar: required("evidence-coverage-bar"),
     nodeFilters: required("node-filters"),
     edgeFilters: required("edge-filters"),
     clearFilters: required("clear-filters"),

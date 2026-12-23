@@ -1,5 +1,5 @@
 // Name: High-Risk Applications
-// Purpose: Applications with graph-native risk_score >= 7.0 (critical level)
+// Purpose: Applications with graph-native risk_score >= 7.0 (critical starts at 7.5, so this also lists upper high)
 // Category: Red Team
 // Severity: Critical
 // Prerequisites: rootstock-graph-import-scan + rootstock-graph-infer must have run

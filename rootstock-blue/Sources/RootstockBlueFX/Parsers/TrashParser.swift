@@ -14,7 +14,9 @@ public struct TrashParser: ArtifactParser {
         let root = ArtifactRoot(source: source)
         var seen = PathDeduper()
         var events = inventoryEvents(root: root, seen: &seen)
-        events.append(contentsOf: residualTrashEvents(root: root, inventoriedNames: Set(events.compactMap { $0.fields["trash.filename"] }.filter { !$0.isEmpty }), seen: &seen))
+        // By place and user: a name listed for one user's Trash says nothing about another's.
+        let inventoried = Set(events.flatMap(inventoryKeys))
+        events.append(contentsOf: residualTrashEvents(root: root, inventoried: inventoried, seen: &seen))
         return events
     }
 
@@ -22,10 +24,10 @@ public struct TrashParser: ArtifactParser {
         let paths = ["Library/Preferences/trash_inventory.json", "Library/Logs/trash_export.jsonl", "Library/Preferences/trash_export.json"]
         var events: [EventEnvelope] = []
         for path in paths {
-            if let url = root.firstExisting([path]), seen.insert(url) { events.append(contentsOf: parseInventoryFile(at: url)) }
+            if let url = root.firstExisting([path]), seen.insert(url) { events.append(contentsOf: parseInventoryFile(at: url, root: root)) }
         }
         for url in root.enumerate(matching: isTrashInventoryFile) where seen.insert(url) {
-            events.append(contentsOf: parseInventoryFile(at: url))
+            events.append(contentsOf: parseInventoryFile(at: url, root: root))
         }
         return events
     }
@@ -34,21 +36,49 @@ public struct TrashParser: ArtifactParser {
         ["trash_inventory.json", "trash_export.json", "trash_export.jsonl"].contains(url.lastPathComponent)
     }
 
-    private func residualTrashEvents(root: ArtifactRoot, inventoriedNames: Set<String>, seen: inout PathDeduper) -> [EventEnvelope] {
+    private func residualTrashEvents(root: ArtifactRoot, inventoried: Set<String>, seen: inout PathDeduper) -> [EventEnvelope] {
         var events: [EventEnvelope] = []
-        for url in root.enumerate(matching: isResidualTrashFile) {
-            guard !inventoriedNames.contains(url.lastPathComponent) else { continue }
-            let key = "trash-file:" + relativePath(of: url, under: root)
+        for url in root.enumerate(matching: { isResidualTrashFile($0, root: root) }) {
+            let inside = relativePath(of: url, under: root)
+            let user = root.user(of: url)
+            // A name alone speaks only for a file that lies in the Trash itself.
+            let top = url.deletingLastPathComponent().lastPathComponent == ".Trash"
+            let keys = [trashKey(inside, user: user), top ? nameKey(url.lastPathComponent, user: user) : nil]
+            guard inventoried.isDisjoint(with: keys.compactMap { $0 }) else { continue }
+            let key = "trash-file:" + inside
             if seen.insert(pathKey: key), let event = makeFromTrashFile(url: url, root: root) { events.append(event) }
         }
         return events
     }
 
-    private func isResidualTrashFile(_ url: URL) -> Bool {
-        let path = url.path.lowercased()
+    private func isResidualTrashFile(_ url: URL, root: ArtifactRoot) -> Bool {
+        let path = root.relativePath(url).lowercased()
         guard path.contains("/.trash/") || path.contains("/.trashes/") else { return false }
         guard isRegularTrashFile(url) else { return false }
-        return !isTrashInventoryFile(url) && !url.lastPathComponent.hasSuffix(".jsonl") && !url.lastPathComponent.hasSuffix(".json")
+        return !isTrashInventoryFile(url)
+    }
+
+    /// A row that states no place in a Trash is known by its file name and user. One that names
+    /// a volume's Trash also stands for it when the volume is the evidence root.
+    private func inventoryKeys(_ event: EventEnvelope) -> [String] {
+        let user = event.fields[FieldTaxonomy.userName]
+        guard let key = event.fields["trash.trash_path"].flatMap({ trashKey($0, user: user) }) else {
+            return [nameKey(event.fields["trash.filename"] ?? "", user: user)].compactMap { $0 }
+        }
+        return [key] + (key.range(of: "/.Trashes/").map { [String(key[$0.lowerBound...])] } ?? [])
+    }
+
+    /// One form for the many ways to write a place: the Trash of a user from `.Trash` on,
+    /// since a home folder or `Users` folder as root leaves out what stands before it.
+    private func trashKey(_ path: String, user: String?) -> String? {
+        let inside = "/" + path.drop { $0 == "/" }
+        if let trash = inside.range(of: "/.Trash/") { return "\(user ?? "")|\(inside[trash.lowerBound...])" }
+        guard inside.contains("/.Trashes/") else { return nil }
+        return inside.replacingOccurrences(of: "/System/Volumes/Data/", with: "/")
+    }
+
+    private func nameKey(_ name: String, user: String?) -> String? {
+        user.flatMap { name.isEmpty ? nil : "\($0)|name|\(name)" }
     }
 
     private func isRegularTrashFile(_ url: URL) -> Bool {
@@ -56,18 +86,18 @@ public struct TrashParser: ArtifactParser {
         return FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) && !isDirectory.boolValue
     }
 
-    private func parseInventoryFile(at url: URL) -> [EventEnvelope] {
+    private func parseInventoryFile(at url: URL, root: ArtifactRoot) -> [EventEnvelope] {
         if url.pathExtension == "jsonl" || url.lastPathComponent.hasSuffix(".jsonl") {
-            return ArtifactIO.jsonlDictionaries(contentsOf: url).compactMap { makeEvent(from: $0, sourceURL: url) }
+            return ArtifactIO.jsonlDictionaries(contentsOf: url).compactMap { makeEvent(from: $0, sourceURL: url, root: root) }
         }
         guard let obj = ArtifactIO.jsonObject(contentsOf: url) else { return [] }
 
         let entries = ArtifactIO.dictionaryEntries(
             from: obj,
             nestedKeys: ["items", "trash", "entries"],
-            identityKeys: ["filename", "original_path"]
+            identityKeys: ["filename", "original_path"], of: url
         )
-        return entries.compactMap { makeEvent(from: $0, sourceURL: url) }
+        return entries.compactMap { makeEvent(from: $0, sourceURL: url, root: root) }
     }
 
     private func makeFromTrashFile(url: URL, root: ArtifactRoot) -> EventEnvelope? {
@@ -81,7 +111,7 @@ public struct TrashParser: ArtifactParser {
                 "original_path": "",
             ],
             sourceURL: url,
-            imageRoot: root
+            root: root
         )
     }
 
@@ -96,32 +126,32 @@ public struct TrashParser: ArtifactParser {
     private func makeEvent(
         from item: [String: Any],
         sourceURL: URL,
-        imageRoot: ArtifactRoot? = nil
+        root: ArtifactRoot
     ) -> EventEnvelope? {
-        guard let details = trashDetails(item: item, sourceURL: sourceURL, imageRoot: imageRoot) else { return nil }
-        let fields = trashFields(item: item, details: details, sourceURL: sourceURL)
+        guard let details = trashDetails(item: item, sourceURL: sourceURL, root: root) else { return nil }
+        let fields = trashFields(item: item, details: details, sourceURL: sourceURL, root: root)
         let refs = trashReferences(filename: details.filename, original: details.original, trashPath: details.trashPath)
         return trashEnvelope(item: item, sourceURL: sourceURL, details: details, fields: fields, references: refs)
     }
 
-    private func trashDetails(item: [String: Any], sourceURL: URL, imageRoot: ArtifactRoot?) -> TrashDetails? {
-        let filename = stringish(item["filename"]) ?? stringish(item["name"]) ?? stringish(item["item"]) ?? ""
+    private func trashDetails(item: [String: Any], sourceURL: URL, root: ArtifactRoot) -> TrashDetails? {
         let original = stringish(item["original_path"]) ?? stringish(item["originalPath"]) ?? stringish(item["where_from"]) ?? ""
-        let trashPath = normalizedTrashPath(item: item, sourceURL: sourceURL, imageRoot: imageRoot)
+        let filename = stringish(item["filename"]) ?? stringish(item["name"]) ?? stringish(item["item"])
+            ?? original.split(separator: "/").last.map(String.init) ?? ""
+        let trashPath = normalizedTrashPath(item: item, sourceURL: sourceURL, root: root)
         guard !filename.isEmpty || !original.isEmpty || trashPath.lowercased().contains(".trash") else { return nil }
         let deletedAt = stringish(item["deleted_at"]) ?? stringish(item["deletion_date"]) ?? stringish(item["timestamp"]) ?? ""
         return TrashDetails(filename: filename, original: original, trashPath: trashPath, deletedAt: deletedAt, risk: trashRiskTags(item: item, filename: filename, original: original))
     }
 
-    private func normalizedTrashPath(item: [String: Any], sourceURL: URL, imageRoot: ArtifactRoot?) -> String {
+    private func normalizedTrashPath(item: [String: Any], sourceURL: URL, root: ArtifactRoot) -> String {
         let path = stringish(item["trash_path"]) ?? stringish(item["path"]) ?? ""
         if !path.isEmpty { return imageRelativePath(path) }
-        if let imageRoot { return relativePath(of: sourceURL, under: imageRoot) }
-        return imageRelativePath(ArtifactRoot.pathKey(sourceURL))
+        return relativePath(of: sourceURL, under: root)
     }
 
     private func trashEnvelope(item: [String: Any], sourceURL: URL, details: TrashDetails, fields: [String: String], references: [EntityID]) -> EventEnvelope {
-        EventEnvelope(identity: EventEnvelope.Identity(kind: "filesystem.trash", label: "TRASH"), capture: EventEnvelope.Capture(source: .parser, eventTime: parseDate(item["deleted_at"] ?? item["deletion_date"] ?? item["timestamp"]) ?? Date(timeIntervalSince1970: 0), collectedAt: Date()), payload: EventEnvelope.Payload(entityRefs: references, properties: fields, provenance: ArtifactRoot.pathKey(sourceURL), confidence: 0.9))
+        parsedEvent(identity: EventEnvelope.Identity(kind: "filesystem.trash", label: "TRASH"), capture: EventEnvelope.Capture(source: .parser, eventTime: firstDate(item["deleted_at"], item["deletion_date"], item["timestamp"]) ?? Date(timeIntervalSince1970: 0), collectedAt: Date()), payload: EventEnvelope.Payload(entityRefs: references, properties: fields, provenance: ArtifactRoot.pathKey(sourceURL), confidence: 0.9))
     }
 
     private func trashRiskTags(item: [String: Any], filename: String, original: String) -> [String] {
@@ -150,7 +180,7 @@ public struct TrashParser: ArtifactParser {
     }
 
     private func hasSuspiciousMarker(name: String, origin: String) -> Bool {
-        ["evil", "payload", "implant"].contains(where: name.contains) || origin.contains("evil")
+        namesSuspectWord(name, ["evil", "payload", "implant"]) || namesSuspectWord(origin, ["evil"])
     }
 
     private func hasTransientOrigin(_ origin: String) -> Bool {
@@ -158,7 +188,7 @@ public struct TrashParser: ArtifactParser {
     }
 
     private func isExecutable(item: [String: Any], name: String) -> Bool {
-        boolish(item["executable"]) == true || (!name.contains(".") && ["agent", "implant", "payload"].contains(where: name.contains))
+        boolish(item["executable"]) == true || (!name.contains(".") && namesSuspectWord(name, ["agent", "implant", "payload"]))
     }
 
     private func appendRiskTags(_ additions: [String], to tags: inout [String]) {
@@ -167,7 +197,7 @@ public struct TrashParser: ArtifactParser {
         }
     }
 
-    private func trashFields(item: [String: Any], details: TrashDetails, sourceURL: URL) -> [String: String] {
+    private func trashFields(item: [String: Any], details: TrashDetails, sourceURL: URL, root: ArtifactRoot) -> [String: String] {
         var fields = [
             "trash.filename": details.filename, "trash.original_path": details.original,
             "trash.trash_path": details.trashPath, "trash.deleted_at": details.deletedAt,
@@ -175,8 +205,8 @@ public struct TrashParser: ArtifactParser {
         ]
         if !details.risk.isEmpty { fields["trash.risk_tags"] = details.risk.joined(separator: ",") }
         if let size = stringish(item["size_bytes"]) ?? stringish(item["size"]) { fields["trash.size_bytes"] = size }
-        if let user = inferUser(from: details.trashPath.isEmpty ? details.original : details.trashPath)
-            ?? inferUser(from: details.original) ?? inferUser(from: ArtifactRoot.pathKey(sourceURL)) {
+        // The Trash it lies in, then whose export lists it; the original may be another's file.
+        if let user = inferUser(from: details.trashPath) ?? root.user(of: sourceURL) ?? inferUser(from: details.original) {
             fields[FieldTaxonomy.userName] = user
         }
         return fields

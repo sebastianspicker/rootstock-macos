@@ -68,6 +68,7 @@ public struct GatekeeperTrustGapVector: Check {
                     + "dangerousEntSamples=\(dangerousEnt.count) injectCompound=\(inject)"
             ),
         ]
+        evidence += AppSampleEvidence.coverage(state)
         if let notes = state.protections?.notes {
             evidence.append(contentsOf: notes.prefix(8).map { Evidence(type: "prot_note", detail: $0) })
         }
@@ -101,7 +102,8 @@ public struct GatekeeperTrustGapVector: Check {
             severity = .high
             title = "Trust-chain gap: Gatekeeper off with weak codesign/inject surface"
         } else if gkOff {
-            severity = .medium
+            // ProtectionsWeakVector rates Gatekeeper being off on its own.
+            severity = .info
             title = "Trust-chain gap: Gatekeeper disabled"
         } else if !unsigned.isEmpty && inject {
             severity = .medium

@@ -8,6 +8,7 @@ import RootstockCore
 public struct TCCGraphPlanLabAction: LabAction {
     public static let id = "lab.surface.tcc_graph_plan"
     public static let consent = ConsentPolicy.labDefault
+    public static let parameterNames: Set<String> = ["labRoot", "domains"]
 
     public init() {}
 

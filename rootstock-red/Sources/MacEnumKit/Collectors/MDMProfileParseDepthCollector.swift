@@ -45,23 +45,25 @@ public struct MDMProfileParseDepthCollector: Collector {
             "MDM profile parse depth: shallow PayloadType inventory only - never dumps secrets, never installs profiles",
         ]
 
-        let candidates = discoverProfiles(fm, notes: &notes)
+        var denied: [String] = []
+        let candidates = discoverProfiles(fm, notes: &notes, denied: &denied)
         let evidence = profileEvidence(candidates, fm: fm, notes: &notes)
-        return collectedState(evidence: evidence, notes: notes)
+        var state = collectedState(evidence: evidence, notes: notes)
+        state.recordDenied(denied, collector: Self.id)
+        return state
     }
 
-    private func discoverProfiles(_ fm: FileManager, notes: inout [String]) -> [String] {
+    private func discoverProfiles(_ fm: FileManager, notes: inout [String], denied: inout [String]) -> [String] {
         var candidates: [String] = []
         for root in Self.searchRoots where fm.fileExists(atPath: root) {
-            candidates.append(contentsOf: mobileConfigPaths(in: root, fm: fm))
+            candidates.append(contentsOf: mobileConfigPaths(in: root, fm: fm, denied: &denied))
             recordProfileRoot(root, notes: &notes)
         }
         return Array(Set(candidates)).sorted().prefix(12).map { $0 }
     }
 
-    private func mobileConfigPaths(in root: String, fm: FileManager) -> [String] {
-        guard let entries = try? fm.contentsOfDirectory(atPath: root) else { return [] }
-        return entries
+    private func mobileConfigPaths(in root: String, fm: FileManager, denied: inout [String]) -> [String] {
+        DirectoryListing.names(in: root, fileManager: fm, denied: &denied)
             .filter { $0.lowercased().hasSuffix(".mobileconfig") }
             .map { (root as NSString).appendingPathComponent($0) }
     }

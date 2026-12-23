@@ -16,7 +16,12 @@ struct KeychainScanner {
         ]
     }
 
+    var invokingUser = SudoSession.invokingUser()
+
     func scan() -> (items: [KeychainItem], errors: [String]) {
+        if let invokingUser {
+            return ([], [SudoSession.notCollected("Keychain items", for: invokingUser)])
+        }
         var items: [KeychainItem] = []
         var errors: [String] = []
 

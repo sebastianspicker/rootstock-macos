@@ -25,7 +25,8 @@ reduce both the work done and the evidence collected.
 
 ## Output files
 
-The script writes scans and timing logs under `/tmp/rootstock-bench-*` and
+The script creates a new private folder `rootstock-bench.*` in `$TMPDIR` for
+every start, writes the scans and timing logs there, and prints its path. It
 appends a Markdown result table to `docs/private/benchmark-results.md`. To
 change the table destination:
 
@@ -33,10 +34,10 @@ change the table destination:
 BENCHMARK_OUTPUT=/private/path/benchmark-results.md bash collector/scripts/benchmark.sh
 ```
 
-`BENCHMARK_OUTPUT` does not change the scan and timing-log paths. The collector
-refuses to overwrite an existing scan, so inspect and move previous benchmark
-files before repeating a run. Protect all output: it can reveal hostnames,
-applications, permissions, and local performance data.
+`BENCHMARK_OUTPUT` does not change the folder for scans and timing logs. The
+script does not remove that folder; delete it when you no longer need it.
+Protect all output: it can reveal hostnames, applications, permissions, and
+local performance data.
 
 ## Performance goals
 

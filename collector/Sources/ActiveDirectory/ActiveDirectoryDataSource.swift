@@ -90,25 +90,26 @@ public struct ActiveDirectoryDataSource: DataSource {
                 .trimmingCharacters(in: .whitespaces)
             let value = trimmed[eqRange.upperBound...]
                 .trimmingCharacters(in: .whitespaces)
-            guard !value.isEmpty else { continue }
-            values[key] = value
+            // An option that was never configured prints as "not set".
+            guard !value.isEmpty, value.lowercased() != "not set" else { continue }
+            values[key.lowercased()] = value
         }
 
         // If there's no "Active Directory Domain" or "Active Directory Forest",
         // the Mac is not bound.
-        guard values["Active Directory Domain"] != nil || values["Active Directory Forest"] != nil else {
+        guard values["active directory domain"] != nil || values["active directory forest"] != nil else {
             return ADBinding(isBound: false)
         }
 
-        let groupMappings = parseGroupMappings(values["Allowed admin groups"])
+        let groupMappings = parseGroupMappings(values["allowed admin groups"])
 
         return ADBinding(
             isBound: true,
-            realm: values["Active Directory Domain"],
-            forest: values["Active Directory Forest"],
-            computerAccount: values["Computer Account"],
-            organizationalUnit: values["Organizational Unit"],
-            preferredDC: values["Preferred Domain Controller"],
+            realm: values["active directory domain"],
+            forest: values["active directory forest"],
+            computerAccount: values["computer account"],
+            organizationalUnit: values["organizational unit"],
+            preferredDC: values["preferred domain controller"],
             groupMappings: groupMappings
         )
     }

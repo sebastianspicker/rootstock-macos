@@ -1,7 +1,7 @@
 id: sample.imessage_path_plane
 title: iMessage / Messages path collection plane surface present
-severity: high
-description: iMessage path plane markers indicate IR surface.
+severity: low
+description: iMessage path plane markers indicate IR surface. Presence marker: every imessage.path record matches.
 attack_techniques:
   - T1114
   - T1005

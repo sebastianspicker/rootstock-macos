@@ -3,6 +3,7 @@ import Models
 import HostCommand
 import RootstockMacFacts
 import LaunchdPlists
+import FileACLInspection
 
 /// Enumerates all persistence mechanisms on the system.
 ///
@@ -10,7 +11,7 @@ import LaunchdPlists
 ///   • LaunchDaemons: /System/Library/LaunchDaemons/, /Library/LaunchDaemons/
 ///   • LaunchAgents:  /Library/LaunchAgents/, ~/Library/LaunchAgents/
 ///   • App-embedded:  <App>.app/Contents/Library/{LaunchAgents,LaunchDaemons,LoginItems}
-///   • Login Items:   ~/Library/Application Support/com.apple.backgroundtaskmanagementagent/backgrounditems.btm
+///   • Login Items:   `sfltool dumpbtm`, with the legacy backgrounditems.btm as a fallback
 ///   • Login hooks:   LoginHook / LogoutHook in com.apple.loginwindow preferences
 ///   • Cron jobs:     /etc/crontab, /var/at/tabs/<user>
 ///
@@ -46,41 +47,56 @@ public struct PersistenceDataSource: DataSource {
     public func collect() async -> DataSourceResult {
         var items: [LaunchItem] = []
         var errors: [CollectionError] = []
+        let writability = WritabilityInspector()
 
         let (loadedState, launchctlErrors) = LaunchctlLoadedState.collect()
         appendRecoverableErrors(launchctlErrors, to: &errors)
+        var notes = [loadedState.note].compactMap { $0 }
 
         // 1. LaunchDaemons
         for dir in Self.daemonDirs {
             let (entries, errs) = parseLaunchdDirectory(at: dir)
-            items += entries.map { launchItemFrom($0, type: .daemon, loadedState: loadedState) }
+            items += entries.map {
+                launchItemFrom($0, type: .daemon, loadedState: loadedState, writability: writability)
+            }
             appendRecoverableErrors(errs, to: &errors)
         }
 
         // 2. LaunchAgents
         for dir in Self.agentDirs {
             let (entries, errs) = parseLaunchdDirectory(at: dir)
-            items += entries.map { launchItemFrom($0, type: .agent, loadedState: loadedState) }
+            items += entries.map {
+                launchItemFrom($0, type: .agent, loadedState: loadedState, writability: writability)
+            }
             appendRecoverableErrors(errs, to: &errors)
         }
 
         // 3. Launchd jobs and login items embedded in application bundles
-        let (embeddedItems, embeddedErrors) = collectEmbeddedItems(loadedState: loadedState)
+        let (embeddedItems, embeddedErrors) = collectEmbeddedItems(
+            loadedState: loadedState, writability: writability
+        )
         items += embeddedItems
         appendRecoverableErrors(embeddedErrors, to: &errors)
 
         // 4. Login Items (BTM database)
-        let (loginItems, loginErrors) = collectLoginItems()
-        items += loginItems.map { withProgramFacts($0, plistModified: nil) }
+        let (loginItems, loginErrors) = collectLoginItems(note: { notes.append($0) })
+        items += loginItems.map { withProgramFacts($0, plistModified: nil, writability: writability) }
         appendRecoverableErrors(loginErrors, to: &errors)
 
         // 5. Login hooks
-        items += collectLoginHooks()
+        items += collectLoginHooks(writability: writability)
 
         // 6. Cron jobs
         let (cronItems, cronErrors) = collectCronJobs()
-        items += cronItems.map { withProgramFacts($0, plistModified: FileTimestamp.modified(path: $0.path)) }
+        items += cronItems.map {
+            withProgramFacts($0, plistModified: FileTimestamp.modified(path: $0.path), writability: writability)
+        }
         appendRecoverableErrors(cronErrors, to: &errors)
+        appendRecoverableErrors(writability.errors, to: &errors)
+
+        errors += notes.map {
+            CollectionError(source: name, message: $0, recoverable: true, note: true)
+        }
 
         return DataSourceResult(nodes: items, errors: errors)
     }
@@ -104,7 +120,8 @@ public struct PersistenceDataSource: DataSource {
         _ entry: LaunchdPlistParser.ParsedEntry,
         type: LaunchItem.ItemType,
         loadedState: LaunchctlLoadedState,
-        bundlePath: String? = nil
+        bundlePath: String? = nil,
+        writability: WritabilityInspector = WritabilityInspector()
     ) -> LaunchItem {
         let facts = ProgramFacts(program: entry.program)
         return LaunchItem(
@@ -114,7 +131,10 @@ public struct PersistenceDataSource: DataSource {
             program: entry.program,
             runAtLoad: entry.runAtLoad,
             user: entry.user,
-            ownership: ownership(plistPath: entry.plistPath, program: entry.program),
+            ownership: ownership(
+                plistPath: entry.plistPath, program: entry.program,
+                type: type, user: entry.user, writability: writability
+            ),
             details: LaunchItem.Details(
                 programArguments: entry.programArguments,
                 environmentVariableNames: entry.environmentVariableNames,
@@ -133,21 +153,37 @@ public struct PersistenceDataSource: DataSource {
     }
 
     /// Ownership and signing identity of a configuration file and the program it starts.
-    func ownership(plistPath: String, program: String?) -> LaunchItem.Ownership {
-        let plistOwnership = fileOwnership(at: plistPath)
+    func ownership(
+        plistPath: String,
+        program: String?,
+        type: LaunchItem.ItemType,
+        user: String?,
+        writability: WritabilityInspector
+    ) -> LaunchItem.Ownership {
+        let plist = writability.assess(plistPath, expectedOwner: Self.expectedConfigurationOwner(plistPath, type: type, assessedUser: Self.assessedUser))
         // A relative program would be probed against the collector's working directory.
         let program = program.flatMap { $0.hasPrefix("/") ? $0 : nil }
-        let programOwnership = program.map { fileOwnership(at: $0) }
+        var programOwner: String?
+        var programWritable = false
+        if let program {
+            let expected = Self.expectedProgramOwner(
+                program, plistPath: plistPath, type: type, user: user, assessedUser: Self.assessedUser
+            )
+            let assessment = writability.assess(program, expectedOwner: expected)
+            programOwner = assessment?.owner
+            programWritable = assessment?.writableByNonRoot == true
+                || writability.canBeReplaced(program, expectedOwner: expected)
+        }
         // Apple's own launchd jobs under /System carry no team identifier and never
         // belong to a third-party app, so only other plists are worth a signature read.
         let identity: ProgramSigningIdentity.Identity? = plistPath.hasPrefix("/System/")
             ? nil
             : program.flatMap { signingIdentity.identity(forProgramAt: $0) }
         return LaunchItem.Ownership(
-            plistOwner: plistOwnership.owner,
-            programOwner: programOwnership?.owner,
-            plistWritableByNonRoot: plistOwnership.writableByNonRoot,
-            programWritableByNonRoot: programOwnership?.writableByNonRoot ?? false,
+            plistOwner: plist?.owner,
+            programOwner: programOwner,
+            plistWritableByNonRoot: plist?.writableByNonRoot ?? false,
+            programWritableByNonRoot: programWritable,
             programTeamId: identity?.teamId,
             programSigningId: identity?.signingId
         )
@@ -171,8 +207,12 @@ public struct PersistenceDataSource: DataSource {
         }
     }
 
-    /// Copy of `item` with program existence, digest and source modification time filled in.
-    private func withProgramFacts(_ item: LaunchItem, plistModified: String?) -> LaunchItem {
+    /// Copy of `item` with ownership, program existence, digest and source modification time.
+    func withProgramFacts(
+        _ item: LaunchItem,
+        plistModified: String?,
+        writability: WritabilityInspector
+    ) -> LaunchItem {
         let facts = ProgramFacts(program: item.program)
         return LaunchItem(
             label: item.label,
@@ -181,16 +221,13 @@ public struct PersistenceDataSource: DataSource {
             program: item.program,
             runAtLoad: item.runAtLoad,
             user: item.user,
-            ownership: LaunchItem.Ownership(
-                plistOwner: item.plistOwner,
-                programOwner: item.programOwner,
-                plistWritableByNonRoot: item.plistWritableByNonRoot,
-                programWritableByNonRoot: item.programWritableByNonRoot,
-                programTeamId: item.programTeamId,
-                programSigningId: item.programSigningId
+            ownership: ownership(
+                plistPath: item.path, program: item.program,
+                type: item.type, user: item.user, writability: writability
             ),
             details: LaunchItem.Details(
                 programArguments: item.programArguments,
+                disabled: item.disabled,
                 programExists: facts.exists,
                 programSha256: facts.sha256,
                 plistModified: plistModified
@@ -198,195 +235,52 @@ public struct PersistenceDataSource: DataSource {
         )
     }
 
-    // MARK: - File ownership
+    // MARK: - Expected owners
 
-    struct FileOwnership {
-        let owner: String?
-        let writableByNonRoot: Bool
-    }
-
-    private static let rootEquivalentGroups: Set<String> = ["wheel", "daemon"]
-
-    private func fileOwnership(at path: String) -> FileOwnership {
-        let fm = FileManager.default
-        guard let attrs = try? fm.attributesOfItem(atPath: path) else {
-            return FileOwnership(owner: nil, writableByNonRoot: false)
-        }
-        return Self.fileOwnership(
-            owner: attrs[.ownerAccountName] as? String,
-            group: attrs[.groupOwnerAccountName] as? String,
-            posix: (attrs[.posixPermissions] as? Int) ?? 0
-        )
-    }
-
-    static func fileOwnership(owner: String?, group: String?, posix: Int) -> FileOwnership {
-        // Other-writable (0o002) is always non-root writable.
-        // Group-writable (0o020) only counts if the group is not root-equivalent.
-        let otherWritable = (posix & 0o002) != 0
-        let groupWritable = (posix & 0o020) != 0
-            && !rootEquivalentGroups.contains(group ?? "wheel")
-        // A non-root owner with the owner write bit can rewrite the file (same rule as FileACLInspector).
-        let ownerWritable = owner != nil && owner != "root" && (posix & 0o200) != 0
-        return FileOwnership(owner: owner, writableByNonRoot: otherWritable || groupWritable || ownerWritable)
-    }
-
-    // MARK: - Login Items (BTM)
-
-    /// The BackgroundItems store grows with every registered item; a few MiB is normal.
-    static let maximumBTMBytes = 16 * 1024 * 1024
-
-    private func collectLoginItems() -> ([LaunchItem], [String]) {
-        let btmPath = AssessedUser.homePath + "/" + MacSecurityPaths.backgroundItemsBTMRelative
-
-        let fm = FileManager.default
-        guard fm.fileExists(atPath: btmPath) else {
-            // No BTM file - try sfltool fallback (Sequoia+)
-            return collectLoginItemsViaSfltool()
-        }
-        guard let data = try? BoundedFileReader.read(path: btmPath, limit: Self.maximumBTMBytes) else {
-            return collectLoginItemsViaSfltool()
-        }
-
-        // BTM is a binary plist on older macOS; attempt plist deserialization
-        guard let plist = Shell.parsePlistDict(from: data) else {
-            // BTM format on newer macOS is a custom binary - fall back to sfltool
-            let (sfltoolItems, sfltoolErrors) = collectLoginItemsViaSfltool()
-            if sfltoolItems.isEmpty {
-                return ([], ["BTM file format not parseable as plist (newer macOS): \(btmPath)"] + sfltoolErrors)
-            }
-            return (sfltoolItems, sfltoolErrors)
-        }
-
-        // Extract login items from whatever structure we find
-        var items: [LaunchItem] = []
-        extractLoginItemsFromPlist(plist, path: btmPath, into: &items)
-        return (items, [])
-    }
-
-    private func collectLoginItemsViaSfltool() -> ([LaunchItem], [String]) {
-        let outcome = Shell.execute(
-            "/usr/bin/sfltool",
-            ["dumpbtm"],
-            timeoutSeconds: 5
-        )
-        guard case .success(let result) = outcome else {
-            return (
-                [],
-                ["sfltool dumpbtm failed: \(outcome.failureDescription ?? "command failure")"]
-            )
-        }
-        return (Self.parseSfltoolOutput(result.stdout), [])
-    }
-
-    /// Parse `sfltool dumpbtm` output to extract login items.
-    /// Format is semi-structured text with entries like:
-    ///   Type: login item
-    ///   Name: AppName
-    ///   Identifier: com.example.app
-    ///   URL: file:///Applications/App.app
-    ///   Developer: TeamID
-    internal static func parseSfltoolOutput(_ output: String) -> [LaunchItem] {
-        var items: [LaunchItem] = []
-        var record = SfltoolRecord()
-
-        for line in output.split(separator: "\n", omittingEmptySubsequences: false) {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-
-            if isSfltoolRecordSeparator(trimmed) {
-                appendSfltoolItem(from: record, into: &items)
-                record.reset()
-                continue
-            }
-
-            record.apply(trimmed)
-        }
-
-        appendSfltoolItem(from: record, into: &items)
-        return items
-    }
-
-    private static func isSfltoolRecordSeparator(_ line: String) -> Bool {
-        line.isEmpty || line.hasPrefix("===") || line.hasPrefix("---")
-    }
-
-    private static func appendSfltoolItem(
-        from record: SfltoolRecord,
-        into items: inout [LaunchItem]
-    ) {
-        guard let item = record.launchItem() else { return }
-        items.append(item)
-    }
-
-    private struct SfltoolRecord {
-        var identifier: String?
-        var url: String?
-        var type: String?
-
-        mutating func reset() {
-            identifier = nil
-            url = nil
-            type = nil
-        }
-
-        mutating func apply(_ line: String) {
-            if let value = Self.value(in: line, after: "Identifier:") {
-                identifier = value
-            } else if let value = Self.value(in: line, after: "URL:") {
-                url = value
-            } else if let value = Self.value(in: line, after: "Type:") {
-                type = value.lowercased()
-            }
-        }
-
-        func launchItem() -> LaunchItem? {
-            guard let identifier, let path = resolvedPath() else { return nil }
-            return LaunchItem(
-                label: identifier,
-                path: path,
-                type: type == "login item" ? .loginItem : .agent,
-                program: path,
-                runAtLoad: true,
-                user: nil
-            )
-        }
-
-        private func resolvedPath() -> String? {
-            guard let url else { return nil }
-            guard url.hasPrefix("file://") else { return url }
-            return URL(string: url)?.path
-        }
-
-        private static func value(in line: String, after marker: String) -> String? {
-            guard let range = line.range(of: marker) else { return nil }
-            return String(line[range.upperBound...]).trimmingCharacters(in: .whitespaces)
+    /// Whether launchd, loginwindow or cron starts the program as root.
+    static func runsAsRoot(type: LaunchItem.ItemType, user: String?) -> Bool {
+        switch type {
+        case .loginHook: true
+        case .daemon: user == nil || user == "root"
+        case .cron: user == "root"
+        case .agent, .loginItem: false
         }
     }
 
-    private func extractLoginItemsFromPlist(
-        _ plist: [String: Any],
-        path: String,
-        into items: inout [LaunchItem]
-    ) {
-        // Common keys found in BTM / legacy login item plists
-        for key in ["Items", "LoginItems", "SMLoginItems"] {
-            if let array = plist[key] as? [[String: Any]] {
-                for (i, item) in array.enumerated() {
-                    let label = (item["BundleIdentifier"] as? String)
-                        ?? (item["Name"] as? String)
-                        ?? "login_item.\(i)"
-                    let program = item["Path"] as? String
-                        ?? item["ExecutablePath"] as? String
-                    items.append(LaunchItem(
-                        label: label,
-                        path: path,
-                        type: .loginItem,
-                        program: program,
-                        runAtLoad: true,
-                        user: nil
-                    ))
-                }
-            }
+    /// The user whose login items and per-user jobs are collected.
+    static let assessedUser: String = {
+        let attributes = try? FileManager.default.attributesOfItem(atPath: AssessedUser.homePath)
+        return attributes?[.ownerAccountName] as? String ?? NSUserName()
+    }()
+
+    /// Login items, and agents shipped inside an app, run for the user who registered them.
+    private static func runsForAssessedUser(_ plistPath: String, type: LaunchItem.ItemType) -> Bool {
+        type == .loginItem || (type == .agent && plistPath.contains(".app/Contents/"))
+    }
+
+    /// A user's crontab belongs to that user, a login item to the assessed user; everything
+    /// else is judged by where it lies.
+    static func expectedConfigurationOwner(
+        _ path: String, type: LaunchItem.ItemType, assessedUser: String
+    ) -> String {
+        if path.hasPrefix("/var/at/tabs/") { return (path as NSString).lastPathComponent }
+        if runsForAssessedUser(path, type: type) { return assessedUser }
+        return FileACLInspector.expectedOwner(of: path)
+    }
+
+    /// The account that may own a program without this being a weakness: the one the job
+    /// runs as.
+    static func expectedProgramOwner(
+        _ path: String, plistPath: String, type: LaunchItem.ItemType, user: String?, assessedUser: String
+    ) -> String {
+        if runsAsRoot(type: type, user: user) { return "root" }
+        if let user { return user }
+        if type == .agent || type == .loginItem {
+            let homeOwner = FileACLInspector.expectedOwner(of: plistPath)
+            if homeOwner != "root" { return homeOwner }
+            if runsForAssessedUser(plistPath, type: type) { return assessedUser }
         }
+        return FileACLInspector.expectedOwner(of: path)
     }
 
     // MARK: - Cron jobs

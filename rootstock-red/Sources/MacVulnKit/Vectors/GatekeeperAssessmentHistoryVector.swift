@@ -12,8 +12,7 @@ public struct GatekeeperAssessmentHistoryVector: Check {
         let b = s?.assessmentDbPaths.count ?? 0
         let c = s?.spctlToolPaths.count ?? 0
         let surface = s?.assessmentSurfacePresent == true || a + b + c >= 2
-        let note = state.collectorNotes["collect.gatekeeper_assessment_history"] != nil
-        guard surface || note else { return [] }
+        guard surface else { return [] }
         guard a >= 1 || b >= 1 else { return [] }
         let compound = RemoteCompoundSignals(state: state)
         var evidence: [Evidence] = [
@@ -24,12 +23,11 @@ public struct GatekeeperAssessmentHistoryVector: Check {
             evidence += VectorEvidence.notes(s.notes, type: "gk_assessment_note", limit: 6)
         }
         evidence.append(Evidence(type: "honesty", detail: "Assess never clears Gatekeeper assessments or disables syspolicyd."))
-        let severity = compound.surfaceSeverity(pathPairCount: a + b)
-        return [Finding(id: Self.id, title: compound.remote ? "Gatekeeper assessment history with remote access amplifier" : "Gatekeeper assessment / syspolicyd history depth", severity: severity, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1553.001", "T1204", "T1562"], remediation: [
+        return [Finding(id: Self.id, title: compound.remote ? "Gatekeeper assessment history with remote access amplifier" : "Gatekeeper assessment / syspolicyd history depth", severity: .info, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1553.001", "T1204", "T1562"], remediation: [
                 "Inventory and baseline Gatekeeper assessment history paths via MDM/EDR",
                 "Correlate unexpected co-presence with delivery timelines",
-                "Prioritize hosts with remote/FDA amplifiers",
+                "Prioritize hosts with remote access enabled",
                 "OPSEC: Rootstock Red never clears Gatekeeper assessments or disables syspolicyd",
-            ], falsePositiveNotes: "Stock macOS paths often exist. Elevate multi-path co-presence with remote/FDA."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 25, esfExpected: ["OPEN", "READ", "EXEC"]))]
+            ], falsePositiveNotes: "Stock macOS paths often exist. Only remote access raises them."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 25, esfExpected: ["OPEN", "READ", "EXEC"]))]
     }
 }

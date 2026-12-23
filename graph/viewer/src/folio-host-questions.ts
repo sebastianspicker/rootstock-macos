@@ -201,6 +201,7 @@ export function riskyExtensions(graph: GraphModel): Row[] {
 
 function launchItemBase(node: ViewerNode): Row {
   return {
+    hostname: node.properties.hostname,
     label: node.properties.label,
     type: node.properties.type,
     plist_path: node.properties.path,
@@ -210,7 +211,7 @@ function launchItemBase(node: ViewerNode): Row {
 function runsAs(graph: GraphModel, node: ViewerNode): unknown {
   const user = linked(graph, node, "RUNS_AS", "User", false)[0];
   if (user) return user.properties.name ?? user.label;
-  return node.properties.type === "daemon" ? "root" : null;
+  return node.properties.user ?? (node.properties.type === "daemon" ? "root" : null);
 }
 
 const persistingApps = (graph: GraphModel, node: ViewerNode): string[] =>

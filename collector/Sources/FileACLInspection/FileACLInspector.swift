@@ -22,49 +22,36 @@ public struct FileACLInspector {
         readACLEntries = Self.readACLEntriesWithDiagnostic
     }
 
+    init(readACL: @escaping (String) -> (entries: [String], error: String?)) {
+        readACLEntries = readACL
+    }
+
     public func collectPath(
         _ path: String,
         category: String,
-        fm: FileManager,
-        reportsACLErrors: Bool = true
+        fm: FileManager
     ) -> (FileACL?, String?) {
+        guard path.hasPrefix("/") else { return (nil, "Not an absolute path: \(path)") }
         guard fm.fileExists(atPath: path) else {
-            return (nil, nil)  // Missing file is not an error - it's expected on some systems
+            // A missing file is expected on some systems; a hidden one is not the same.
+            return (nil, PathWalk.isForbidden(path) ? "Cannot inspect \(path) without elevation" : nil)
         }
 
-        let attrs: [FileAttributeKey: Any]
-        do {
-            attrs = try fm.attributesOfItem(atPath: path)
-        } catch {
-            return (nil, "Cannot read attributes of \(path): \(error.localizedDescription)")
+        let writability = WritabilityInspector(readACL: readACLEntries)
+        guard let assessment = writability.assess(path, expectedOwner: Self.expectedOwner(of: path)) else {
+            return (nil, "Cannot read attributes of \(path)")
         }
-
-        let owner = attrs[.ownerAccountName] as? String ?? "unknown"
-        let group = attrs[.groupOwnerAccountName] as? String ?? "unknown"
-        let posixPerms = attrs[.posixPermissions] as? Int ?? 0
-        let mode = String(format: "%o", posixPerms)
-
-        let aclResult = readACLEntries(path)
-        let aclEntries = aclResult.entries
-        let isSipProtected = Self.isSIPProtected(path)
-        let isWritableByNonRoot = Self.checkWritableByNonRoot(
-            posixPerms: posixPerms,
-            owner: owner,
-            group: group,
-            aclEntries: aclEntries,
-            expectedOwner: Self.expectedOwner(of: path)
-        )
 
         return (FileACL(
             path: path,
-            owner: owner,
-            group: group,
-            mode: mode,
-            aclEntries: aclEntries,
-            isSipProtected: isSipProtected,
-            isWritableByNonRoot: isWritableByNonRoot,
+            owner: assessment.owner ?? "unknown",
+            group: assessment.group ?? "unknown",
+            mode: String(format: "%o", assessment.mode),
+            aclEntries: assessment.aclEntries,
+            isSipProtected: Self.isSIPProtected(path),
+            isWritableByNonRoot: assessment.writableByNonRoot,
             category: category
-        ), reportsACLErrors ? aclResult.error : nil)
+        ), writability.errors.first)
     }
 
     /// Expand ~ to the assessed user's home (the sudo-invoking user's when run as root).
@@ -78,9 +65,15 @@ public struct FileACLInspector {
         readACLEntriesWithDiagnostic(path: path).entries
     }
 
-    private static func readACLEntriesWithDiagnostic(
+    public static func readACLEntriesWithDiagnostic(
         path: String
     ) -> (entries: [String], error: String?) {
+        // Most files have no ACL; asking the kernel first avoids one `ls` per path.
+        if let acl = acl_get_file(path, ACL_TYPE_EXTENDED) {
+            acl_free(UnsafeMutableRawPointer(acl))
+        } else if errno == ENOENT {
+            return ([], nil)
+        }
         let outcome = Shell.execute("/bin/ls", ["-led", path])
         guard case .success(let result) = outcome else {
             return (
@@ -150,10 +143,7 @@ public struct FileACLInspector {
         if owner != "root" && owner != expectedOwner && posixPerms & 0o200 != 0 {
             return true
         }
-        return aclEntries.contains { entry in
-            let lower = entry.lowercased()
-            return lower.contains("allow") && lower.contains("write")
-        }
+        return grantsWrite(aclEntries, expectedOwner: expectedOwner)
     }
 
     /// Legacy form without group or path context: treats the file as root-owned by

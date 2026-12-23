@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """
-rootstock-graph-opengraph-export - Export Rootstock graph data as BloodHound OpenGraph JSON.
+rootstock-graph-opengraph-export - Export Rootstock graph data as OpenGraph JSON.
 
-Queries Neo4j and produces a JSON file compatible with BloodHound CE v8+
-OpenGraph ingest format. Upload via: Administration > File Ingest > Upload.
+The default output is read by the Rootstock viewer. ``--format bloodhound``
+writes BloodHound CE's OpenGraph ingest format instead; upload it via
+Administration > File Ingest > Upload.
 
 Usage:
     rootstock-graph-opengraph-export --neo4j bolt://localhost:7687 --output rootstock-opengraph.json
+    rootstock-graph-opengraph-export --output bloodhound.json --format bloodhound
     rootstock-graph-opengraph-export --neo4j bolt://localhost:7687 --output cross.json --cross-domain
 """
 
@@ -21,7 +23,10 @@ from pathlib import Path
 from neo4j import Query
 
 from ..constants import NODE_KEY_PROPERTY
-
+from ..host_identity import NATURAL_KEY_PROPERTY
+from ..ingestion.output_files import check_destination, write_atomic
+from .opengraph_bloodhound import to_bloodhound
+from .opengraph_ids import NodeIds
 from .opengraph_mapping import (
     EDGE_TYPE_MAP,
     NODE_TYPE_MAP,
@@ -38,6 +43,8 @@ from ..neo4j import add_neo4j_args, connect_from_args
 INTERACTIVE_EXPORT_TIMEOUT = 5.0
 IDENTITY_PROPERTIES = sorted(
     set(NODE_KEY_PROPERTY.values())
+    | set(NATURAL_KEY_PROPERTY.values())
+    | {"id", "host_key", "scan_id"}
     | {"name", "label", "kind", "app_key", "computer_key", "profile_key", "bundle_id", "hostname"}
 )
 
@@ -59,6 +66,7 @@ def export_nodes(
     session,
     hostname: str,
     maximum_records: int | None = None,
+    ids: NodeIds | None = None,
 ) -> list[dict]:
     """Export all graph nodes as OpenGraph node objects (single query)."""
     known_labels = list(NODE_TYPE_MAP.keys())
@@ -67,29 +75,45 @@ def export_nodes(
         """
         MATCH (n)
         WHERE any(l IN labels(n) WHERE l IN $known_labels)
-        RETURN n, labels(n) AS labels
+        RETURN n, labels(n) AS labels, elementId(n) AS element_id
         """,
         maximum_records,
         known_labels=known_labels,
     )
 
+    records = list(result)
+    ids = ids or NodeIds(hostname)
+    ids.add_computers(dict(r["n"]) for r in records if "Computer" in r["labels"])
     nodes = []
-    for record in result:
+    for record in records:
         if maximum_records is not None and len(nodes) >= maximum_records:
             break
         label = primary_label(record["labels"])
         props = dict(record["n"])
-        mapped = map_node_for_opengraph(hostname, label, props)
+        mapped = map_node_for_opengraph(
+            hostname, label, props, ids=ids, element_id=record.get("element_id")
+        )
         if mapped is not None:
             nodes.append(mapped)
 
     return nodes
 
 
+def _repeats_a_right(listed: set[tuple], rel_type: str, edge: dict) -> bool:
+    """File rights are stored once per scan; between the same nodes they are one edge."""
+    if rel_type not in ("CAN_WRITE", "CAN_INJECT_SHELL"):
+        return False
+    key = (edge["source"], edge["target"], rel_type)
+    repeated = key in listed
+    listed.add(key)
+    return repeated
+
+
 def export_edges(
     session,
     hostname: str,
     maximum_records: int | None = None,
+    ids: NodeIds | None = None,
 ) -> list[dict]:
     """Export all graph edges as OpenGraph edge objects (single query)."""
     known_types = list(EDGE_TYPE_MAP.keys())
@@ -102,7 +126,8 @@ def export_edges(
                [k IN keys(s) WHERE k IN $identity_properties | [k, s[k]]] AS src,
                labels(t) AS tgt_labels,
                [k IN keys(t) WHERE k IN $identity_properties | [k, t[k]]] AS tgt,
-               r AS rel, type(r) AS rel_type
+               r AS rel, type(r) AS rel_type,
+               elementId(s) AS src_id, elementId(t) AS tgt_id
         """,
         maximum_records,
         known_types=known_types,
@@ -110,6 +135,7 @@ def export_edges(
     )
 
     edges = []
+    listed: set[tuple] = set()
     for record in result:
         if maximum_records is not None and len(edges) >= maximum_records:
             break
@@ -127,8 +153,10 @@ def export_edges(
             tgt_props=tgt_props,
             rel_type=rel_type,
             rel_props=rel_props,
+            ids=ids,
+            element_ids=(record.get("src_id"), record.get("tgt_id")),
         )
-        if mapped is not None:
+        if mapped is not None and not _repeats_a_right(listed, rel_type, mapped):
             edges.append(mapped)
 
     return edges
@@ -213,14 +241,22 @@ def build_opengraph(
     *,
     maximum_nodes: int | None = None,
     maximum_edges: int | None = None,
+    unassigned: str = "unassigned",
 ) -> dict:
     """Build the complete OpenGraph JSON structure."""
-    nodes = export_nodes(session, hostname, maximum_nodes)
+    ids = NodeIds(unassigned)
+    nodes = export_nodes(session, hostname, maximum_nodes, ids)
     # Interactive callers request one sentinel beyond their accepted node count; an
     # overflowing graph is rejected without further queries.
     overflow = maximum_nodes is not None and len(nodes) >= maximum_nodes
-    edges = [] if overflow else export_edges(session, hostname, maximum_edges)
+    edges = [] if overflow else export_edges(session, hostname, maximum_edges, ids)
     metadata = {} if overflow else scan_metadata(session)
+    if ids.keyless:
+        print(
+            f"WARNING: {len(ids.keyless)} entries have no key. Their IDs follow the database "
+            "and change when it is rebuilt.",
+            file=sys.stderr,
+        )
 
     return {
         "metadata": {
@@ -241,10 +277,8 @@ def build_opengraph(
 # ── CLI ──────────────────────────────────────────────────────────────────────
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(
-        description="Export Rootstock graph as BloodHound OpenGraph JSON"
-    )
+def _parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Export the Rootstock graph as OpenGraph JSON")
     add_neo4j_args(parser)
     parser.add_argument("--output", "-o", required=True, help="Output JSON file path")
     parser.add_argument(
@@ -255,10 +289,31 @@ def main() -> int:
     parser.add_argument(
         "--hostname",
         default=None,
-        help="Override hostname for node IDs (default: query from graph)",
+        help=(
+            "Hostname in the export metadata, and in the IDs of entries whose Mac is unknown "
+            "(default there: unassigned). IDs of other entries do not depend on it."
+        ),
+    )
+    parser.add_argument(
+        "--format",
+        choices=("rootstock", "bloodhound"),
+        default="rootstock",
+        help="rootstock (default, read by the viewer) or bloodhound (BloodHound CE ingest)",
     )
     args = parser.parse_args()
+    if args.cross_domain and args.format == "bloodhound":
+        parser.error("--cross-domain cannot be combined with --format bloodhound")
+    return args
 
+
+def main() -> int:
+    args = _parse_args()
+    output_path = Path(args.output)
+    try:
+        check_destination(output_path)
+    except OSError as error:
+        print(f"ERROR: {error}", file=sys.stderr)
+        return 1
     driver = connect_from_args(args)
 
     with driver.session() as session:
@@ -268,12 +323,17 @@ def main() -> int:
         if args.cross_domain:
             data = export_cross_domain(session, hostname)
         else:
-            data = build_opengraph(session, hostname)
+            data = build_opengraph(session, hostname, unassigned=args.hostname or "unassigned")
 
     driver.close()
 
-    output_path = Path(args.output)
-    output_path.write_text(json.dumps(data, indent=2) + "\n")
+    if args.format == "bloodhound":
+        data = to_bloodhound(data)
+    try:
+        write_atomic(output_path, json.dumps(data, indent=2) + "\n")
+    except OSError as error:
+        print(f"ERROR: {error}", file=sys.stderr)
+        return 1
 
     node_count = len(data["graph"]["nodes"])
     edge_count = len(data["graph"]["edges"])

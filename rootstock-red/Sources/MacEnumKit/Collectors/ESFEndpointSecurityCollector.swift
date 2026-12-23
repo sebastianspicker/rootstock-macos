@@ -6,16 +6,17 @@ import RootstockCore
 /// Research basis: ESF research talks, commercial EDR path catalogs, sysext inventory ideas.
 /// Safety and behavior: typed `ESFPostureState` + sensor-gap inputs for vectors; no client unload;
 /// **Apple ES infrastructure is never counted as a third-party EDR client** (stock macOS
-/// always has EndpointSecurity.framework / endpointsecurityd).
+/// always has endpointsecurityd).
 public struct ESFEndpointSecurityCollector: Collector {
     public static let id = "collect.esf_endpoint_security"
     public static let cost: CollectorCost = .medium
 
+    /// Endpoint Security ships as a library in the dyld cache and this daemon; there is no framework.
+    static let endpointSecurityDaemon = "/usr/libexec/endpointsecurityd"
+
     /// Always-present (or near-always) Apple ES infrastructure - not third-party clients.
     private static let appleInfrastructureProbes: [(name: String, path: String)] = [
-        ("EndpointSecurity.framework", "/System/Library/Frameworks/EndpointSecurity.framework"),
-        ("EndpointSecurity.framework (Library)", "/Library/Frameworks/EndpointSecurity.framework"),
-        ("endpointsecurityd", "/usr/libexec/endpointsecurityd"),
+        ("endpointsecurityd", endpointSecurityDaemon),
     ]
 
     /// Third-party ES client / EDR support path probes (presence only).
@@ -54,7 +55,8 @@ public struct ESFEndpointSecurityCollector: Collector {
         ]
         let apple = Self.appleInfrastructure(fileManager: fm, notes: &notes)
         let directClients = Self.directClients(fileManager: fm, notes: &notes)
-        let systemExtensions = Self.systemExtensionClients(fileManager: fm, notes: &notes)
+        var denied: [String] = []
+        let systemExtensions = Self.systemExtensionClients(fileManager: fm, notes: &notes, denied: &denied)
         let thirdPartyClients = Self.uniquePathsInDiscoveryOrder(directClients.paths + systemExtensions.paths)
         let edrHints = Array(Set(directClients.hints)).sorted()
         let appleInfra = Self.uniquePaths(apple.paths)
@@ -70,22 +72,29 @@ public struct ESFEndpointSecurityCollector: Collector {
             edrHints: edrHints,
             notes: notes
         )
+        let clientCount = Self.clientCountText(thirdPartyClients.count, listingDenied: !denied.isEmpty)
         // Record apple infra in notes only (also mirror in collector note for gap detection).
         state.collectorNotes[Self.id] =
             "framework=\(frameworkPresent.map(String.init(describing:)) ?? "nil") "
-            + "thirdPartyClients=\(thirdPartyClients.count) "
+            + "thirdPartyClients=\(clientCount) "
             + "thirdPartySysext≈\(thirdPartySysextCount) "
             + "edrHints=\(edrHints.count) "
             + "appleInfra=\(appleInfra.count)"
         // Explicit gap-friendly token when no third-party clients (stock OS still has appleInfra).
         if thirdPartyClients.isEmpty && edrHints.isEmpty {
             state.collectorNotes["esf.sensor_gap"] =
-                "third_party_clients=0 apple_infra_only=\(appleInfra.isEmpty ? "false" : "true")"
+                "third_party_clients=\(clientCount) apple_infra_only=\(appleInfra.isEmpty ? "false" : "true")"
         }
+        state.recordDenied(denied, collector: Self.id)
         return state
     }
 
-    private static func appleInfrastructure(
+    /// No client seen is not none when the system extensions could not be listed.
+    static func clientCountText(_ count: Int, listingDenied: Bool) -> String {
+        count == 0 && listingDenied ? "unknown" : String(count)
+    }
+
+    static func appleInfrastructure(
         fileManager: FileManager,
         notes: inout [String]
     ) -> (paths: [String], frameworkPresent: Bool?) {
@@ -94,11 +103,11 @@ public struct ESFEndpointSecurityCollector: Collector {
             notes.append("apple_infra: \(probe.name) path=\(probe.path)")
             return probe.path
         }
-        let frameworkPresent = paths.contains { $0.contains("EndpointSecurity.framework") } ? true : nil
-        if frameworkPresent == nil {
-            notes.append("EndpointSecurity.framework path not observed (unexpected on modern macOS)")
+        let present = paths.contains(endpointSecurityDaemon) ? true : nil
+        if present == nil {
+            notes.append("endpointsecurityd not observed (unexpected on modern macOS)")
         }
-        return (paths, frameworkPresent)
+        return (paths, present)
     }
 
     private static func directClients(
@@ -114,24 +123,27 @@ public struct ESFEndpointSecurityCollector: Collector {
 
     private static func systemExtensionClients(
         fileManager: FileManager,
-        notes: inout [String]
+        notes: inout [String],
+        denied: inout [String]
     ) -> (paths: [String], count: Int) {
         let root = URL(fileURLWithPath: "/Library/SystemExtensions", isDirectory: true)
-        guard fileManager.fileExists(atPath: root.path) else {
+        let names: [String]
+        switch DirectoryListing.read(root.path, fileManager: fileManager) {
+        case .absent:
             notes.append("systemExtension root absent")
             return ([], 0)
+        case .denied:
+            notes.append("systemExtension root present but listing denied")
+            denied.append(root.path)
+            return ([], 0)
+        case .listed(let entries):
+            names = entries.filter { !$0.hasPrefix(".") }
         }
         notes.append("systemExtension root present (directory existence ≠ EDR client)")
-        guard let contents = try? fileManager.contentsOfDirectory(
-            at: root,
-            includingPropertiesForKeys: nil,
-            options: [.skipsHiddenFiles]
-        ) else {
-            notes.append("systemExtension root present but listing denied")
-            return ([], 0)
-        }
 
-        let allExtensions = contents.flatMap { systemExtensions(in: $0, fileManager: fileManager) }
+        let allExtensions = names.flatMap {
+            systemExtensions(in: root.appendingPathComponent($0), fileManager: fileManager, denied: &denied)
+        }
         let thirdPartyPaths = allExtensions.filter { !isAppleOwnedSysext($0) }
         for path in allExtensions where isAppleOwnedSysext(path) {
             notes.append("apple_sysext (ignored for client count): \(path)")
@@ -143,16 +155,20 @@ public struct ESFEndpointSecurityCollector: Collector {
         return (thirdPartyPaths, thirdPartyPaths.count)
     }
 
-    private static func systemExtensions(in item: URL, fileManager: FileManager) -> [String] {
+    /// `item` when it is a system extension, else the ones directly inside it. A file holds none.
+    static func systemExtensions(
+        in item: URL, fileManager: FileManager = .default, denied: inout [String]
+    ) -> [String] {
         if item.pathExtension == "systemextension" {
             return [item.path]
         }
-        let nested = (try? fileManager.contentsOfDirectory(
-            at: item,
-            includingPropertiesForKeys: nil,
-            options: [.skipsHiddenFiles]
-        )) ?? []
-        return nested.filter { $0.pathExtension == "systemextension" }.map(\.path)
+        var isDirectory: ObjCBool = false
+        guard fileManager.fileExists(atPath: item.path, isDirectory: &isDirectory), isDirectory.boolValue else {
+            return []
+        }
+        return DirectoryListing.names(in: item.path, fileManager: fileManager, denied: &denied)
+            .filter { ($0 as NSString).pathExtension == "systemextension" }
+            .map { item.appendingPathComponent($0).path }
     }
 
     private static func uniquePaths(_ paths: [String]) -> [String] {

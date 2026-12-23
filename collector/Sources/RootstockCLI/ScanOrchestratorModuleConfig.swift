@@ -32,11 +32,14 @@ enum RootstockModuleID: String, CaseIterable, Sendable {
 }
 
 enum RootstockModuleConfigError: Error, CustomStringConvertible {
+    case noModules
     case unknownModules([String])
     case missingPrerequisites([String])
 
     var description: String {
         switch self {
+        case .noModules:
+            return "No module selected"
         case .unknownModules(let modules):
             return "Unknown module(s): \(modules.joined(separator: ", "))"
         case .missingPrerequisites(let messages):
@@ -48,7 +51,7 @@ enum RootstockModuleConfigError: Error, CustomStringConvertible {
 extension ScanOrchestrator {
     /// Normalized module selection with prerequisite validation.
     ///
-    /// Sandbox and quarantine are application enrichments, so they require the
+    /// Code signing, sandbox and quarantine are application enrichments, so they require the
     /// entitlement discovery pass that supplies their application snapshot.
     struct ModuleConfig: Sendable {
         private let selectedModules: Set<RootstockModuleID>
@@ -69,6 +72,7 @@ extension ScanOrchestrator {
                     .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
                     .filter { !$0.isEmpty }
             )
+            if parts.isEmpty { throw RootstockModuleConfigError.noModules }
             let unknown = parts.subtracting(supportedModuleNames)
             if !unknown.isEmpty {
                 throw RootstockModuleConfigError.unknownModules(unknown.sorted())
@@ -81,7 +85,7 @@ extension ScanOrchestrator {
                 selected = Set(parts.compactMap(RootstockModuleID.init(rawValue:)))
             }
             if !selected.contains(.entitlements) {
-                let enrichmentModules = [RootstockModuleID.sandbox, .quarantine].filter { selected.contains($0) }
+                let enrichmentModules = [RootstockModuleID.codeSigning, .sandbox, .quarantine].filter { selected.contains($0) }
                 if !enrichmentModules.isEmpty {
                     let messages = enrichmentModules.map {
                         "Module '\($0.rawValue)' requires module 'entitlements'"

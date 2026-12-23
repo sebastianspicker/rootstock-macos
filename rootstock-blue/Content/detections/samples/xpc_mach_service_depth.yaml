@@ -1,7 +1,7 @@
 id: sample.xpc_mach_service_depth
 title: XPC Mach service residual depth surface present
-severity: high
-description: XPC Mach service depth markers indicate IR surface for purple operators.
+severity: low
+description: XPC Mach service depth markers indicate IR surface for purple operators. Presence marker: every xpc.mach_service record matches.
 attack_techniques:
   - T1559
   - T1543

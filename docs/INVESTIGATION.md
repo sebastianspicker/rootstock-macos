@@ -76,4 +76,6 @@ feed state. The report does not reconstruct historical CVE state from a baseline
 
 The legacy collector format cannot prove complete collection of empty sources.
 The report therefore shows empty evidence as unknown and retains collector errors.
+Entries that the collector marks as notes explain a value and are listed apart, as
+`collection_notes`.
 This workflow supplements the full graph viewer and Blue case tooling.

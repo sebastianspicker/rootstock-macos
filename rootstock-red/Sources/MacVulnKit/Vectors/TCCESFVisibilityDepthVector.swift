@@ -21,8 +21,7 @@ public struct TCCESFVisibilityDepthVector: Check {
         let tcc = vd?.tccDbPathHits.count ?? 0
         let tools = vd?.visibilityToolPaths.count ?? 0
         let surface = vd?.visibilitySurfacePresent == true || tcc > 0 || tools > 0
-        let note = state.collectorNotes["collect.tcc_esf_visibility_depth"] != nil
-        return surface || note
+        return surface
     }
 
     private func hasInventory(_ state: CollectedState) -> Bool {
@@ -39,7 +38,7 @@ public struct TCCESFVisibilityDepthVector: Check {
         let tools = vd?.visibilityToolPaths.count ?? 0
         let prefs = vd?.privacyPrefPaths.count ?? 0
         let depth = vd?.visibilityDepth ?? "unknown"
-        let sensorGap = state.esf?.clientPaths.isEmpty == true
+        let sensorGap = sensorPresence(state) == .none
         let fda = state.tcc?.fullDiskAccessLikely == true
         let remote =
             state.network?.remoteLoginSSH == true
@@ -75,25 +74,12 @@ public struct TCCESFVisibilityDepthVector: Check {
 
     private static func finding(for state: CollectedState, evidence: [Evidence]) -> Finding {
         let vd = state.tccEsfVisibilityDepth
-        let tools = vd?.visibilityToolPaths.count ?? 0
         let depth = vd?.visibilityDepth ?? "unknown"
-        let sensorGap = state.esf?.clientPaths.isEmpty == true
-        let fda = state.tcc?.fullDiskAccessLikely == true
-        let remote = state.network?.remoteLoginSSH == true || state.network?.screenSharingARD == true
-        let severity: Severity
-        if (depth == "thin" || depth == "partial") && sensorGap && remote {
-            severity = .high
-        } else if depth == "thin" || (sensorGap && tools < 2) {
-            severity = .medium
-        } else if depth == "strong" && fda {
-            severity = .low
-        } else {
-            severity = .low
-        }
+        // The sensor gap itself is rated by ESFSensorGapVector.
 
         return Finding(id: Self.id, title: depth == "thin" || depth == "partial"
                     ? "TCC/ESF visibility depth is \(depth) - detection-blind collection class"
-                    : "TCC/ESF visibility-depth posture (\(depth))", severity: severity, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1562.001", "T1083", "T1005"], remediation: [
+                    : "TCC/ESF visibility-depth posture (\(depth))", severity: .info, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1562.001", "T1083", "T1005"], remediation: [
                     "Deploy Endpoint Security clients and ensure TCC/FDA grants for security products",
                     "Enable eslogger / Unified Logging pipelines under ROE for purple validation",
                     "Treat unreadable TCC paths as expected without FDA - do not dump rows",

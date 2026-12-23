@@ -28,7 +28,8 @@ public struct MdmPostureCollector: Collector {
             "MDM posture via filesystem heuristics (no profiles CLI)"
         ]
         let vendorHints = Self.vendorHints(fm: fm, notes: &notes)
-        let managedPreferences = Self.managedPreferences(fm: fm, notes: &notes)
+        var denied: [String] = []
+        let managedPreferences = Self.managedPreferences(fm: fm, notes: &notes, denied: &denied)
         let pppcPath = Self.pppcPath(
             managedPreferenceNames: managedPreferences.names,
             root: managedPreferences.root,
@@ -36,10 +37,12 @@ public struct MdmPostureCollector: Collector {
             notes: &notes
         )
         let pppcPolicyPresent: Bool? = pppcPath != nil
-        let profileStores = Self.profileStores(fm: fm, notes: &notes)
+        let profileStores = Self.profileStores(fm: fm, notes: &notes, denied: &denied)
         let enrollHits = Self.enrollmentPaths(fm: fm, notes: &notes)
         let enrolled = Self.enrollmentStatus(
-            EnrollmentStatusInput(vendorHints: vendorHints, enrollmentPaths: enrollHits, managedPreferenceNames: managedPreferences.names, profileStores: profileStores, pppcPolicyPresent: pppcPolicyPresent == true),
+            enrollmentPaths: enrollHits,
+            managedPreferenceNames: managedPreferences.names,
+            pppcPolicyPresent: pppcPolicyPresent == true,
             notes: &notes
         )
 
@@ -58,24 +61,20 @@ public struct MdmPostureCollector: Collector {
             profileStoreReadable: profileStores.readable,
             profileFileCount: profileStores.fileCount,
             pppcPolicyPresent: pppcPolicyPresent,
+            managedPreferencesDenied: denied.contains(managedPreferences.root),
             notes: notes
         )
         state.collectorNotes[Self.id] =
             "mdm fs+vendor enrolled=\(enrolled.rootstockDescribe) "
             + "vendors=\(vendorHints.count) managedPrefs=\(managedPreferences.names.count) "
             + "profiles=\(profileStores.fileCount.map(String.init) ?? "nil")"
+        state.recordDenied(denied, collector: Self.id)
         return state
     }
 
     private struct ManagedPreferences {
         let root: String
         let names: [String]
-    }
-
-    private struct ProfileStores {
-        let readable: Bool?
-        let fileCount: Int?
-        let hasStore: Bool
     }
 
     private struct ProfileStoreRecordInput {
@@ -89,14 +88,6 @@ public struct MdmPostureCollector: Collector {
         var fileCount: Int?
     }
 
-    private struct EnrollmentStatusInput {
-        let vendorHints: [String]
-        let enrollmentPaths: [String]
-        let managedPreferenceNames: [String]
-        let profileStores: ProfileStores
-        let pppcPolicyPresent: Bool
-    }
-
     private static func vendorHints(fm: FileManager, notes: inout [String]) -> [String] {
         let hints = vendorPaths.compactMap { name, path -> String? in
             let exists = fm.fileExists(atPath: path)
@@ -106,9 +97,9 @@ public struct MdmPostureCollector: Collector {
         return Array(Set(hints)).sorted()
     }
 
-    private static func managedPreferences(fm: FileManager, notes: inout [String])
-        -> ManagedPreferences
-    {
+    private static func managedPreferences(
+        fm: FileManager, notes: inout [String], denied: inout [String]
+    ) -> ManagedPreferences {
         let root = "/Library/Managed Preferences"
         guard fm.fileExists(atPath: root) else {
             notes.append("Managed Preferences root missing: \(root)")
@@ -116,6 +107,7 @@ public struct MdmPostureCollector: Collector {
         }
         guard let names = try? fm.contentsOfDirectory(atPath: root) else {
             notes.append("Managed Preferences present but not listable")
+            denied.append(root)
             return ManagedPreferences(root: root, names: [])
         }
         let sortedNames = names.sorted()
@@ -146,17 +138,34 @@ public struct MdmPostureCollector: Collector {
         return matchedPath
     }
 
-    private static func profileStores(fm: FileManager, notes: inout [String]) -> ProfileStores {
-        let paths = [
-            "/var/db/ConfigurationProfiles",
-            "/Library/ConfigurationProfiles",
-            "/var/db/ConfigurationProfiles/Store",
-        ]
+    /// No ordinary user can list this one, on any Mac: it is noted, not reported as denied.
+    private static let rootOnlyStore = "/var/db/ConfigurationProfiles/Store"
+
+    struct ProfileStores {
+        let readable: Bool?
+        let fileCount: Int?
+    }
+
+    static func profileStores(
+        paths: [String] = ["/var/db/ConfigurationProfiles", "/Library/ConfigurationProfiles", rootOnlyStore],
+        rootOnly: String = rootOnlyStore,
+        fm: FileManager, notes: inout [String], denied: inout [String]
+    ) -> ProfileStores {
         var readable: Bool?
         var fileCount: Int?
         var hasStore = false
         for path in paths {
             let exists = fm.fileExists(atPath: path)
+            if case .denied = DirectoryListing.read(path, fileManager: fm) {
+                if path != rootOnly { denied.append(path) }
+                // Under a folder that cannot be searched, `exists` is false for what is there.
+                if !exists {
+                    notes.append("Profile store: \(path) listing denied")
+                    hasStore = true
+                    readable = readable ?? false
+                    continue
+                }
+            }
             let pathReadable = fm.isReadableFile(atPath: path)
             notes.append("Profile store: \(path) exists=\(exists) readable=\(pathReadable)")
             guard exists else { continue }
@@ -168,9 +177,9 @@ public struct MdmPostureCollector: Collector {
         }
         guard hasStore else {
             notes.append("No configuration profile store paths found")
-            return ProfileStores(readable: false, fileCount: 0, hasStore: false)
+            return ProfileStores(readable: false, fileCount: 0)
         }
-        return ProfileStores(readable: readable, fileCount: fileCount, hasStore: true)
+        return ProfileStores(readable: readable, fileCount: fileCount)
     }
 
     private static func recordProfileStore(
@@ -185,10 +194,7 @@ public struct MdmPostureCollector: Collector {
             return
         }
         state.readable = true
-        let count = max(
-            countProfileLikeFiles(root: input.path, fm: input.fileManager, depth: 0, maxDepth: 2),
-            entries.filter(isProfileStoreName).count
-        )
+        let count = profileFileCount(root: input.path, fm: input.fileManager)
         state.fileCount = (state.fileCount ?? 0) + count
         notes.append(
             "Profile store listable: \(input.path) topLevel=\(entries.count) profileLike≈\(count)")
@@ -215,7 +221,6 @@ public struct MdmPostureCollector: Collector {
             "/Library/Preferences/com.apple.ManagedClient.plist",
             "/var/db/ConfigurationProfiles/MDM_ComputerPrefs.plist",
             "/var/db/ConfigurationProfiles/SecureUserPreferences.plist",
-            "/Library/Keychains/FileVaultMaster.keychain",
         ]
         return paths.filter { path in
             let exists = fm.fileExists(atPath: path)
@@ -224,31 +229,28 @@ public struct MdmPostureCollector: Collector {
         }
     }
 
-    private static func enrollmentStatus(
-        _ input: EnrollmentStatusInput,
+    /// The files that name an enrollment. The others above also exist without one.
+    private static let enrollmentRecords: Set<String> = [
+        "com.apple.ManagedClient.enroll.plist", "MDM_ComputerPrefs.plist",
+    ]
+
+    /// True only on evidence that names an enrollment. No file shows that there is none, so never false.
+    static func enrollmentStatus(
+        enrollmentPaths: [String],
+        managedPreferenceNames: [String],
+        pppcPolicyPresent: Bool,
         notes: inout [String]
     ) -> Bool? {
-        let vendorHints = input.vendorHints
-        let enrollmentPaths = input.enrollmentPaths
-        let managedPreferenceNames = input.managedPreferenceNames
-        let profileStores = input.profileStores
-        let pppcPolicyPresent = input.pppcPolicyPresent
-        let strongSignals =
-            !vendorHints.isEmpty
-            || !enrollmentPaths.isEmpty
-            || (profileStores.fileCount ?? 0) > 0
-            || pppcPolicyPresent
+        let named =
+            enrollmentPaths.contains { enrollmentRecords.contains(($0 as NSString).lastPathComponent) }
             || managedPreferenceNames.contains(where: isManagedMDMPreference)
-        guard !strongSignals else {
-            notes.append("Enrollment signal: positive (vendor/enroll/profile/PPPC)")
-            return true
-        }
-        guard !managedPreferenceNames.isEmpty && profileStores.hasStore else {
-            notes.append(
-                "Enrollment signal: unknown (no vendor agent / enroll plist / profile files)")
+            // Only an MDM can install a privacy preferences policy.
+            || pppcPolicyPresent
+        guard named else {
+            notes.append("Enrollment signal: unknown (nothing seen that names an enrollment)")
             return nil
         }
-        notes.append("Enrollment signal: likely (managed prefs + profile store present)")
+        notes.append("Enrollment signal: positive (enrollment record, MDM preference or PPPC policy)")
         return true
     }
 
@@ -257,13 +259,7 @@ public struct MdmPostureCollector: Collector {
     }
 
     private static func isManagedMDMPreference(_ name: String) -> Bool {
-        name.hasPrefix("com.apple.mdm") || name.localizedCaseInsensitiveContains("ManagedClient")
-    }
-
-    private static func isProfileStoreName(_ name: String) -> Bool {
-        let lower = name.lowercased()
-        return isProfileFilename(name) || lower == "store"
-            || lower.contains("profile")
+        name.hasPrefix("com.apple.mdm")
     }
 
     private static func isProfileFilename(_ name: String) -> Bool {
@@ -273,7 +269,11 @@ public struct MdmPostureCollector: Collector {
             || lower.hasSuffix(".plist")
     }
 
-    /// Bounded recursive count of profile-like filenames (names only).
+    /// Bounded recursive count of profile-like files (names only). Folders never count.
+    static func profileFileCount(root: String, fm: FileManager = .default) -> Int {
+        countProfileLikeFiles(root: root, fm: fm, depth: 0, maxDepth: 2)
+    }
+
     private static func countProfileLikeFiles(
         root: String,
         fm: FileManager,

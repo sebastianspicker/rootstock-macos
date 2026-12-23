@@ -1,7 +1,7 @@
 id: sample.unified_log_observation
 title: Unified log / logarchive observation depth surface present
-severity: high
-description: Unified log observation markers indicate IR surface for purple operators.
+severity: low
+description: Unified log observation markers indicate IR surface for purple operators. Presence marker: every unified_log.observation record matches.
 attack_techniques:
   - T1083
   - T1005

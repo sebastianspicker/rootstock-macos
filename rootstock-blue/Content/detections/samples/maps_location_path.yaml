@@ -1,7 +1,7 @@
 id: sample.maps_location_path
 title: Maps / location services residual plane surface present
-severity: high
-description: Maps location residual markers indicate IR surface.
+severity: low
+description: Maps location residual markers indicate IR surface. Presence marker: every maps.location record matches.
 attack_techniques:
   - T1011
   - T1083

@@ -13,39 +13,17 @@ public struct CloudSyncParser: ArtifactParser {
 
     public func parse(source: ImageSource) throws -> [EventEnvelope] {
         let root = ArtifactRoot(source: source)
-        var events: [EventEnvelope] = []
-        var seen = PathDeduper()
-
-        let configured = Self.configuredPaths.compactMap { root.firstExisting([$0]) }
-        let discovered = root.enumerate(matching: { Self.artifactNames.contains($0.lastPathComponent) })
-        for url in configured + discovered where seen.insert(url) {
-            events.append(contentsOf: parseFile(at: url))
+        return root.artifacts(at: Self.configuredPaths, named: Self.artifactNames).flatMap { url in
+            ArtifactIO.exportEntries(contentsOf: url, nestedKeys: ["providers", "items", "accounts"], identityKeys: ["provider", "sync_enabled"])
+                .compactMap { makeEvent(from: $0, sourceURL: url, root: root) }
         }
-
-        return events
     }
 
-    private func parseFile(at url: URL) -> [EventEnvelope] {
-        if url.pathExtension == "jsonl" {
-            return parseJSONL(at: url)
-        }
-        return ArtifactIO.jsonDictionaryEntries(
-            contentsOf: url,
-            nestedKeys: ["providers", "items", "accounts"],
-            identityKeys: ["provider", "sync_enabled"]
-        ).compactMap { makeEvent(from: $0, sourceURL: url) }
-    }
-
-    private func parseJSONL(at url: URL) -> [EventEnvelope] {
-        ArtifactIO.jsonlDictionaries(contentsOf: url)
-            .compactMap { makeEvent(from: $0, sourceURL: url) }
-    }
-
-    private func makeEvent(from item: [String: Any], sourceURL: URL) -> EventEnvelope? {
-        let record = CloudSyncRecord(item: item, sourceURL: sourceURL, inferredProvider: inferredProvider)
+    private func makeEvent(from item: [String: Any], sourceURL: URL, root: ArtifactRoot) -> EventEnvelope? {
+        let record = CloudSyncRecord(item: item, sourceURL: sourceURL, homeUser: root.user(of: sourceURL), inferredProvider: { _ in inferredProvider(from: root.relativePath(sourceURL)) })
         guard record.isMeaningful else { return nil }
-        return recordEvent(at: item["last_sync"] ?? item["timestamp"]) { time in
-            EventEnvelope(
+        return recordEvent(at: firstDate(item["last_sync"], item["timestamp"])) { time in
+            parsedEvent(
                 identity: EventEnvelope.Identity(
                     kind: "cloud.provider_sync",
                     label: "CLOUDSYNC"
@@ -84,14 +62,14 @@ public struct CloudSyncParser: ArtifactParser {
         let user: String
         let riskTags: [String]
 
-        init(item: [String: Any], sourceURL: URL, inferredProvider: (String) -> String) {
+        init(item: [String: Any], sourceURL: URL, homeUser: String?, inferredProvider: (String) -> String) {
             let suppliedProvider = Self.firstString(in: item, keys: ["provider", "name", "service"])
             provider = suppliedProvider.isEmpty ? inferredProvider(sourceURL.path) : suppliedProvider
             syncEnabled = Self.firstBool(in: item, keys: ["sync_enabled", "enabled"]) ?? true
             folderPath = Self.firstString(in: item, keys: ["folder_path", "path", "sync_folder"])
             accountMarker = Self.maskedAccountMarker(Self.firstString(in: item, keys: ["account_marker", "account", "email"]))
             selectiveSync = boolish(item["selective_sync"]) ?? false
-            user = stringish(item["user"]) ?? inferUser(from: sourceURL.path) ?? ""
+            user = stringish(item["user"]) ?? homeUser ?? ""
             riskTags = Self.riskTags(item: item, provider: provider, folderPath: folderPath, syncEnabled: syncEnabled)
         }
 
@@ -132,7 +110,7 @@ public struct CloudSyncParser: ArtifactParser {
         }
 
         private static func isSuspiciousProvider(_ provider: String, folderPath: String) -> Bool {
-            provider.lowercased().contains("evil") || folderPath.lowercased().contains("evil")
+            namesSuspectWord(provider, ["evil"]) || namesSuspectWord(folderPath, ["evil"])
         }
     }
 

@@ -22,57 +22,35 @@ public struct BiomeParser: ArtifactParser {
 
     public func parse(source: ImageSource) throws -> [EventEnvelope] {
         let root = ArtifactRoot(source: source)
-        let urls = discoveredBiomeURLs(root) + knownBiomeURLs(root)
-        return urls.flatMap(parseBiomeFile)
-    }
-
-    private func discoveredBiomeURLs(_ root: ArtifactRoot) -> [URL] {
-        var urls: [URL] = []
         var seen = PathDeduper()
-        for found in root.enumerate(matching: isBiomeFile) {
-            if !seen.insert(found) { continue }
-            ArtifactRoot.appendUnique(&urls, found)
+        // Segment files are named by a number.
+        root.noteUnsupported("a binary Biome stream") {
+            $0.lastPathComponent.allSatisfy(\.isNumber) && root.relativePath($0).contains("/Biome/streams/")
         }
-        return urls
+        let urls = root.enumerate(matching: { isBiomeFile($0, root: root) })
+            .filter { !ArtifactIO.isEmptyGuess($0) { $0 == "streams.json" } && seen.insert($0) }
+        return root.inEvidence(urls.flatMap { parseBiomeFile($0, root: root) })
     }
 
-    private func isBiomeFile(_ url: URL) -> Bool {
-        guard url.path.contains("/Biome") || url.path.contains("/Library/Biome") else { return false }
+    private func isBiomeFile(_ url: URL, root: ArtifactRoot) -> Bool {
+        guard root.relativePath(url).contains("/Biome") else { return false }
         let name = url.lastPathComponent
         return name == "streams.json" || name.hasSuffix(".jsonl") || name.hasSuffix(".json")
     }
 
-    private func knownBiomeURLs(_ root: ArtifactRoot) -> [URL] {
-        var urls: [URL] = []
-        var seen = PathDeduper()
-        for rel in [
-            "Users/alice/Library/Biome/streams.json",
-            "Users/alice/Library/Biome/streams/app_launch.jsonl",
-            "Users/alice/Library/Biome/streams/screen_time.jsonl",
-            "Users/alice/Library/Biome/streams/media_playback.jsonl",
-        ] {
-            if let u = root.firstExisting([rel]) {
-                if seen.insert(u) {
-                    ArtifactRoot.appendUnique(&urls, u)
-                }
-            }
-        }
-        return urls
-    }
-
-    private func parseBiomeFile(_ url: URL) -> [EventEnvelope] {
-        if url.lastPathComponent == "streams.json" { return parseStreamsInventory(at: url) }
-        if url.pathExtension == "jsonl" || url.lastPathComponent.hasSuffix(".jsonl") { return parseJSONL(at: url) }
-        return url.pathExtension == "json" ? parseJSONArrayOrObject(at: url) : []
+    private func parseBiomeFile(_ url: URL, root: ArtifactRoot) -> [EventEnvelope] {
+        if url.lastPathComponent == "streams.json" { return parseStreamsInventory(at: url, root: root) }
+        if url.pathExtension == "jsonl" || url.lastPathComponent.hasSuffix(".jsonl") { return parseJSONL(at: url, root: root) }
+        return url.pathExtension == "json" ? parseJSONArrayOrObject(at: url, root: root) : []
     }
 
     // MARK: - streams.json inventory
 
-    private func parseStreamsInventory(at url: URL) -> [EventEnvelope] {
+    private func parseStreamsInventory(at url: URL, root: ArtifactRoot) -> [EventEnvelope] {
         guard let obj = ArtifactIO.jsonObject(contentsOf: url) else { return [] }
 
-        let items = streamInventoryItems(obj)
-        let user = inferUser(from: url)
+        let items = ArtifactIO.requiredRecordList(in: obj, keys: ["streams", "items"], of: url)
+        let user = root.user(of: url)
         return items.compactMap { item in
             makeEvent(inventoryDetails(item, user: user, sourceURL: url))
         }
@@ -80,8 +58,8 @@ public struct BiomeParser: ArtifactParser {
 
     // MARK: - JSONL stream files
 
-    private func parseJSONL(at url: URL) -> [EventEnvelope] {
-        let user = inferUser(from: url)
+    private func parseJSONL(at url: URL, root: ArtifactRoot) -> [EventEnvelope] {
+        let user = root.user(of: url)
         let streamHint = streamNameFromPath(url)
         return ArtifactIO.jsonlDictionaries(contentsOf: url).compactMap { obj in
             makeEvent(jsonlDetails(obj, streamHint: streamHint, user: user, sourceURL: url))
@@ -90,11 +68,11 @@ public struct BiomeParser: ArtifactParser {
 
     // MARK: - JSON array of events (non-inventory)
 
-    private func parseJSONArrayOrObject(at url: URL) -> [EventEnvelope] {
+    private func parseJSONArrayOrObject(at url: URL, root: ArtifactRoot) -> [EventEnvelope] {
         guard let obj = ArtifactIO.jsonObject(contentsOf: url) else { return [] }
 
-        let entries = eventEntries(obj)
-        let user = inferUser(from: url)
+        let entries = eventEntries(obj, of: url)
+        let user = root.user(of: url)
         let streamHint = streamNameFromPath(url)
         return entries.compactMap { item in
             makeEvent(eventDetails(item, streamHint: streamHint, user: user, sourceURL: url))
@@ -106,7 +84,7 @@ public struct BiomeParser: ArtifactParser {
     private func makeEvent(_ details: BiomeDetails) -> EventEnvelope? {
         guard !details.stream.isEmpty || !details.value.isEmpty else { return nil }
         let eventType = biomeEventType(details.stream)
-        return EventEnvelope(
+        return parsedEvent(
             identity: EventEnvelope.Identity(
                 kind: eventType,
                 label: "BIOME"
@@ -121,7 +99,8 @@ public struct BiomeParser: ArtifactParser {
                 properties: biomeFields(details, eventType: eventType),
                 provenance: ArtifactRoot.pathKey(details.sourceURL),
                 confidence: 0.88
-            )
+            ),
+            fromFileTime: details.timestamp == nil
         )
     }
 
@@ -167,31 +146,21 @@ public struct BiomeParser: ArtifactParser {
 
     // MARK: - helpers
 
-    private func streamInventoryItems(_ obj: Any) -> [[String: Any]] {
-        if let items = obj as? [[String: Any]] { return items }
-        let dict = obj as? [String: Any]
-        return (dict?["streams"] as? [[String: Any]]) ?? (dict?["items"] as? [[String: Any]]) ?? []
-    }
-
-    private func eventEntries(_ obj: Any) -> [[String: Any]] {
-        if let entries = obj as? [[String: Any]] { return entries }
-        guard let dict = obj as? [String: Any] else { return [] }
-        if let entries = dict["events"] as? [[String: Any]] { return entries }
-        if let entries = dict["items"] as? [[String: Any]] { return entries }
-        return (dict["stream"] != nil || dict["value"] != nil || dict["app"] != nil) ? [dict] : []
+    private func eventEntries(_ obj: Any, of url: URL) -> [[String: Any]] {
+        ArtifactIO.dictionaryEntries(from: obj, nestedKeys: ["events", "items"], identityKeys: ["stream", "value", "app"], of: url)
     }
 
     private func inventoryDetails(_ item: [String: Any], user: String?, sourceURL: URL) -> BiomeDetails {
-        BiomeDetails(stream: firstString(item, keys: ["stream", "name", "id"], fallback: "unknown"), value: firstString(item, keys: ["value", "app", "bundle_id", "title"]), timestamp: parseDate(item["timestamp"] ?? item["time"] ?? item["start"]), user: user, sourceURL: sourceURL, extra: item)
+        BiomeDetails(stream: firstString(item, keys: ["stream", "name", "id"], fallback: "unknown"), value: firstString(item, keys: ["value", "app", "bundle_id", "title"]), timestamp: firstDate(item["timestamp"], item["time"], item["start"]), user: user, sourceURL: sourceURL, extra: item)
     }
 
     private func jsonlDetails(_ item: [String: Any], streamHint: String, user: String?, sourceURL: URL) -> BiomeDetails {
         let stream = firstString(item, keys: ["stream", "stream_name"], fallback: streamHint)
-        return BiomeDetails(stream: stream.isEmpty ? "biome.unknown" : stream, value: firstString(item, keys: ["value", "app", "bundle_id", "title", "media_title"]), timestamp: parseDate(item["timestamp"] ?? item["time"] ?? item["start"] ?? item["event_time"]), user: user, sourceURL: sourceURL, extra: item)
+        return BiomeDetails(stream: stream.isEmpty ? "biome.unknown" : stream, value: firstString(item, keys: ["value", "app", "bundle_id", "title", "media_title"]), timestamp: firstDate(item["timestamp"], item["time"], item["start"], item["event_time"]), user: user, sourceURL: sourceURL, extra: item)
     }
 
     private func eventDetails(_ item: [String: Any], streamHint: String, user: String?, sourceURL: URL) -> BiomeDetails {
-        BiomeDetails(stream: firstString(item, keys: ["stream"], fallback: streamHint), value: firstString(item, keys: ["value", "app", "bundle_id"]), timestamp: parseDate(item["timestamp"] ?? item["time"] ?? item["start"]), user: user, sourceURL: sourceURL, extra: item)
+        BiomeDetails(stream: firstString(item, keys: ["stream"], fallback: streamHint), value: firstString(item, keys: ["value", "app", "bundle_id"]), timestamp: firstDate(item["timestamp"], item["time"], item["start"]), user: user, sourceURL: sourceURL, extra: item)
     }
 
     private func firstString(_ item: [String: Any], keys: [String], fallback: String = "") -> String {

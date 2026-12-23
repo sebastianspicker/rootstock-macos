@@ -318,9 +318,9 @@ public struct PatchDebtState: Codable, Sendable, Equatable {
 
 /// Launch-constraint / library-validation injectability truth notes.
 public struct LaunchConstraintState: Codable, Sendable, Equatable {
-    /// Paths where launch-constraint / constraint-ish plists or codesign notes were observed.
+    /// Paths observed to carry a launch constraint. The collector reads none, so it leaves this empty.
     public var constrainedPaths: [String]
-    /// Paths with dangerous entitlement / HR composite without constraint evidence.
+    /// Paths with dangerous entitlement / HR composite; launch constraints are not determined.
     public var unconstrainedRiskPaths: [String]
     public var notes: [String]
 

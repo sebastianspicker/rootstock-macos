@@ -28,6 +28,7 @@ public enum FixtureRunner {
         matchesEventType(rule.match.eventType, event: event)
             && matchesFields(rule.match.fieldEquals, against: event.fields, using: ==)
             && matchesFields(rule.match.fieldContains, against: event.fields, using: { $0.contains($1) })
+            && matchesAnyValue(rule.match.fieldIn, against: event.fields)
             && hasMatchCriteria(rule)
     }
 
@@ -47,9 +48,14 @@ public enum FixtureRunner {
         } ?? true
     }
 
+    private static func matchesAnyValue(_ expected: [String: [String]]?, against fields: [String: String]) -> Bool {
+        expected?.allSatisfy { key, values in fields[key].map(values.contains) ?? false } ?? true
+    }
+
     private static func hasMatchCriteria(_ rule: DetectionRule) -> Bool {
         rule.match.eventType != nil
             || rule.match.fieldEquals != nil
             || rule.match.fieldContains != nil
+            || rule.match.fieldIn != nil
     }
 }

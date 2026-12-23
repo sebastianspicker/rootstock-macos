@@ -31,6 +31,7 @@ fields:
   persistence.label: Launchd / login-item label
   persistence.path: Path of persistence artifact
   persistence.program: Program associated with the persistence artifact
+  persistence.risk_tags: Comma-separated persistence risk tags (temporary_program|shared_program|...)
   # System / browser extensions
   extension.bundle_id: System extension bundle identifier
   extension.state: Extension activation state
@@ -39,6 +40,7 @@ fields:
   extension.name: Extension display name
   extension.version: Extension version string
   extension.permissions: Comma-separated permission list
+  extension.platform_binary: true where the live listing marks an Apple platform binary
   # Auth / utmpx
   auth.tty: TTY / line of login session
   auth.host: Remote host for login
@@ -54,7 +56,7 @@ fields:
   browser.name: Browser product (chrome|safari|...)
   # Hardening assessment
   harden.control: Hardening control id (sip|firewall|gatekeeper|filevault|...)
-  harden.status: Assessment status (pass|fail|warn|unknown)
+  harden.status: Assessment status (pass|fail|warn|info|unknown; info is presence without a risk tag)
   harden.severity: Finding severity
   harden.remediation: Operator-visible remediation guidance
   # Privilege / sudoers
@@ -76,6 +78,8 @@ fields:
   loginwindow.hook_type: login|logout hook type
   # Wave-4 access / account posture
   remote.service: Remote/sharing service name (ssh|file_sharing|screen|...)
-  remote.enabled: true|false|present
+  remote.enabled: true|false|present|unknown
   account.guest_enabled: Guest account enabled flag
   account.auto_login_user: Auto-login username if configured
+  protection.conflict: A macOS file and the prepared security_posture.json state different values
+  protection.source_note: Set on values from security_posture.json, a prepared input that is not a macOS file

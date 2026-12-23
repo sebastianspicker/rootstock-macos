@@ -160,7 +160,7 @@ def render_html(report: dict) -> str:
         )
     )
     parts.append(
-        f"<details><summary>Coverage details and collection errors</summary><pre>{_json({'cve_coverage': report['cve_coverage'], 'collection_errors': report['collection_errors']})}</pre></details></section>"
+        f"<details><summary>Coverage details and collection errors</summary><pre>{_json({'cve_coverage': report['cve_coverage'], 'collection_errors': report['collection_errors'], 'collection_notes': report.get('collection_notes', [])})}</pre></details></section>"
     )
     parts.append('<section id="changes"><h2>Changes since baseline</h2>')
     if report["baseline"]:

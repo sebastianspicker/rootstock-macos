@@ -21,6 +21,11 @@ These limits affect what it can collect, parse, and prove:
 - Blue does not currently parse offline Active Directory data or Kerberos
   caches as first-class evidence. The core collector and Red assessment expose
   different host evidence for those areas.
+- Cookies, notifications, Quick Look, Screen Time, Spotlight, print jobs,
+  notes, Office recent files, cloud sync, device backups, iCloud, Biome,
+  FSEvents and the presence-marker surfaces are read from exports only, not from
+  the stores macOS keeps. `parse` and the `ir` commands note a binary cookie store, a binary Biome
+  stream or an FSEvents log that is present; other unread stores are not noted.
 - Core scan and Red findings imports are optional bridges. They are not
   required for the default case workflow.
 

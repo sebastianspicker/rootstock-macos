@@ -12,8 +12,7 @@ public struct CupsPrintDualUseVector: Check {
         let b = s?.ppdConfigPaths.count ?? 0
         let c = s?.printToolPaths.count ?? 0
         let surface = s?.printSurfacePresent == true || a + b + c >= 2
-        let note = state.collectorNotes["collect.cups_print_dualuse"] != nil
-        guard surface || note else { return [] }
+        guard surface else { return [] }
         guard a >= 1 || b >= 1 else { return [] }
         let compound = RemoteCompoundSignals(state: state)
         var evidence: [Evidence] = [
@@ -24,12 +23,11 @@ public struct CupsPrintDualUseVector: Check {
             evidence += VectorEvidence.notes(s.notes, type: "cups_print_note", limit: 6)
         }
         evidence.append(Evidence(type: "honesty", detail: "Assess never submits print jobs or reconfigures CUPS remotely."))
-        let severity = compound.surfaceSeverity(pathPairCount: a + b)
-        return [Finding(id: Self.id, title: compound.remote ? "CUPS printer dual-use with remote access amplifier" : "CUPS / printer dual-use residual surface", severity: severity, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1040", "T1071", "T1204"], remediation: [
+        return [Finding(id: Self.id, title: compound.remote ? "CUPS printer dual-use with remote access amplifier" : "CUPS / printer dual-use residual surface", severity: .info, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1040", "T1071", "T1204"], remediation: [
                 "Inventory and baseline CUPS printer dual-use paths via MDM/EDR",
                 "Correlate unexpected co-presence with delivery timelines",
-                "Prioritize hosts with remote/FDA amplifiers",
+                "Prioritize hosts with remote access enabled",
                 "OPSEC: Rootstock Red never submits print jobs or reconfigures CUPS remotely",
-            ], falsePositiveNotes: "Stock macOS paths often exist. Elevate multi-path co-presence with remote/FDA."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 25, esfExpected: ["OPEN", "READ", "EXEC"]))]
+            ], falsePositiveNotes: "Stock macOS paths often exist. Only remote access raises them."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 25, esfExpected: ["OPEN", "READ", "EXEC"]))]
     }
 }

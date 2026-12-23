@@ -1,7 +1,7 @@
 id: sample.emond_legacy_depth
 title: Emond legacy rules residual depth surface present
-severity: high
-description: Emond legacy depth markers indicate IR surface for purple operators.
+severity: low
+description: Emond legacy depth markers indicate IR surface for purple operators. Presence marker: every emond.legacy record matches.
 attack_techniques:
   - T1546.014
   - T1546

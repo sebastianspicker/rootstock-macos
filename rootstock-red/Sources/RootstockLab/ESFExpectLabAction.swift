@@ -8,6 +8,7 @@ import RootstockCore
 public struct ESFExpectLabAction: LabAction {
     public static let id = "lab.purple.esf_expect"
     public static let consent = ConsentPolicy.labDefault
+    public static let parameterNames: Set<String> = ["labRoot", "esfEvents", "technique"]
 
     public static let markerName = "esf-expect.json"
 

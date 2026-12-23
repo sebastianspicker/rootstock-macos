@@ -21,7 +21,8 @@ WITH app, k, collect(DISTINCT inj.method) AS injection_methods
 OPTIONAL MATCH (app)-[:HAS_TCC_GRANT {allowed: true}]->(perm:TCC_Permission)
 WITH app, k, injection_methods, collect(DISTINCT perm.display_name) AS tcc_permissions
 
-RETURN app.name                AS app_name,
+RETURN k.hostname              AS hostname,
+       app.name                AS app_name,
        app.bundle_id           AS bundle_id,
        app.team_id             AS team_id,
        k.label                 AS keychain_item,

@@ -22,7 +22,8 @@ WITH app, xpc, collect(DISTINCT inj.method) AS injection_methods
 OPTIONAL MATCH (app)-[:HAS_TCC_GRANT {allowed: true}]->(perm:TCC_Permission)
 WITH app, xpc, injection_methods, collect(DISTINCT perm.display_name) AS app_tcc_grants
 
-RETURN app.name                AS app_name,
+RETURN xpc.hostname            AS hostname,
+       app.name                AS app_name,
        app.bundle_id           AS bundle_id,
        xpc.label               AS xpc_service,
        xpc.program             AS xpc_program,

@@ -33,7 +33,7 @@ echo "Artifacts: $BENCHMARK_DIR"
 echo "Running 3 benchmark iterations..."
 echo ""
 
-declare -a WALLS USERS SYSTEMS SIZES APPS GRANTS
+declare -a WALLS SIZES APPS GRANTS
 
 for i in 1 2 3; do
 	OUTFILE="${OUTFILE_PREFIX}-${i}.json"
@@ -51,7 +51,6 @@ for i in 1 2 3; do
 	fi
 
 	WALL=$(echo "scale=2; ($END - $START) / 1000" | bc)
-	USER_TIME=$(grep "user" "${OUTFILE_PREFIX}-${i}.time.txt" | awk '{print $1}' | head -1)
 	MEM_BYTES=$(grep "maximum resident" "${OUTFILE_PREFIX}-${i}.time.txt" | awk '{print $1}')
 	MEM_MB=$(echo "scale=1; $MEM_BYTES / 1048576" | bc)
 	SIZE_KB=$(echo "scale=0; $(wc -c <"$OUTFILE") / 1024" | bc)
@@ -77,8 +76,6 @@ PYTHON
 	echo "Run $i: ${WALL}s wall, ${MEM_MB} MB peak, ${APP_COUNT} apps, ${GRANT_COUNT} TCC grants, ${SIZE_KB} KB"
 
 	WALLS+=("$WALL")
-	USERS+=("${USER_TIME:-?}")
-	SYSTEMS+=("?")
 	SIZES+=("$SIZE_KB")
 	APPS+=("$APP_COUNT")
 	GRANTS+=("$GRANT_COUNT")

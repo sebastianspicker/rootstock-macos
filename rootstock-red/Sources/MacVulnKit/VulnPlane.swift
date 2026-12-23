@@ -1,5 +1,42 @@
 import Foundation
+import MacEnumKit
 import RootstockCore
+
+func remoteAccessEnabled(_ state: CollectedState) -> Bool {
+    state.network?.remoteLoginSSH == true || state.network?.screenSharingARD == true
+}
+
+/// What the sensor collectors actually saw. Only `none` may raise a rating.
+enum SensorPresence {
+    case present, none, unknown
+}
+
+/// "None" needs both sources collected and empty; a source that failed, was skipped or was denied
+/// leaves it unknown, and so does a system extension alone, which may be a camera or a VPN.
+func sensorPresence(_ state: CollectedState) -> SensorPresence {
+    if sensorSeen(state) { return .present }
+    let unexplained =
+        (state.esf?.systemExtensionCount ?? 0) > 0
+        || state.systemExtensionPaths.contains { !ESFEndpointSecurityCollector.isAppleOwnedSysext($0) }
+    let denied = state.deniedCollectors.contains(ESFEndpointSecurityCollector.id)
+    return state.esf != nil && productListWasRead(state) && !denied && !unexplained ? .none : .unknown
+}
+
+private func sensorSeen(_ state: CollectedState) -> Bool {
+    let clientPaths = state.esf?.clientPaths ?? []
+    return state.securityProducts.contains { $0.present && SecurityProductsCollector.isSensor(product: $0.name) }
+        || state.esf?.edrHints.contains(where: SecurityProductsCollector.isSensor) == true
+        || clientPaths.contains {
+            !$0.hasSuffix(".systemextension") && !SecurityProductsCollector.isNonSensorPath($0)
+        }
+}
+
+/// The product list holds hits only, so the collector's note is what shows that it ran.
+func productListWasRead(_ state: CollectedState) -> Bool {
+    let note = state.collectorNotes[SecurityProductsCollector.id]
+    return note?.hasPrefix(SecurityProductsCollector.readNotePrefix) == true
+        && !state.deniedCollectors.contains(SecurityProductsCollector.id)
+}
 
 /// Shared posture signals used by remote-compound vectors.
 ///
@@ -7,43 +44,15 @@ import RootstockCore
 /// enable a service, access protected data, or simulate a remote session.
 struct RemoteCompoundSignals: Sendable {
     let remote: Bool
+    /// The assessing process's own access: evidence only, never a rating.
     let fullDiskAccess: Bool
     let sensorThin: Bool
 
     init(state: CollectedState) {
-        remote = state.network?.remoteLoginSSH == true || state.network?.screenSharingARD == true
+        remote = remoteAccessEnabled(state)
         fullDiskAccess = state.tcc?.fullDiskAccessLikely == true
-        sensorThin = state.esf?.clientPaths.isEmpty == true || state.securityProducts.filter(\.present).isEmpty
+        sensorThin = sensorPresence(state) == .none
     }
-
-    var hasAmplifier: Bool {
-        remote || fullDiskAccess || sensorThin
-    }
-
-    var severity: Severity {
-        if remote && fullDiskAccess {
-            return .high
-        }
-        return hasAmplifier ? .medium : .low
-    }
-
-    func surfaceSeverity(pathPairCount: Int) -> Severity {
-        if remote && fullDiskAccess && pathPairCount >= 3 {
-            return .high
-        }
-        if remote || fullDiskAccess || pathPairCount >= 2 {
-            return .medium
-        }
-        return .low
-    }
-}
-
-/// Preserve the shared threshold for assessment-only remote compound findings.
-///
-/// Callers retain their surface-specific evidence and paths; this only centralizes the
-/// mechanically identical amplifier-or-three-signals admission rule.
-func admitsRemoteCompound(_ signals: RemoteCompoundSignals, primaryCount: Int, secondaryCount: Int) -> Bool {
-    signals.hasAmplifier || primaryCount + secondaryCount >= 3
 }
 
 struct PlaneSignal: Sendable {
@@ -57,12 +66,11 @@ func presentPlaneNames(_ signals: [PlaneSignal]) -> [String] {
 
 func clusterAmplifierLabels(state: CollectedState) -> [String] {
     var labels: [String] = []
-    if state.network?.remoteLoginSSH == true || state.network?.screenSharingARD == true { labels.append("remote") }
+    if remoteAccessEnabled(state) { labels.append("remote") }
     if state.tcc?.fullDiskAccessLikely == true { labels.append("fda") }
     if state.protections?.sipEnabled == false { labels.append("sip_off") }
     if state.protections?.gatekeeperEnabled == false { labels.append("gk_off") }
-    if let esf = state.esf, esf.clientPaths.isEmpty { labels.append("sensor_gap") }
-    if state.securityProducts.filter(\.present).isEmpty { labels.append("products_absent") }
+    if sensorPresence(state) == .none { labels.append("sensor_gap") }
     return labels
 }
 

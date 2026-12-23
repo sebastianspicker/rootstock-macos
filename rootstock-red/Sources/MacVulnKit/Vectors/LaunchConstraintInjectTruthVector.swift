@@ -4,7 +4,7 @@ import RootstockCore
 /// Path-to-impact: launch-constraint honesty × injectability entitlement truth.
 ///
 /// Research basis: InjectCheck HR/LV flags; Apple launch-constraint documentation.
-/// Safety and behavior: constrained vs unconstrained-risk sets; never claims successful injection.
+/// Safety and behavior: launch constraints are not determined; never claims successful injection.
 public struct LaunchConstraintInjectTruthVector: Check {
     public static let id = "rootstock.vector.inject.launch_constraint_truth"
     public static let cost: CollectorCost = .low
@@ -27,7 +27,11 @@ public struct LaunchConstraintInjectTruthVector: Check {
                 || $0.disableLibraryValidation == true
                 || $0.hardenedRuntime == false
         }
-        return !unconstrained.isEmpty || !riskyInject.isEmpty || !state.dylibRiskHits.isEmpty
+        return !unconstrained.isEmpty || !riskyInject.isEmpty || !weakDylibHits(state).isEmpty
+    }
+
+    private static func weakDylibHits(_ state: CollectedState) -> [DylibRiskHit] {
+        state.dylibRiskHits.filter { !$0.weakDylibs.isEmpty }
     }
 
     private static func finding(for state: CollectedState) -> Finding {
@@ -38,19 +42,18 @@ public struct LaunchConstraintInjectTruthVector: Check {
                 "Prefer apps that ship launch constraints for privileged spawn relationships",
                 "OPSEC: codesign probes are medium noise under ESF - sample, don't mass-scan",
             ], falsePositiveNotes: "Developer and Electron apps often ship with weaker entitlements by design. "
-                + "Constraint artifacts may exist only inside signature blobs not listed as files."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 40, esfExpected: ["OPEN", "EXEC"]))
+                + "Launch constraints live in the code signature and were not read."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 40, esfExpected: ["OPEN", "EXEC"]))
     }
 
     private static func evidence(for state: CollectedState) -> [Evidence] {
         let unconstrained = state.launchConstraints?.unconstrainedRiskPaths ?? []
-        let constrained = state.launchConstraints?.constrainedPaths ?? []
         let riskyInject = riskyInjectabilityHits(state)
-        return summaryEvidence(
-            unconstrained: unconstrained, constrained: constrained, riskyInject: riskyInject,
-            dylibs: state.dylibRiskHits)
-            + pathEvidence(unconstrained: unconstrained, constrained: constrained)
+        let dylibs = weakDylibHits(state)
+        return summaryEvidence(unconstrained: unconstrained, riskyInject: riskyInject, dylibs: dylibs)
+            + AppSampleEvidence.coverage(state)
+            + pathEvidence(unconstrained: unconstrained)
             + injectEvidence(riskyInject)
-            + dylibEvidence(state.dylibRiskHits)
+            + dylibEvidence(dylibs)
             + launchConstraintNotes(state.launchConstraints?.notes ?? [])
     }
 
@@ -62,14 +65,13 @@ public struct LaunchConstraintInjectTruthVector: Check {
     }
 
     private static func summaryEvidence(
-        unconstrained: [String], constrained: [String], riskyInject: [InjectabilityHit],
-        dylibs: [DylibRiskHit]
+        unconstrained: [String], riskyInject: [InjectabilityHit], dylibs: [DylibRiskHit]
     ) -> [Evidence] {
         [
             Evidence(
                 type: "summary",
                 detail:
-                    "unconstrainedRisk=\(unconstrained.count) constrainedArtifacts=\(constrained.count) "
+                    "unconstrainedRisk=\(unconstrained.count) launchConstraints=not_determined "
                     + "injectHits=\(riskyInject.count) dylibRisk=\(dylibs.count)"),
             Evidence(
                 type: "honesty",
@@ -79,16 +81,12 @@ public struct LaunchConstraintInjectTruthVector: Check {
         ]
     }
 
-    private static func pathEvidence(unconstrained: [String], constrained: [String]) -> [Evidence] {
+    private static func pathEvidence(unconstrained: [String]) -> [Evidence] {
         unconstrained.prefix(12).map {
             Evidence(
                 type: "unconstrained_risk", path: $0,
-                detail: "risk flags without observed constraint artifact")
+                detail: "risk flags; launch constraints not determined")
         }
-            + constrained.prefix(8).map {
-                Evidence(
-                    type: "constraint_artifact", path: $0, detail: "constraint-ish path present")
-            }
     }
 
     private static func injectEvidence(_ hits: [InjectabilityHit]) -> [Evidence] {
@@ -118,13 +116,13 @@ public struct LaunchConstraintInjectTruthVector: Check {
     ) {
         let unconstrained = state.launchConstraints?.unconstrainedRiskPaths ?? []
         let riskyInject = riskyInjectabilityHits(state)
-        if riskyInject.contains(where: { $0.getTaskAllow == true && $0.hardenedRuntime == false })
-            || unconstrained.count >= 2
-        {
-            return (.high, "Inject truth: weak HR/get-task-allow without launch-constraint cover")
+        if riskyInject.contains(where: { $0.getTaskAllow == true && $0.hardenedRuntime == false }) {
+            return (.high, "Inject truth: get-task-allow without hardened runtime (launch constraints not determined)")
         }
         if !riskyInject.isEmpty || !unconstrained.isEmpty {
-            return (.medium, "Inject truth: library-validation / constraint surface risk")
+            let flags = Set(riskyInject.flatMap(\.riskFlags)).sorted().joined(separator: ", ")
+            let seen = flags.isEmpty ? "codesign risk flags" : flags
+            return (.medium, "Inject truth: \(seen) (launch constraints not determined)")
         }
         return (.low, "Inject truth: dylib load-command risk surface")
     }

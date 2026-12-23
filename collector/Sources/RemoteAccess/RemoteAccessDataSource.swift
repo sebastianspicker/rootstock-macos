@@ -57,11 +57,13 @@ public struct RemoteAccessDataSource: DataSource {
         let enabled = detectServiceEnabled(label: "com.openssh.sshd", errors: &errors)
         var config: [String: String] = [:]
         var port: Int? = nil
+        var unread: [String] = []
 
         if FileManager.default.fileExists(atPath: sshdConfigPath) {
             if let data = try? BoundedFileReader.read(path: sshdConfigPath) {
                 let contents = String(decoding: data, as: UTF8.self)
-                let directives = parseSSHConfig(contents)
+                let directives = parseSSHConfig(contents) { unread.append($0) }
+                errors += unread.map { CollectionError(source: name, message: $0, recoverable: true) }
                 config = directives.merging(Self.normalizedSSHDirectives(directives)) { current, _ in current }
                 if let portStr = directives["Port"], let p = Int(portStr) {
                     port = p
@@ -80,16 +82,21 @@ public struct RemoteAccessDataSource: DataSource {
         return RemoteAccessService(
             service: RemoteServiceName.ssh,
             enabled: enabled,
-            port: port ?? (enabled == true ? 22 : nil),
+            port: port ?? (enabled == true && unread.isEmpty ? 22 : nil),
             config: config
         )
     }
 
     /// Parses sshd_config for security-relevant directives (see `SSHDConfigParser`).
     /// SSH config keys are case-insensitive per sshd_config(5); output uses canonical casing.
-    func parseSSHConfig(_ contents: String) -> [String: String] {
+    func parseSSHConfig(
+        _ contents: String,
+        report: (String) -> Void = { _ in }
+    ) -> [String: String] {
         var parser = SSHDConfigParser()
-        return parser.parse(contents)
+        let directives = parser.parse(contents)
+        parser.problems.forEach(report)
+        return directives
     }
 
     /// Snake-case copies of the security directives with lower-cased values.
@@ -148,11 +155,10 @@ public struct RemoteAccessDataSource: DataSource {
     /// True when an ssh client config contains a `ForwardAgent yes` directive.
     static func forwardsAgent(_ contents: String) -> Bool {
         contents.split(whereSeparator: \.isNewline).contains { line in
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            guard !trimmed.hasPrefix("#") else { return false }
+            let trimmed = SSHDConfigParser.withoutComment(String(line)).trimmingCharacters(in: .whitespaces)
             let parts = trimmed.split(maxSplits: 1, whereSeparator: { $0.isWhitespace || $0 == "=" })
             guard parts.count == 2, parts[0].lowercased() == "forwardagent" else { return false }
-            return parts[1].trimmingCharacters(in: CharacterSet(charactersIn: " =\t\"")).lowercased() == "yes"
+            return parts[1].trimmingCharacters(in: CharacterSet(charactersIn: " =\t\"'")).lowercased() == "yes"
         }
     }
 
@@ -185,11 +191,8 @@ public struct RemoteAccessDataSource: DataSource {
         }
 
         let serviceOutcome = launchctlRunner(["print", "system/\(label)"])
-        if case .success = serviceOutcome {
-            return true
-        }
-        if case .nonZeroExit = serviceOutcome {
-            return false
+        if let loaded = serviceOutcome.launchdServiceLoaded {
+            return loaded
         }
 
         errors.append(CollectionError(

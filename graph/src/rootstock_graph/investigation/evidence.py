@@ -6,49 +6,11 @@ import hashlib
 import json
 from collections import defaultdict
 
+from ..ingestion.scan_areas import COLLECTIONS, collection_errors
 from ..models import ScanResult
 
-# Identity deliberately excludes mutable facts, scan IDs and collection timestamps.
-COLLECTIONS = {
-    "applications": ("bundle_id", "path"),
-    "launch_items": ("type", "path", "label"),
-    "running_processes": ("pid",),
-    "network_listeners": ("protocol", "address", "port", "pid"),
-    "browser_extensions": ("browser", "profile", "extension_id"),
-    "certificate_trust_settings": ("domain", "sha256"),
-    "installed_packages": ("package_id",),
-    "tcc_grants": ("service", "client", "client_type", "scope"),
-    "file_acls": ("path",),
-    "xpc_services": ("path", "label"),
-    "remote_access_services": ("service",),
-    "firewall_status": (),
-    "system_extensions": ("identifier", "team_id", "extension_type"),
-    "authorization_plugins": ("path", "name"),
-    "authorization_rights": ("name",),
-    "sudoers_rules": ("user", "host", "command"),
-    "mdm_profiles": ("identifier",),
-    "local_groups": ("name", "gid"),
-}
-SOURCE_NAMES = {
-    "applications": ("entitlement", "appdiscovery", "codesigning"),
-    "launch_items": ("persistence", "launchd", "launchctl"),
-    "running_processes": ("processsnapshot",),
-    "network_listeners": ("networklisteners",),
-    "browser_extensions": ("browserextensions",),
-    "certificate_trust_settings": ("trustsettings",),
-    "installed_packages": ("installedpackages",),
-    "tcc_grants": ("tcc",),
-    "file_acls": ("fileacl",),
-    "xpc_services": ("xpc",),
-    "remote_access_services": ("remoteaccess", "ssh"),
-    "firewall_status": ("firewall",),
-    "system_extensions": ("systemextensions",),
-    "authorization_plugins": ("authorization",),
-    "authorization_rights": ("authorization",),
-    "sudoers_rules": ("sudoers",),
-    "mdm_profiles": ("mdm",),
-    "local_groups": ("localgroups",),
-}
+
+_HOST_IDENTITY_FIELDS = ("hostname", "hardware_uuid", "macos_version")
 
 
 def stable_id(kind: str, *parts: object) -> str:
@@ -62,12 +24,7 @@ def evidence_graph(scan: ScanResult) -> tuple[dict[str, dict], list[dict], list[
     for collection, keys in COLLECTIONS.items():
         items = getattr(scan, collection)
         errors = [
-            error.model_dump()
-            for error in scan.errors
-            if any(
-                name in "".join(char for char in error.source.lower() if char.isalnum())
-                for name in SOURCE_NAMES[collection]
-            )
+            error.model_dump(exclude={"note"}) for error in collection_errors(scan, collection)
         ]
         status = "partial" if errors else "observed" if items else "unknown"
         coverage.append(
@@ -123,7 +80,24 @@ def evidence_graph(scan: ScanResult) -> tuple[dict[str, dict], list[dict], list[
             else None,
         },
     }
+    coverage.append(_host_posture_coverage(scan, nodes[host]["facts"]))
     return nodes, _relationships(nodes), coverage
+
+
+def _host_posture_coverage(scan: ScanResult, facts: dict) -> dict:
+    errors = [
+        error.model_dump(exclude={"note"}) for error in collection_errors(scan, "host_posture")
+    ]
+    known = sum(
+        value is not None for key, value in facts.items() if key not in _HOST_IDENTITY_FIELDS
+    )
+    return {
+        "collection": "host_posture",
+        "status": "partial" if errors else "observed" if known else "unknown",
+        "count": known,
+        "errors": errors,
+        "reason": "Count of host settings with a value; completeness is not asserted",
+    }
 
 
 def _relationships(nodes: dict[str, dict]) -> list[dict]:

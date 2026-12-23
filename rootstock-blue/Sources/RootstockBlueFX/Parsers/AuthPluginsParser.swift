@@ -26,34 +26,34 @@ public struct AuthPluginsParser: ArtifactParser {
         let extraRisk: [String]
     }
 
-    private func jsonInventoryURLs(root: ArtifactRoot, seen: inout PathDeduper) -> [(Any, String)] {
+    private func jsonInventoryURLs(root: ArtifactRoot, seen: inout PathDeduper) -> [(Any, URL)] {
         ["Library/Preferences/auth_plugins.json", "Library/Security/authorization_plugins.json", "Library/Preferences/authorization_plugins.json"].compactMap { relativePath in
             guard let url = root.firstExisting([relativePath]),
                   let json = ArtifactIO.jsonObject(contentsOf: url),
                   seen.insert(url)
             else { return nil }
-            return (json, ArtifactRoot.pathKey(url))
+            return (json, url)
         }
     }
 
-    private func isPluginFile(_ url: URL) -> Bool {
-        let path = url.path
+    private func isPluginFile(_ url: URL, root: ArtifactRoot) -> Bool {
+        let path = root.relativePath(url)
         guard path.contains("/SecurityAgentPlugins/"), !url.hasDirectoryPath else { return false }
         if url.lastPathComponent == "Info.plist" { return true }
         let parent = url.deletingLastPathComponent()
-        return parent.path.contains("/SecurityAgentPlugins/")
+        return root.relativePath(parent).contains("/SecurityAgentPlugins/")
             && parent.deletingLastPathComponent().lastPathComponent == "SecurityAgentPlugins"
     }
 
-    private func details(forPluginFile url: URL) -> PluginDetails {
+    private func details(forPluginFile url: URL, root: ArtifactRoot) -> PluginDetails {
         let key = ArtifactRoot.pathKey(url)
-        var pluginPath = key
+        var pluginPath = root.relativePath(url)
         var pluginName = url.lastPathComponent
         var bundleID = ""
         if pluginName == "Info.plist" {
             let parent = url.deletingLastPathComponent()
             let bundle = parent.lastPathComponent == "Contents" ? parent.deletingLastPathComponent() : parent
-            pluginPath = ArtifactRoot.pathKey(bundle)
+            pluginPath = root.relativePath(bundle)
             pluginName = bundle.lastPathComponent
             if let dict = ArtifactIO.jsonOrPlistDict(contentsOf: url) {
                 bundleID = stringish(dict["CFBundleIdentifier"]) ?? stringish(dict["bundle_id"]) ?? ""
@@ -61,7 +61,7 @@ public struct AuthPluginsParser: ArtifactParser {
         } else {
             let parent = url.deletingLastPathComponent()
             if parent.deletingLastPathComponent().lastPathComponent == "SecurityAgentPlugins" {
-                pluginPath = ArtifactRoot.pathKey(parent)
+                pluginPath = root.relativePath(parent)
                 pluginName = parent.lastPathComponent
             } else if pluginName.hasSuffix(".bundle") {
                 pluginName = String(pluginName.dropLast(".bundle".count))
@@ -69,19 +69,13 @@ public struct AuthPluginsParser: ArtifactParser {
         }
         return PluginDetails(
             name: pluginName,
-            path: pluginPath.hasPrefix("/") ? pluginPath : "/Library/Security/SecurityAgentPlugins/\(pluginName)",
+            path: pluginPath,
             bundleID: bundleID.isEmpty ? pluginName : bundleID,
             signed: nil,
             vendor: "",
             rawRef: key,
             extraRisk: []
         )
-    }
-
-    private func inventoryItems(from json: Any) -> [[String: Any]] {
-        let items = ArtifactIO.dictionaryEntries(from: json, nestedKeys: ["plugins", "authorization_plugins", "auth_plugins"])
-        if !items.isEmpty { return items }
-        return (json as? [String: Any]).map { [$0] } ?? []
     }
 
     private func firstString(_ item: [String: Any], keys: [String]) -> String? {
@@ -91,7 +85,7 @@ public struct AuthPluginsParser: ArtifactParser {
     private func pluginRisk(_ details: PluginDetails) -> [String] {
         let values = [details.name, details.path, details.bundleID, details.vendor].map { $0.lowercased() }
         let isTemporaryPath = ["/tmp/", "/var/tmp/", "/users/shared/"].contains { values[1].contains($0) }
-        let suspiciousName = values[..<3].contains { $0.contains("evil") }
+        let suspiciousName = values[..<3].contains { namesSuspectWord($0, ["evil"]) }
         let vendorNeedsAttention = [values[3] == "unknown", details.vendor.isEmpty && suspiciousName].contains(true)
         let unsignedOrSuspicious = [details.signed == false, suspiciousName].contains(true)
         var risk = details.extraRisk
@@ -129,22 +123,23 @@ public struct AuthPluginsParser: ArtifactParser {
         var seen = PathDeduper()
         var seenNames = Set<String>()
         var events: [EventEnvelope] = []
-        for (json, rawRef) in jsonInventoryURLs(root: root, seen: &seen) {
-            let parsed = parseJSONInventory(json, rawRef: rawRef)
+        for (json, url) in jsonInventoryURLs(root: root, seen: &seen) {
+            let parsed = parseJSONInventory(json, url: url)
             seenNames.formUnion(parsed.compactMap { $0.fields["auth.plugin_name"]?.lowercased() })
             events.append(contentsOf: parsed)
         }
-        for url in root.enumerate(matching: isPluginFile) {
-            let details = details(forPluginFile: url)
+        for url in root.enumerate(matching: { isPluginFile($0, root: root) }) {
+            let details = details(forPluginFile: url, root: root)
             guard seenNames.insert(details.name.lowercased()).inserted else { continue }
             _ = seen.insert(url)
             events.append(makeEvent(details))
         }
-        return events
+        return root.inEvidence(events)
     }
 
-    private func parseJSONInventory(_ json: Any, rawRef: String) -> [EventEnvelope] {
-        inventoryItems(from: json).compactMap { item in
+    private func parseJSONInventory(_ json: Any, url: URL) -> [EventEnvelope] {
+        let rawRef = ArtifactRoot.pathKey(url)
+        return ArtifactIO.recordsOrSingle(in: json, keys: ["plugins", "authorization_plugins", "auth_plugins"], of: url).compactMap { item in
             let name = firstString(item, keys: ["plugin_name", "name", "label", "bundle_id"]) ?? ""
             let path = firstString(item, keys: ["plugin_path", "path"])
                 ?? (name.isEmpty ? "" : "/Library/Security/SecurityAgentPlugins/\(name)")
@@ -165,7 +160,7 @@ public struct AuthPluginsParser: ArtifactParser {
 
     private func makeEvent(_ details: PluginDetails) -> EventEnvelope {
         let risk = pluginRisk(details)
-        return EventEnvelope(
+        return parsedEvent(
             identity: EventEnvelope.Identity(
                 kind: "persistence.item",
                 label: "AUTHPLUGINS"

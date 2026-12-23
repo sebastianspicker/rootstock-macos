@@ -17,13 +17,10 @@ public struct OsascriptScptDeliveryVector: Check {
         let b = s?.scriptEditorPaths.count ?? 0
         let c = s?.scptDropHints.count ?? 0
         let surface = s?.scptSurfacePresent == true || a + b + c >= 2
-        let note = state.collectorNotes["collect.osascript_scpt_delivery"] != nil
-        guard surface || note else { return [] }
+        guard surface else { return [] }
         guard a >= 1 || b >= 1 else { return [] }
 
-        let remote =
-            state.network?.remoteLoginSSH == true
-            || state.network?.screenSharingARD == true
+        let remote = remoteAccessEnabled(state)
         let fda = state.tcc?.fullDiskAccessLikely == true
 
         var evidence: [Evidence] = [
@@ -47,24 +44,16 @@ public struct OsascriptScptDeliveryVector: Check {
             )
         )
 
-        let severity: Severity
-        if remote && fda && a + b >= 3 {
-            severity = .high
-        } else if remote || fda || a + b >= 2 {
-            severity = .medium
-        } else {
-            severity = .low
-        }
 
         return [
             Finding(id: Self.id, title: remote
                     ? "OSA/scpt delivery with remote access amplifier"
-                    : "Compiled AppleScript / OSA delivery residual", severity: severity, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1059.002", "T1204", "T1027"], remediation: [
+                    : "Compiled AppleScript / OSA delivery residual", severity: .info, category: .misconfig, resolution: .init(evidence: evidence, attackTechniques: ["T1059.002", "T1204", "T1027"], remediation: [
                     "Inventory and baseline OSA/scpt delivery paths via MDM/EDR",
                     "Correlate unexpected path co-presence with delivery timelines",
-                    "Prioritize hosts with remote/FDA amplifiers",
+                    "Prioritize hosts with remote access enabled",
                     "OPSEC: Rootstock Red never compiles malicious .scpt payloads or executes third-party AppleScripts",
-                ], falsePositiveNotes: "Stock macOS paths often exist. Elevate multi-path co-presence with remote/FDA amplifiers."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 25, esfExpected: ["OPEN", "READ", "EXEC"])),
+                ], falsePositiveNotes: "Stock macOS paths often exist. Only remote access raises them."), runtime: .init(confidence: .medium, dryRunSafe: true, opsecScore: 25, esfExpected: ["OPEN", "READ", "EXEC"])),
         ]
     }
 }

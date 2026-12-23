@@ -8,6 +8,7 @@ import RootstockCore
 public struct NetworkExtensionPlanLabAction: LabAction {
     public static let id = "lab.surface.network_extension_plan"
     public static let consent = ConsentPolicy.labDefault
+    public static let parameterNames: Set<String> = ["labRoot", "surfaces"]
 
     public init() {}
 

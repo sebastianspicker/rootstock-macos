@@ -41,36 +41,36 @@ public struct FirefoxParser: ArtifactParser {
                 || name == "firefox_export.json"
                 || name == "places_export.json"
         }) where seen.insert(url) {
-                events.append(contentsOf: parseJSONExport(at: url))
+                events.append(contentsOf: parseJSONExport(at: url, root: root))
         }
 
         // places.sqlite when present
         for url in root.enumerate(matching: { url in
             url.lastPathComponent == "places.sqlite"
-                && (url.path.contains("Firefox") || url.path.contains("firefox"))
+                && root.relativePath(url).lowercased().contains("firefox")
         }) where seen.insert(url) {
-                events.append(contentsOf: ArtifactIO.attempt(url) { try parsePlacesSQLite(url) })
+                events.append(contentsOf: ArtifactIO.attempt(url) { try parsePlacesSQLite(url, root: root) })
         }
 
         return events
     }
 
-    private func parseJSONExport(at url: URL) -> [EventEnvelope] {
+    private func parseJSONExport(at url: URL, root: ArtifactRoot) -> [EventEnvelope] {
         guard let obj = ArtifactIO.jsonObject(contentsOf: url) else { return [] }
-        let user = inferUser(from: url.path)
+        let user = root.user(of: url)
         if let dict = obj as? [String: Any] {
             return exportEvents(from: dict, sourceURL: url, user: user)
         }
-        if let items = obj as? [[String: Any]] {
-            return mixedEvents(items, sourceURL: url, user: user)
-        }
-        return []
+        return mixedEvents(ArtifactIO.requiredRecordList(in: obj, keys: [], of: url), sourceURL: url, user: user)
     }
 
     private func exportEvents(from dict: [String: Any], sourceURL: URL, user: String?) -> [EventEnvelope] {
-        visitEvents(dict["visits"] as? [[String: Any]] ?? [], sourceURL: sourceURL, user: user)
-            + downloadEvents(dict["downloads"] as? [[String: Any]] ?? [], sourceURL: sourceURL, user: user)
-            + mixedEvents(dict["items"] as? [[String: Any]] ?? [], sourceURL: sourceURL, user: user)
+        if !dict.isEmpty, ["visits", "downloads", "items"].allSatisfy({ absent(dict[$0]) }) {
+            ArtifactIO.unexpectedShape(sourceURL)
+        }
+        return visitEvents(ArtifactIO.section(dict["visits"], of: sourceURL), sourceURL: sourceURL, user: user)
+            + downloadEvents(ArtifactIO.section(dict["downloads"], of: sourceURL), sourceURL: sourceURL, user: user)
+            + mixedEvents(ArtifactIO.section(dict["items"], of: sourceURL), sourceURL: sourceURL, user: user)
     }
 
     private func visitEvents(_ items: [[String: Any]], sourceURL: URL, user: String?) -> [EventEnvelope] {
@@ -89,12 +89,12 @@ public struct FirefoxParser: ArtifactParser {
     }
 
     private func isDownload(_ item: [String: Any]) -> Bool {
-        item["path"] != nil || item["target_path"] != nil
+        !absent(item["path"]) || !absent(item["target_path"])
     }
 
-    private func parsePlacesSQLite(_ url: URL) throws -> [EventEnvelope] {
+    private func parsePlacesSQLite(_ url: URL, root: ArtifactRoot) throws -> [EventEnvelope] {
         let reader = try SQLiteReader(url: url)
-        let user = inferUser(from: url.path)
+        let user = root.user(of: url)
         return try historyEvents(reader: reader, sourceURL: url, user: user)
             + downloadAnnotationEvents(reader: reader, sourceURL: url, user: user)
     }
@@ -120,7 +120,7 @@ public struct FirefoxParser: ArtifactParser {
 
     private func makeSQLiteVisit(_ row: [String: String], sourceURL: URL, user: String?) -> EventEnvelope {
         let url = row["url"] ?? ""
-        return EventEnvelope(
+        return parsedEvent(
             identity: EventEnvelope.Identity(
                 kind: "browser.visit",
                 label: "FIREFOX"
@@ -159,8 +159,8 @@ public struct FirefoxParser: ArtifactParser {
     }
 
     private func makeSQLiteDownload(_ row: [String: String], sourceURL: URL, user: String?) -> EventEnvelope {
-        let path = (row["content"] ?? "").replacingOccurrences(of: "file://", with: "")
-        return EventEnvelope(
+        let path = filePath(fromURLString: row["content"] ?? "")
+        return parsedEvent(
             identity: EventEnvelope.Identity(
                 kind: "browser.download",
                 label: "FIREFOX"
@@ -185,7 +185,7 @@ public struct FirefoxParser: ArtifactParser {
 
     private func makeVisit(from item: [String: Any], sourceURL: URL, user: String?) -> EventEnvelope? {
         guard let details = visitDetails(item) else { return nil }
-        return EventEnvelope(
+        return parsedEvent(
             identity: EventEnvelope.Identity(
                 kind: "browser.visit",
                 label: "FIREFOX"
@@ -206,7 +206,7 @@ public struct FirefoxParser: ArtifactParser {
 
     private func makeDownload(from item: [String: Any], sourceURL: URL, user: String?) -> EventEnvelope? {
         guard let details = downloadDetails(item) else { return nil }
-        return EventEnvelope(
+        return parsedEvent(
             identity: EventEnvelope.Identity(
                 kind: "browser.download",
                 label: "FIREFOX"
@@ -232,7 +232,7 @@ public struct FirefoxParser: ArtifactParser {
         return VisitDetails(
             url: url, title: title, visitCount: stringish(item["visit_count"]) ?? "",
             riskTags: visitRiskTags(item, url: url),
-            eventTime: parseDate(item["visit_time"] ?? item["timestamp"] ?? item["time"]) ?? Date(timeIntervalSince1970: 0)
+            eventTime: firstDate(item["visit_time"], item["timestamp"], item["time"]) ?? Date(timeIntervalSince1970: 0)
         )
     }
 
@@ -243,7 +243,7 @@ public struct FirefoxParser: ArtifactParser {
         let mimeType = stringish(item["mime_type"]) ?? ""
         return DownloadDetails(
             path: path, url: url, mimeType: mimeType, riskTags: downloadRiskTags(item, path: path, url: url, mimeType: mimeType),
-            eventTime: parseDate(item["start_time"] ?? item["timestamp"] ?? item["time"]) ?? Date(timeIntervalSince1970: 0)
+            eventTime: firstDate(item["start_time"], item["timestamp"], item["time"]) ?? Date(timeIntervalSince1970: 0)
         )
     }
 
@@ -256,7 +256,7 @@ public struct FirefoxParser: ArtifactParser {
 
     private func visitRiskTags(_ item: [String: Any], url: String) -> [String] {
         var tags = taggedRisks(item)
-        if suspiciousURL(url) { appendUnique("evil_domain", to: &tags) }
+        if HardeningAssessment.namesSuspectHost(url) { appendUnique("evil_domain", to: &tags) }
         return tags
     }
 
@@ -273,14 +273,8 @@ public struct FirefoxParser: ArtifactParser {
         return tags.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
     }
 
-    private func suspiciousURL(_ url: String) -> Bool {
-        let lower = url.lowercased()
-        return lower.contains("evil") || lower.contains("c2.") || lower.contains("malware")
-    }
-
     private func suspiciousDownload(path: String, url: String) -> Bool {
-        let lowerPath = path.lowercased()
-        return url.lowercased().contains("evil") || lowerPath.contains("evil") || lowerPath.contains("payload")
+        HardeningAssessment.namesSuspectHost(url) || namesSuspectWord(path, ["evil", "payload"])
     }
 
     private func scriptDownload(path: String, mimeType: String) -> Bool {

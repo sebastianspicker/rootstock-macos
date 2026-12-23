@@ -48,6 +48,9 @@ FAMILY_EDGE_TYPES = frozenset(
     }
 )
 
+# What one host recorded about a node whose id other hosts share.
+_PER_HOST_KEYS = ("enabled", "severity", "title", "confidence")
+
 _IDENTIFIER_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
 
 
@@ -78,7 +81,7 @@ class FamilyExport:
     node_types: frozenset[str]
     edge_vocabulary: frozenset[str]
     nodes: tuple[dict[str, object], ...]
-    edges: tuple[dict[str, str], ...]
+    edges: tuple[dict[str, object], ...]
 
 
 def load_export(path: Path) -> FamilyExport:
@@ -156,11 +159,15 @@ def build_node_records(export: FamilyExport) -> dict[str, list[dict[str, object]
     return grouped
 
 
-def build_edge_records(export: FamilyExport) -> dict[str, list[dict[str, str]]]:
-    grouped: dict[str, list[dict[str, str]]] = {}
+def build_edge_records(export: FamilyExport) -> dict[str, list[dict[str, object]]]:
+    nodes = {str(node["id"]): node for node in export.nodes}
+    grouped: dict[str, list[dict[str, object]]] = {}
     for edge in export.edges:
+        target = nodes.get(edge["to"], {})
+        # An edge of its own host outranks the shared node.
+        values = _per_host_values(target) | _per_host_values(edge)
         grouped.setdefault(edge["type"], []).append(
-            {"source_id": edge["from"], "target_id": edge["to"]}
+            {"source_id": edge["from"], "target_id": edge["to"], **values}
         )
     return grouped
 
@@ -186,7 +193,8 @@ def import_family_export(session, export: FamilyExport) -> dict[str, int]:
                 f"MATCH (a{label_pattern(source_label)} {{id: row.source_id}}) "
                 f"MATCH (b{label_pattern(target_label)} {{id: row.target_id}}) "
                 f"MERGE (a)-[r:`{rel_type}`]->(b) "
-                f"SET r.source = $source, r.family_export = true"
+                f"SET r.source = $source, r.family_export = true, "
+                + ", ".join(f"r.{key} = row.{key}" for key in _PER_HOST_KEYS)
             )
             session.run(cypher, batch=group, source=export.source)
             edge_count += len(group)
@@ -220,8 +228,8 @@ def _validated_edges(
     raw_edges: list[object],
     edge_vocabulary: frozenset[str],
     node_ids: set[str],
-) -> list[dict[str, str]]:
-    edges: list[dict[str, str]] = []
+) -> list[dict[str, object]]:
+    edges: list[dict[str, object]] = []
     for index, raw_edge in enumerate(raw_edges):
         if not isinstance(raw_edge, dict):
             raise FamilyExportError(f"edges[{index}] must be an object")
@@ -234,8 +242,13 @@ def _validated_edges(
             raise FamilyExportError(f"edge source is not a known node id: {source_id}")
         if target_id not in node_ids:
             raise FamilyExportError(f"edge target is not a known node id: {target_id}")
-        edges.append({"from": source_id, "to": target_id, "type": edge_type})
+        values = _per_host_values(raw_edge)
+        edges.append({"from": source_id, "to": target_id, "type": edge_type, **values})
     return edges
+
+
+def _per_host_values(raw: dict) -> dict[str, object]:
+    return {key: raw[key] for key in _PER_HOST_KEYS if key in raw and _is_neo4j_safe(raw[key])}
 
 
 def _validate_identifiers(field: str, values: frozenset[str], allowlist: frozenset[str]) -> None:

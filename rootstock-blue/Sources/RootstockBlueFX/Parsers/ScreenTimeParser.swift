@@ -57,35 +57,38 @@ public struct ScreenTimeParser: ArtifactParser {
         if let dictionary = object as? [String: Any] {
             return screenTimeEvents(from: dictionary, sourceURL: url)
         }
-        guard let items = object as? [[String: Any]] else { return [] }
-        return items.compactMap { makeAppEvent(from: $0, sourceURL: url) }
+        return ArtifactIO.requiredRecordList(in: object, keys: [], of: url)
+            .compactMap { makeAppEvent(from: $0, sourceURL: url) }
     }
 
     private func screenTimeEvents(from dictionary: [String: Any], sourceURL: URL) -> [EventEnvelope] {
+        if !dictionary.isEmpty, ["apps", "focus", "items", "app_id"].allSatisfy({ absent(dictionary[$0]) }) {
+            ArtifactIO.unexpectedShape(sourceURL)
+        }
         var events: [EventEnvelope] = []
         events.append(contentsOf: appEvents(dictionary["apps"], sourceURL: sourceURL))
         events.append(contentsOf: focusEvents(dictionary["focus"], sourceURL: sourceURL))
         events.append(contentsOf: appEvents(dictionary["items"], sourceURL: sourceURL))
-        if dictionary["app_id"] != nil, let event = makeAppEvent(from: dictionary, sourceURL: sourceURL) {
+        if !absent(dictionary["app_id"]), let event = makeAppEvent(from: dictionary, sourceURL: sourceURL) {
             events.append(event)
         }
         return events
     }
 
     private func appEvents(_ value: Any?, sourceURL: URL) -> [EventEnvelope] {
-        guard let items = value as? [[String: Any]] else { return [] }
-        return items.compactMap { makeAppEvent(from: $0, sourceURL: sourceURL) }
+        ArtifactIO.section(value, of: sourceURL)
+            .compactMap { makeAppEvent(from: $0, sourceURL: sourceURL) }
     }
 
     private func focusEvents(_ value: Any?, sourceURL: URL) -> [EventEnvelope] {
-        guard let items = value as? [[String: Any]] else { return [] }
-        return items.compactMap { makeFocusEvent(from: $0, sourceURL: sourceURL) }
+        ArtifactIO.section(value, of: sourceURL)
+            .compactMap { makeFocusEvent(from: $0, sourceURL: sourceURL) }
     }
 
     private func parseJSONL(at url: URL) -> [EventEnvelope] {
         var events: [EventEnvelope] = []
         for obj in ArtifactIO.jsonlDictionaries(contentsOf: url) {
-            if obj["mode"] != nil || obj["focus_mode"] != nil, obj["app_id"] == nil {
+            if !absent(obj["mode"]) || !absent(obj["focus_mode"]), absent(obj["app_id"]) {
                 if let e = makeFocusEvent(from: obj, sourceURL: url) { events.append(e) }
             } else if let e = makeAppEvent(from: obj, sourceURL: url) {
                 events.append(e)
@@ -105,7 +108,7 @@ public struct ScreenTimeParser: ArtifactParser {
         guard !app.id.isEmpty else { return nil }
 
         let risk = screenTimeRiskTags(item: item, appID: app.id, bundlePath: app.bundlePath, usage: app.usage)
-        return EventEnvelope(
+        return parsedEvent(
             identity: EventEnvelope.Identity(
                 kind: "pol.screentime",
                 label: "SCREENTIME"
@@ -131,9 +134,8 @@ public struct ScreenTimeParser: ArtifactParser {
         usage: String
     ) -> [String] {
         var risk = screenTimeItemRiskTags(item)
-        let lowerApp = appID.lowercased()
         let lowerPath = bundlePath.lowercased()
-        if ["evil", "implant", "malware"].contains(where: lowerApp.contains) {
+        if namesSuspectWord(appID, ["evil", "implant", "malware"]) {
             appendScreenTimeRiskTag("suspicious_app", to: &risk)
         }
         if lowerPath.contains("/tmp/") || lowerPath.hasPrefix("/var/tmp") {
@@ -184,7 +186,7 @@ public struct ScreenTimeParser: ArtifactParser {
         guard !mode.isEmpty else { return nil }
         let enabled = boolish(item["enabled"]) ?? true
 
-        return EventEnvelope(
+        return parsedEvent(
             identity: EventEnvelope.Identity(
                 kind: "pol.focus",
                 label: "SCREENTIME"

@@ -94,21 +94,17 @@ public struct MDMManagementChannelSurfaceVector: Check {
         let vendorLabel = state.mdm?.vendorHints.isEmpty == true
             ? "enrolled"
             : state.mdm?.vendorHints.prefix(2).joined(separator: ",") ?? "enrolled"
-        let severity: Severity
         let title: String
         if enrolled && (vendors || pppc) {
-            severity = .medium
             title =
                 "MDM management channel: enrolled with vendor/PPPC signals "
                 + "(\(vendorLabel))"
         } else if enrolled || signalCount >= 2 {
-            severity = .medium
             title = "MDM management channel surface active (\(signalCount) primary signals)"
         } else {
-            severity = .low
             title = "MDM management channel indicators present (thin but non-empty)"
         }
-        return Finding(id: Self.id, title: title, severity: severity, category: .mdm, resolution: .init(evidence: evidence, attackTechniques: ["T1072", "T1082", "T1484"], remediation: [
+        return Finding(id: Self.id, title: title, severity: .info, category: .mdm, resolution: .init(evidence: evidence, attackTechniques: ["T1072", "T1082", "T1484"], remediation: [
                     "Harden MDM/UEM admin roles, break-glass accounts, and enrollment tokens",
                     "Monitor unauthorized profile install / PPPC grants / mass device actions",
                     "Scope management tools least-privilege; audit vendor agent binary integrity",

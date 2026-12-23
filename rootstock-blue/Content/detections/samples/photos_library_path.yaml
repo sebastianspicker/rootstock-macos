@@ -1,7 +1,7 @@
 id: sample.photos_library_path
 title: Photos.app library collection path plane surface present
-severity: high
-description: Photos library path plane markers indicate IR surface for purple operators.
+severity: low
+description: Photos library path plane markers indicate IR surface for purple operators. Presence marker: every photos.library record matches.
 attack_techniques:
   - T1005
   - T1119

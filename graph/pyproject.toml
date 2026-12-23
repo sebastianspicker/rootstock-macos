@@ -61,7 +61,7 @@ rootstock_graph = [
     "resources/queries/README.md",
     "resources/contracts/collector-scan/legacy-unversioned.schema.json",
     "resources/contracts/family-open-export/v1/schema.json",
-    "resources/contracts/cve-scan-export/v7/schema.json",
+    "resources/contracts/cve-scan-export/v8/schema.json",
     "resources/contracts/README.md",
     "resources/viewer/*.css",
     "resources/viewer/*.html",

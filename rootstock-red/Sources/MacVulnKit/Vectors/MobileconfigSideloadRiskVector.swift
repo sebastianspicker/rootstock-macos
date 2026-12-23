@@ -17,25 +17,7 @@ public struct MobileconfigSideloadRiskVector: Check {
     }
 
     private func shouldReport(_ state: CollectedState) -> Bool {
-        let cfg = state.configProfileSideload
-        let userProfiles = cfg?.userMobileconfigPaths.count ?? 0
-        let downloads = cfg?.downloadsProfileHints.count ?? 0
-        let installDb = cfg?.profileInstallDbPresent
-        let note = state.collectorNotes["collect.config_profile_sideload"] != nil
-
-        let hasUserProfiles = userProfiles > 0 || downloads > 0
-        let unmanaged = state.mdm?.enrolled == false || state.mdm?.enrolled == nil
-        let weakStore =
-            state.mdm?.profileStoreReadable == false
-            || (state.mdm?.profileFileCount ?? 0) == 0
-
-        if hasUserProfiles { return true }
-        return hasDatabaseRisk(installDb: installDb, unmanaged: unmanaged, weakStore: weakStore, note: note)
-    }
-
-    private func hasDatabaseRisk(installDb: Bool?, unmanaged: Bool, weakStore: Bool, note: Bool) -> Bool {
-        guard installDb == true || weakStore else { return false }
-        return (installDb == true && (unmanaged || weakStore)) || (note && unmanaged)
+        (state.configProfileSideload?.profileFileHints ?? 0) > 0
     }
 
     private func evidence(for state: CollectedState) -> [Evidence] {
@@ -43,7 +25,7 @@ public struct MobileconfigSideloadRiskVector: Check {
         let userProfiles = cfg?.userMobileconfigPaths.count ?? 0
         let downloads = cfg?.downloadsProfileHints.count ?? 0
         let installDb = cfg?.profileInstallDbPresent
-        let unmanaged = state.mdm?.enrolled == false || state.mdm?.enrolled == nil
+        let unmanaged = state.mdm?.looksUnmanaged == true
         var evidence: [Evidence] = [
             Evidence(
                 type: "profile_summary",
@@ -79,15 +61,13 @@ public struct MobileconfigSideloadRiskVector: Check {
     }
 
     private static func finding(for state: CollectedState, evidence: [Evidence]) -> Finding {
-        let cfg = state.configProfileSideload
-        let userProfiles = cfg?.userMobileconfigPaths.count ?? 0
-        let downloads = cfg?.downloadsProfileHints.count ?? 0
-        let hasUserProfiles = userProfiles > 0 || downloads > 0
-        let unmanaged = state.mdm?.enrolled == false || state.mdm?.enrolled == nil
-        let severity: Severity = (hasUserProfiles && unmanaged) ? .medium : .low
+        let hasUserProfiles = (state.configProfileSideload?.profileFileHints ?? 0) > 0
+        let unmanaged = state.mdm?.looksUnmanaged == true
+        // Enrollment is never known to be absent, so a profile file stays low.
+        let severity: Severity = hasUserProfiles ? .low : .info
 
         return Finding(id: Self.id, title: hasUserProfiles && unmanaged
-                    ? "User-space mobileconfig present on unmanaged (or enrollment-unknown) host"
+                    ? "User-space mobileconfig present with no management seen"
                     : "Configuration profile / mobileconfig sideload surface", severity: severity, category: .mdm, resolution: .init(evidence: evidence, attackTechniques: ["T1566.001", "T1556", "T1195"], remediation: [
                     "Block unsolicited configuration profile installs via MDM / user education",
                     "Remove leftover .mobileconfig files from Downloads/Desktop on managed fleets",
@@ -96,4 +76,11 @@ public struct MobileconfigSideloadRiskVector: Check {
                 ], falsePositiveNotes: "IT may leave legitimate profiles in Downloads; confirm before incident response."), runtime: .init(confidence: .low, dryRunSafe: true, opsecScore: 16, esfExpected: ["OPEN", "WRITE"]))
     }
 
+}
+
+extension ConfigProfileSideloadState {
+    /// Profile files found. A preference that only names a profile is evidence, not a file to install.
+    var profileFileHints: Int {
+        userMobileconfigPaths.count + downloadsProfileHints.filter { !$0.hasPrefix("prefs:") }.count
+    }
 }

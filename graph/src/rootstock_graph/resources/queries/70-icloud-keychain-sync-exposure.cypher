@@ -12,10 +12,12 @@
 MATCH (a:Application)-[:CAN_READ_KEYCHAIN]->(k:Keychain_Item)
 WHERE size(a.injection_methods) > 0
 MATCH (a)-[:INSTALLED_ON]->(c:Computer {icloud_keychain_enabled: true})
+WITH a, c, collect(DISTINCT k.label) AS readable_keychain_items,
+     count(DISTINCT k) AS keychain_item_count
 RETURN a.name            AS app,
        a.bundle_id       AS bundle_id,
        a.injection_methods AS injection_methods,
-       collect(DISTINCT k.label) AS readable_keychain_items,
-       count(DISTINCT k) AS keychain_item_count,
+       readable_keychain_items,
+       keychain_item_count,
        c.hostname        AS hostname
 ORDER BY keychain_item_count DESC, a.name

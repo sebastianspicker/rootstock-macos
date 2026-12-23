@@ -139,8 +139,11 @@ echo ""
 
 echo "── Step 2/7: Enriching CVE data ──"
 if [[ "$REFRESH_CVE" = true ]]; then
-    "${GRAPH_RUN[@]}" rootstock-graph-cve-enrichment --fetch --scan-json "$SCAN_FILE"
-    echo "  CVE enrichment refreshed"
+    if "${GRAPH_RUN[@]}" rootstock-graph-cve-enrichment --fetch --scan-json "$SCAN_FILE"; then
+        echo "  CVE enrichment refreshed"
+    else
+        echo "  WARNING: CVE refresh failed; using the cached CVE data and static registry" >&2
+    fi
 else
     echo "  Using cached CVE enrichment and static registry (--refresh-cve to fetch)"
 fi
@@ -163,7 +166,7 @@ fi
 # ── Step 4/7: Inference (edges) ──────────────────────────────────────────────
 
 echo "── Step 4/7: Inferring relationships ──"
-"${GRAPH_RUN[@]}" rootstock-graph-infer --stage edges "${NEO4J_ARGS[@]}"
+"${GRAPH_RUN[@]}" rootstock-graph-infer --stage edges --allow-empty "${NEO4J_ARGS[@]}"
 echo ""
 
 # ── Step 5/7: Vulnerability import ───────────────────────────────────────────
@@ -177,7 +180,7 @@ echo ""
 # Tier classification, risk scoring and recommendations read the CVE links above.
 
 echo "── Step 6/7: Classifying tiers and scoring risk ──"
-"${GRAPH_RUN[@]}" rootstock-graph-infer --stage score --allow-empty "${NEO4J_ARGS[@]}"
+"${GRAPH_RUN[@]}" rootstock-graph-infer --stage score "${NEO4J_ARGS[@]}"
 echo ""
 
 # ── Step 7/7: Report (optional) ──────────────────────────────────────────────

@@ -14,7 +14,8 @@ WHERE l.program_in_user_writable_location = true
 OPTIONAL MATCH (a:Application)-[:PERSISTS_VIA]->(l)
 OPTIONAL MATCH (l)-[:RUNS_AS]->(u:User)
 WITH l, collect(DISTINCT a.name) AS applications, head(collect(DISTINCT u.name)) AS user_name
-RETURN l.label                               AS label,
+RETURN l.hostname                            AS hostname,
+       l.label                               AS label,
        l.type                                AS type,
        l.path                                AS plist_path,
        l.program                             AS program,
@@ -22,6 +23,6 @@ RETURN l.label                               AS label,
        l.program_writable_by_non_root        AS program_writable_by_non_root,
        l.plist_writable_by_non_root          AS plist_writable_by_non_root,
        l.program_owner                       AS program_owner,
-       coalesce(user_name, CASE WHEN l.type = 'daemon' THEN 'root' END) AS runs_as,
+       coalesce(user_name, l.user, CASE WHEN l.type = 'daemon' THEN 'root' END) AS runs_as,
        applications
 ORDER BY CASE WHEN runs_as = 'root' THEN 0 ELSE 1 END, type ASC, label ASC

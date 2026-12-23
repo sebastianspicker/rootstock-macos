@@ -1,7 +1,7 @@
 id: sample.python_runtime_dualuse
 title: Python runtime dual-use residual surface surface present
-severity: high
-description: Python runtime dual-use markers indicate IR surface for purple operators.
+severity: low
+description: Python runtime dual-use markers indicate IR surface for purple operators. Presence marker: every python.runtime record matches.
 attack_techniques:
   - T1059.006
   - T1059

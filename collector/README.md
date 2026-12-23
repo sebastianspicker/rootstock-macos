@@ -69,7 +69,8 @@ physicalsecurity, activedirectory, kerberos, sandbox, quarantine,
 networklisteners, trustsettings, browserextensions, installedpackages
 ```
 
-The `sandbox` and `quarantine` modules require `entitlements`. Run
+The `codesigning`, `sandbox` and `quarantine` modules require `entitlements`, and
+an empty selection is rejected. Run
 `./rootstock-collector --help` for the command reference derived from the current
 binary.
 
@@ -85,18 +86,27 @@ exposure from noise:
   notarized". An `spctl` failure, or an accepted verdict without an assessment
   source (for example when Gatekeeper assessments are disabled), leaves the
   status unknown.
+- Applications: hidden bundles are listed too. An app counts as Electron only
+  when it ships `Electron Framework.framework`.
 - Electron: whether the `RunAsNode` fuse is enabled (`electron_run_as_node`).
   Apps that disable the fuse are not reported as injectable through
   `ELECTRON_RUN_AS_NODE`.
-- Launch items: owner and writability of plist and program, plus the program's
+- Launch items, cron jobs and login items: owner and writability of plist and
+  program (see "Critical files" for the rule). For a program, a parent directory
+  or a link on the way that lets another account swap it counts too, and the
+  expected owner is the account the job runs as. `/Applications` with group
+  `admin` write is the one exception, because App Management protects the
+  bundles in it. A path that needs elevation to inspect is reported. Also
+  recorded are the program's
   signing team and identifier (`program_team_id`, `program_signing_id`) so a
   helper in `/Library/PrivilegedHelperTools` can be linked to the app that
   installed it.
 - Launch item details: program arguments (at most 16; arguments are recorded
   with secret-looking values redacted: the value after flags such as
   `--password`/`--token`/`--api-key`, `key=value` values with such keys, URL
-  credentials, queries and fragments, and long hex or base64-like runs become
-  `<redacted>`), environment variable
+  credentials, queries and fragments, credential headers, `-u user:password`,
+  and long hex or base64-like runs become `<redacted>`, also inside shell
+  command strings), environment variable
   names, and the values of `DYLD_*` variables only (launchd-based library
   injection); triggers (interval, calendar, watch paths, sockets, Mach services,
   launch events), session type, `Disabled`, and whether launchd has the label
@@ -127,13 +137,21 @@ exposure from noise:
   non-default `/etc/hosts` entries.
 - SSH: `PermitRootLogin`, password and public-key authentication, the number of
   `authorized_keys` entries and whether `ForwardAgent yes` is set. Key material
-  is never read.
+  is never read. An `Include` that cannot be read is reported, and settings
+  first given after it are left out. When Remote Login allows all users, every
+  local human account is listed as a member of `com.apple.access_ssh` and
+  `errors` says so.
+- Sudo rules: `/etc/sudoers`, its includes and `/etc/sudoers.d`, with
+  `User_Alias` and `Cmnd_Alias` expanded and `!authenticate` defaults applied.
 - Quarantine: the download host of each quarantined app from the LaunchServices
   quarantine events database (`origin_host`); the full URL is not recorded.
 - Critical files: a file is "writable by non-root" when it is world- or
-  group-writable, carries a write ACL, or is owned by someone other than its
-  expected owner (root for system paths, the home-directory user under
-  `/Users/<name>`). A user's own dotfiles and login keychain are not findings.
+  group-writable (by a group other than `wheel` or `daemon`), has an ACL entry
+  granting a change (write, append, add, delete, change security or owner) to
+  someone other than root or the expected owner, or
+  is owned by someone other than its expected owner (root for system paths, the
+  home-directory user under `/Users/<name>`). A symbolic link is judged by its
+  target. A user's own dotfiles and login keychain are not findings.
 
 At the end of a run the collector prints a coverage summary that groups
 warnings by source and names the action that closes the gap, for example
@@ -141,6 +159,17 @@ granting Full Disk Access to the terminal that runs it, rerunning with
 `sudo` for sudoers, per-user crontabs and the login-item database, or running
 as the logged-in user in a GUI session for trust settings and browser
 extensions.
+
+A run as root (`sudo`, `sudo su`, an MDM agent or a LaunchDaemon) cannot ask for
+state that belongs to a user's own session: keychain items, user trust settings,
+screen lock, a Lockdown Mode setting that is not managed, Safari extensions and
+user configuration profiles are reported as unknown, each with an entry in
+`errors`. A second run as the logged-in user collects them. The loaded state of
+user agents is unknown too.
+
+Entries in `errors` with `"note": true` explain how a value was found or a limit
+of the method. Nothing failed for them, and the terminal summary counts them
+apart from warnings.
 
 ## Build from source
 

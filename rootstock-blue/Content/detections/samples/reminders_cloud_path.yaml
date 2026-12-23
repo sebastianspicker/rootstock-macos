@@ -1,7 +1,7 @@
 id: sample.reminders_cloud_path
 title: Reminders cloud path residual plane surface present
-severity: high
-description: Reminders cloud path markers indicate IR surface.
+severity: low
+description: Reminders cloud path markers indicate IR surface. Presence marker: every reminders.cloud record matches.
 attack_techniques:
   - T1005
   - T1213

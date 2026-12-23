@@ -125,7 +125,7 @@ public struct LOOBinDualUseMultiStageVector: Check {
         let title = classic
             ? "LOOBin multi-stage chain: discover→execute→persist" + (cred.isEmpty ? "" : " (+credential dual-use)")
             : "LOOBin dual-use multi-stage surface (\(stages) stages)"
-        return Finding(id: Self.id, title: title, severity: classic && stages >= 3 ? .medium : .low, category: .lool, resolution: .init(evidence: evidence, attackTechniques: ["T1059", "T1059.002", "T1543.001", "T1218", "T1552"], remediation: [
+        return Finding(id: Self.id, title: title, severity: .info, category: .lool, resolution: .init(evidence: evidence, attackTechniques: ["T1059", "T1059.002", "T1543.001", "T1218", "T1552"], remediation: [
                     "Prefer quieter planner discovery bins before osascript/curl in authorized tests",
                     "Monitor multi-stage process trees: mdfind/system_profiler → osascript → launchctl",
                     "Do not treat stock Apple dual-use bins as malware; focus on chain context",

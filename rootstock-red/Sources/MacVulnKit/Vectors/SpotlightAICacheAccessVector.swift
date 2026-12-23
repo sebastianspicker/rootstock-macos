@@ -26,9 +26,8 @@ public struct SpotlightAICacheAccessVector: Check {
         let metadata = sp?.metadataFrameworkPaths.count ?? 0
         let aiCache = sp?.aiCachePathHints.count ?? 0
         let surface = sp?.dataAccessSurfacePresent == true || spotlight + metadata + aiCache > 0
-        let note = state.collectorNotes["collect.spotlight_ai_cache"] != nil
 
-        return surface || note
+        return surface
     }
 
     private func hasImpact(_ state: CollectedState) -> Bool {
@@ -79,12 +78,9 @@ public struct SpotlightAICacheAccessVector: Check {
 
     private static func finding(for state: CollectedState, evidence: [Evidence]) -> Finding {
         let fda = state.tcc?.fullDiskAccessLikely == true
-        let sensitive = state.browserMeta.contains(where: \.exists) || state.credPaths.contains(where: \.exists)
-        let remote = state.network?.remoteLoginSSH == true || state.network?.screenSharingARD == true
-        let severity: Severity = (fda && (sensitive || remote)) ? .medium : .low
         return Finding(id: Self.id, title: fda
                     ? "Spotlight/AI-cache data-access class with Full Disk Access likely"
-                    : "Spotlight / mdworker / on-device AI-cache data-access surface", severity: severity, category: .auth, resolution: .init(evidence: evidence, attackTechniques: ["T1005", "T1083", "T1213"], remediation: [
+                    : "Spotlight / mdworker / on-device AI-cache data-access surface", severity: .info, category: .auth, resolution: .init(evidence: evidence, attackTechniques: ["T1005", "T1083", "T1213"], remediation: [
                     "Limit Full Disk Access grants to required security tools only",
                     "Review on-device AI / Intelligence cache policies for high-value hosts",
                     "Monitor mdfind/mdworker abuse patterns via EDR where applicable",

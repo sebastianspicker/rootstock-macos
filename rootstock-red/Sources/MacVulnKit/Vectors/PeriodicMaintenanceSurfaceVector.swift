@@ -83,6 +83,6 @@ public struct PeriodicMaintenanceSurfaceVector: Check {
     private static func periodicPresentation(writable: [String], sipDisabled: Bool) -> PeriodicPresentation {
         if !writable.isEmpty && sipDisabled { return PeriodicPresentation(title: "Periodic maintenance vector: writable paths with SIP off (\(writable.count))", severity: .high) }
         if !writable.isEmpty { return PeriodicPresentation(title: "Periodic maintenance vector: user-writable scheduled-script paths (\(writable.count))", severity: .high) }
-        return PeriodicPresentation(title: "Periodic / maintenance script surface (custom or forced inventory)", severity: .low)
+        return PeriodicPresentation(title: "Periodic / maintenance script surface (custom or forced inventory)", severity: .info)
     }
 }

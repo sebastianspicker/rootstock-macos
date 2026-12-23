@@ -8,7 +8,8 @@
 
 MATCH (ap:AuthorizationPlugin)
 WHERE ap.team_id IS NULL OR NOT ap.team_id STARTS WITH 'apple'
-RETURN ap.name    AS plugin_name,
+RETURN ap.hostname AS hostname,
+       ap.name    AS plugin_name,
        ap.path    AS path,
        ap.team_id AS team_id,
        CASE

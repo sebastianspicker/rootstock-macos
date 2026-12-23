@@ -1,7 +1,7 @@
 id: sample.gatekeeper_assessment_history
 title: Gatekeeper assessment / syspolicyd history depth surface present
-severity: high
-description: Gatekeeper assessment history markers indicate IR surface for purple operators.
+severity: low
+description: Gatekeeper assessment history markers indicate IR surface for purple operators. Presence marker: every gatekeeper.assessment record matches.
 attack_techniques:
   - T1553.001
   - T1204

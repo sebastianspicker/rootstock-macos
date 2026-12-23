@@ -35,7 +35,7 @@ struct EntitlementClassifier: Sendable {
     /// Convert a raw entitlements dictionary into classified `EntitlementInfo` values.
     func classify(_ entitlements: [String: Any]) -> [EntitlementInfo] {
         // An explicit `false` value means the entitlement is not granted.
-        let granted = entitlements.keys.filter { (entitlements[$0] as? Bool) != false }
+        let granted = entitlements.keys.filter { $0.nonBlank != nil && (entitlements[$0] as? Bool) != false }
         return granted.map { key in
             let category = categorize(key)
             let isPrivate = key.contains("com.apple.private.")
@@ -115,7 +115,9 @@ struct EntitlementClassifier: Sendable {
     /// Determine sandbox status and exception keys from raw entitlements.
     func analyzeSandbox(_ entitlements: [String: Any]) -> SandboxInfo {
         let isSandboxed = entitlements[Self.sandboxEntitlement] as? Bool ?? false
-        let exceptions = entitlements.keys.filter { $0.hasPrefix(Self.sandboxExceptionPrefix) }.sorted()
+        let exceptions = entitlements.keys.filter {
+            $0.hasPrefix(Self.sandboxExceptionPrefix) && (entitlements[$0] as? Bool) != false
+        }.sorted()
         return SandboxInfo(isSandboxed: isSandboxed, exceptions: exceptions)
     }
 

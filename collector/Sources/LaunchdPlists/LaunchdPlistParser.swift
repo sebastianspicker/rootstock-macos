@@ -163,17 +163,15 @@ public struct LaunchdPlistParser {
         at dirPath: String,
         skippingSymbolicLinks: Bool = false
     ) -> (entries: [ParsedEntry], errors: [String]) {
-        let fm = FileManager.default
-
-        guard fm.fileExists(atPath: dirPath) else {
+        let paths: [String]
+        switch LaunchdPlistFacts.plistListing(in: dirPath) {
+        case .absent:
             // Non-existent directories are normal (e.g., ~/Library/LaunchAgents)
             return ([], [])
-        }
-
-        let paths = LaunchdPlistFacts.listPlistPaths(in: dirPath, fileManager: fm)
-        // Distinguish unreadable directory (exists but list fails) from empty
-        if paths.isEmpty, (try? fm.contentsOfDirectory(atPath: dirPath)) == nil {
+        case .unreadable:
             return ([], ["Cannot read directory: \(dirPath)"])
+        case .listed(let found):
+            paths = found
         }
 
         var entries: [ParsedEntry] = []

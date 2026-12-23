@@ -26,18 +26,16 @@ public struct ContinuityAirDropSurfaceVector: Check {
         let continuity = cont?.continuityFrameworkPaths.count ?? 0
         let nearby = cont?.nearbyShareHints.count ?? 0
         return cont?.proximitySurfacePresent == true || airdrop + continuity + nearby > 0
-            || state.collectorNotes["collect.continuity_airdrop"] != nil
     }
 
     private func hasImpact(_ state: CollectedState) -> Bool {
         let cont = state.continuityAirDrop
         let airdrop = cont?.airdropPrefPaths.count ?? 0
         let continuity = cont?.continuityFrameworkPaths.count ?? 0
-        let fda = state.tcc?.fullDiskAccessLikely == true
         let sensitive = state.browserMeta.contains(where: \.exists) || state.credPaths.contains(where: \.exists)
         let remote = state.network?.remoteLoginSSH == true || state.network?.screenSharingARD == true
         let axSignals = !(state.tcc?.evidencedDomains ?? []).isDisjoint(with: ["ScreenCapture", "Accessibility"])
-        return fda || sensitive || remote || axSignals || airdrop + continuity >= 2
+        return sensitive || remote || axSignals || airdrop + continuity >= 2
     }
 
     private func evidence(for state: CollectedState) -> [Evidence] {
@@ -80,10 +78,9 @@ public struct ContinuityAirDropSurfaceVector: Check {
     private static func finding(for state: CollectedState, evidence: [Evidence]) -> Finding {
         let fda = state.tcc?.fullDiskAccessLikely == true
         let sensitive = state.browserMeta.contains(where: \.exists) || state.credPaths.contains(where: \.exists)
-        let severity: Severity = (fda && sensitive) ? .medium : .low
         return Finding(id: Self.id, title: sensitive
                     ? "Continuity/AirDrop proximity surface near sensitive session path inventory"
-                    : "Continuity / AirDrop proximity transfer surface", severity: severity, category: .network, resolution: .init(evidence: evidence, attackTechniques: ["T1091", "T1005", "T1011"], remediation: [
+                    : "Continuity / AirDrop proximity transfer surface", severity: .info, category: .network, resolution: .init(evidence: evidence, attackTechniques: ["T1091", "T1005", "T1011"], remediation: [
                     "Restrict AirDrop to contacts-only or off on high-value endpoints via MDM",
                     "Disable Continuity features where policy forbids multi-device handoff",
                     "Physically secure endpoints with open proximity transfer",

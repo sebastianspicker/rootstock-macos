@@ -20,6 +20,7 @@ from pathlib import Path
 
 import jsonschema
 
+from ..constants import terminal_safe
 from ..models import ScanResult
 from ..paths import package_resource_dir
 from .bounded_json import read_bounded_json
@@ -181,7 +182,7 @@ def _load_scan(path: Path) -> tuple[bool, object]:
     try:
         return True, read_bounded_json(path)
     except ValueError as e:
-        print(f"✗ Invalid JSON: {e}")
+        print(terminal_safe(f"✗ Invalid JSON: {e}"))
         return False, None
 
 
@@ -189,11 +190,12 @@ def _report(path: Path, data, all_errors: list[str]) -> int:
     if all_errors:
         print(f"✗ Invalid: {path}")
         for err in all_errors:
-            print(err)
+            # Messages quote values and keys from the scan.
+            print(*map(terminal_safe, err.splitlines()), sep="\n")
         return 1
     apps = len(data.get("applications", []))
     grants = len(data.get("tcc_grants", []))
-    errors = len(data.get("errors", []))
+    errors = sum(1 for error in data.get("errors", []) if not error.get("note"))
     print(f"✓ Valid: {path} ({apps} apps, {grants} TCC grants, {errors} collection errors)")
     return 0
 

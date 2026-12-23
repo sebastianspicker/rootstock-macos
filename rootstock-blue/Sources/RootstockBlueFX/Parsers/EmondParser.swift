@@ -30,7 +30,7 @@ public struct EmondParser: ArtifactParser {
         appendInventoryEvents(from: root, to: &events, seen: &seen)
         appendRuleEvents(from: root, to: &events, seen: &seen)
 
-        return events
+        return root.inEvidence(events)
     }
 
     private func appendInventoryEvents(from root: ArtifactRoot, to events: inout [EventEnvelope], seen: inout PathDeduper) {
@@ -44,18 +44,18 @@ public struct EmondParser: ArtifactParser {
                   let json = ArtifactIO.jsonObject(contentsOf: url),
                   seen.insert(url)
             else { continue }
-            events.append(contentsOf: parseJSONInventory(json, rawRef: ArtifactRoot.pathKey(url)))
+            events.append(contentsOf: parseJSONInventory(json, url: url))
         }
     }
 
     private func appendRuleEvents(from root: ArtifactRoot, to events: inout [EventEnvelope], seen: inout PathDeduper) {
-        for url in root.enumerate(matching: { Self.isRuleFile($0) }) where seen.insert(url) {
+        for url in root.enumerate(matching: { Self.isRuleFile($0, root: root) }) where !ArtifactIO.isEmptyGuess(url) && seen.insert(url) {
             events.append(contentsOf: parseRuleFile(at: url))
         }
     }
 
-    private static func isRuleFile(_ url: URL) -> Bool {
-        let path = url.path
+    private static func isRuleFile(_ url: URL, root: ArtifactRoot) -> Bool {
+        let path = root.relativePath(url)
         guard (path.contains("/emond.d/") || path.contains("/emond/")), !url.hasDirectoryPath else { return false }
         let name = url.lastPathComponent
         return name.hasSuffix(".plist")
@@ -65,9 +65,8 @@ public struct EmondParser: ArtifactParser {
     }
 
     private func parseRuleFile(at url: URL) -> [EventEnvelope] {
-        let key = ArtifactRoot.pathKey(url)
         if url.pathExtension == "json", let json = ArtifactIO.jsonObject(contentsOf: url) {
-            return parseJSONInventory(json, rawRef: key)
+            return parseJSONInventory(json, url: url)
         }
         if url.pathExtension == "plist" || isBinaryOrXMLPlist(url) {
             return parsePlistRule(at: url)
@@ -76,22 +75,13 @@ public struct EmondParser: ArtifactParser {
         return parseTextRule(at: url, text: text)
     }
 
-    private func parseJSONInventory(_ json: Any, rawRef: String) -> [EventEnvelope] {
-        var items = ArtifactIO.dictionaryEntries(
-            from: json,
-            nestedKeys: ["rules", "emond_rules"]
-        )
-        if items.isEmpty, let dict = json as? [String: Any] {
-            items = [dict]
-        } else if items.isEmpty, let arr = json as? [[String: Any]] {
-            items = arr
-        }
+    private func parseJSONInventory(_ json: Any, url: URL) -> [EventEnvelope] {
+        let rawRef = ArtifactRoot.pathKey(url)
+        let items = ArtifactIO.recordsOrSingle(in: json, keys: ["rules", "emond_rules"], of: url)
         return items.compactMap { item in
             let name = stringish(item["name"]) ?? stringish(item["label"]) ?? "unnamed"
-            let action = stringish(item["action"])
-                ?? stringish(item["command"])
-                ?? stringish(item["program"])
-                ?? ""
+            let stated = ["action", "command", "program"].lazy.compactMap { stringish(item[$0]) }.first
+            let action = stated.map { commandLine($0, of: item) } ?? command(from: item)
             let enabled = boolish(item["enabled"]).map { $0 ? "true" : "false" } ?? "unknown"
             let eventTypes = stringish(item["eventTypes"])
                 ?? stringish(item["event_types"])
@@ -109,32 +99,11 @@ public struct EmondParser: ArtifactParser {
     }
 
     private func parsePlistRule(at url: URL) -> [EventEnvelope] {
-        guard let data = ArtifactIO.data(contentsOf: url),
-              let obj = ArtifactIO.plistObject(from: data)
-        else { return [] }
-
+        guard let obj = ArtifactIO.plistObject(contentsOf: url) else { return [] }
         let pathKey = ArtifactRoot.pathKey(url)
-        if let arr = obj as? [[String: Any]] {
-            return arr.compactMap { dict in
-                eventFromPlistDict(dict, path: pathKey, fallbackName: url.deletingPathExtension().lastPathComponent)
-            }
+        return ArtifactIO.recordsOrSingle(in: obj, keys: ["rules"], of: url).compactMap {
+            eventFromPlistDict($0, path: pathKey, fallbackName: url.deletingPathExtension().lastPathComponent)
         }
-        if let dict = obj as? [String: Any] {
-            // Nested rules array
-            if let rules = dict["rules"] as? [[String: Any]] {
-                return rules.compactMap {
-                    eventFromPlistDict($0, path: pathKey, fallbackName: url.deletingPathExtension().lastPathComponent)
-                }
-            }
-            if let event = eventFromPlistDict(
-                dict,
-                path: pathKey,
-                fallbackName: url.deletingPathExtension().lastPathComponent
-            ) {
-                return [event]
-            }
-        }
-        return []
     }
 
     private func eventFromPlistDict(
@@ -162,17 +131,25 @@ public struct EmondParser: ArtifactParser {
 
     private func command(from dict: [String: Any]) -> String {
         if let command = stringish(dict["command"]) ?? stringish(dict["Command"]) ?? stringish(dict["programArguments"]), !command.isEmpty {
-            return command
+            return commandLine(command, of: dict)
         }
         if let actions = dict["actions"] as? [[String: Any]] {
             let commands = actions.compactMap { action -> String? in
-                stringish(action["command"])
+                let stated = stringish(action["command"])
                     ?? stringish(action["Command"])
                     ?? (action["command"] as? [String])?.joined(separator: " ")
+                return stated.map { commandLine($0, of: action) }
             }
             if !commands.isEmpty { return commands.joined(separator: " | ") }
         }
         return (dict["programArguments"] as? [String])?.joined(separator: " ") ?? ""
+    }
+
+    /// The command with its `arguments`, which hold what a shell was told to run.
+    private func commandLine(_ command: String, of record: [String: Any]) -> String {
+        let listed = (record["arguments"] as? [Any])?.compactMap { stringish($0) }
+        let arguments = listed ?? stringish(record["arguments"]).map { [$0] } ?? []
+        return command.isEmpty ? "" : ([command] + arguments).joined(separator: " ")
     }
 
     private func enabledValue(from dict: [String: Any]) -> String {
@@ -238,7 +215,7 @@ public struct EmondParser: ArtifactParser {
             entities.append(.file(path: first))
         }
 
-        return EventEnvelope(
+        return parsedEvent(
             identity: EventEnvelope.Identity(
                 kind: "persistence.item",
                 label: "EMOND"
