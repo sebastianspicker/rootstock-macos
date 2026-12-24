@@ -3,243 +3,369 @@
   Load with: :style http://localhost:8001/rootstock-style.grass
   Or paste the content directly into Neo4j Browser style editor (gear icon → "Edit stylesheet")
 
-  Color legend:
-    Application    → blue   (#4A90D9) - installed macOS apps
-    TCC_Permission → red    (#E74C3C) - TCC access control entries
-    Entitlement    → amber  (#F39C12) - code signing entitlements
-    XPC_Service    → green  (#27AE60) - launchd jobs and their Mach services
-    LaunchItem     → purple (#8E44AD) - persistence mechanisms
-    Keychain_Item  → teal   (#1ABC9C) - Keychain ACL entries (no secrets)
-    MDM_Profile    → gray   (#95A5A6) - MDM configuration profiles
-    User           → orange (#E67E22) - local user accounts
+  Neo4j Browser cannot draw shapes or severities, so a node colour names the kind here.
+  None of these colours is one that Rootstock uses for a severity or for inference.
 
-  Edge severity:
-    Attack edges (CAN_INJECT_INTO, CHILD_INHERITS_TCC) → red, thick
-    TCC grant edges (HAS_TCC_GRANT) → red, medium
-    Automation edges (CAN_SEND_APPLE_EVENT) → orange
-    Persistence edges (PERSISTS_VIA) → purple
-    XPC edges (COMMUNICATES_WITH) → green
-    Data edges (HAS_ENTITLEMENT, HAS_KEYCHAIN, OWNS) → default grey
+    Application    → blue    (#2563ae) - installed macOS apps
+    TCC_Permission → ink     (#111111) - TCC access control entries
+    Entitlement    → magenta (#9d2f93) - code signing entitlements
+    XPC_Service    → olive   (#4d6b1a) - launchd jobs and their Mach services
+    LaunchItem     → slate   (#5b6470) - persistence mechanisms
+    Keychain_Item  → navy    (#1a3566) - Keychain ACL entries (no secrets)
+    MDM_Profile    → grey    (#b5b5b5) - MDM configuration profiles
+    User           → white   (#ffffff) - local user accounts
+
+  Relationships follow the evidence basis:
+    grey   (#666666) - observed: recorded by the collector
+    violet (#6d28d9) - inferred: derived by a rule, a match or catalogue data
+    A thicker line marks a grant or a modeled attack step.
+    A type has one colour here, so a PERSISTS_VIA that was only guessed looks observed.
+    Its confidence and match properties say how it was found.
 */
 
 /* ── Default node style ──────────────────────────────────────────────────── */
 node {
   diameter: 50px;
-  color: #A5ABB6;
-  border-color: #9AA1AC;
+  color: #d9d9d9;
+  border-color: #7a7a7a;
   border-width: 2px;
-  text-color-internal: #FFFFFF;
+  text-color-internal: #111111;
   font-size: 10px;
   caption: "{name}";
 }
 
-/* ── Application ─────────────────────────────────────────────────────────── */
+/* ── Node kinds ──────────────────────────────────────────────────────────── */
 node.Application {
-  color: #4A90D9;
-  border-color: #357ABD;
+  color: #2563ae;
+  border-color: #1b4a83;
   border-width: 2px;
-  text-color-internal: #FFFFFF;
+  text-color-internal: #ffffff;
   font-size: 10px;
   diameter: 60px;
   caption: "{name}";
 }
 
-/* ── TCC_Permission ──────────────────────────────────────────────────────── */
 node.TCC_Permission {
-  color: #E74C3C;
-  border-color: #C0392B;
-  border-width: 3px;
-  text-color-internal: #FFFFFF;
+  color: #111111;
+  border-color: #111111;
+  border-width: 2px;
+  text-color-internal: #ffffff;
   font-size: 10px;
   diameter: 55px;
   caption: "{display_name}";
 }
 
-/* ── Entitlement ─────────────────────────────────────────────────────────── */
 node.Entitlement {
-  color: #F39C12;
-  border-color: #D68910;
+  color: #9d2f93;
+  border-color: #76236e;
   border-width: 2px;
-  text-color-internal: #FFFFFF;
-  font-size: 9px;
+  text-color-internal: #ffffff;
+  font-size: 10px;
   diameter: 45px;
   caption: "{name}";
 }
 
-/* ── XPC_Service ─────────────────────────────────────────────────────────── */
 node.XPC_Service {
-  color: #27AE60;
-  border-color: #1E8449;
+  color: #4d6b1a;
+  border-color: #394f13;
   border-width: 2px;
-  text-color-internal: #FFFFFF;
-  font-size: 9px;
+  text-color-internal: #ffffff;
+  font-size: 10px;
   diameter: 50px;
   caption: "{label}";
 }
 
-/* ── LaunchItem ──────────────────────────────────────────────────────────── */
 node.LaunchItem {
-  color: #8E44AD;
-  border-color: #76359D;
+  color: #5b6470;
+  border-color: #444b54;
   border-width: 2px;
-  text-color-internal: #FFFFFF;
-  font-size: 9px;
+  text-color-internal: #ffffff;
+  font-size: 10px;
   diameter: 50px;
   caption: "{label}";
 }
 
-/* ── Keychain_Item ───────────────────────────────────────────────────────── */
 node.Keychain_Item {
-  color: #1ABC9C;
-  border-color: #17A589;
+  color: #1a3566;
+  border-color: #12254a;
   border-width: 2px;
-  text-color-internal: #FFFFFF;
-  font-size: 9px;
+  text-color-internal: #ffffff;
+  font-size: 10px;
   diameter: 45px;
   caption: "{label}";
 }
 
-/* ── MDM_Profile ─────────────────────────────────────────────────────────── */
 node.MDM_Profile {
-  color: #95A5A6;
-  border-color: #7F8C8D;
+  color: #b5b5b5;
+  border-color: #7a7a7a;
   border-width: 2px;
-  text-color-internal: #FFFFFF;
-  font-size: 9px;
+  text-color-internal: #111111;
+  font-size: 10px;
   diameter: 45px;
   caption: "{display_name}";
 }
 
-/* ── User ────────────────────────────────────────────────────────────────── */
 node.User {
-  color: #E67E22;
-  border-color: #CA6F1E;
+  color: #ffffff;
+  border-color: #111111;
   border-width: 2px;
-  text-color-internal: #FFFFFF;
+  text-color-internal: #111111;
   font-size: 10px;
   diameter: 50px;
   caption: "{name}";
 }
 
-/* ── Default relationship style ──────────────────────────────────────────── */
+/* ── Observed relationships ──────────────────────────────────────────────── */
 relationship {
-  color: #A5ABB6;
+  color: #666666;
   shaft-width: 1px;
   font-size: 8px;
   padding: 3px;
-  text-color-external: #000000;
-  text-color-internal: #FFFFFF;
+  text-color-external: #111111;
+  text-color-internal: #ffffff;
   caption: type;
 }
 
-/* ── HAS_TCC_GRANT - TCC permission grant (red, medium) ──────────────────── */
 relationship.HAS_TCC_GRANT {
-  color: #E74C3C;
   shaft-width: 3px;
-  font-size: 8px;
-  text-color-external: #C0392B;
   caption: type;
 }
 
-/* ── CAN_INJECT_INTO - code injection attack path (red, thick) ───────────── */
+/* ── Inferred relationships ──────────────────────────────────────────────── */
 relationship.CAN_INJECT_INTO {
-  color: #C0392B;
+  color: #6d28d9;
   shaft-width: 5px;
-  font-size: 8px;
-  text-color-external: #922B21;
+  text-color-external: #6d28d9;
   caption: type;
 }
 
-/* ── CHILD_INHERITS_TCC - Electron TCC inheritance (red, thick) ─────────── */
 relationship.CHILD_INHERITS_TCC {
-  color: #C0392B;
+  color: #6d28d9;
   shaft-width: 4px;
-  font-size: 8px;
-  text-color-external: #922B21;
+  text-color-external: #6d28d9;
   caption: type;
 }
 
-/* ── CAN_SEND_APPLE_EVENT - automation attack (orange, medium) ───────────── */
 relationship.CAN_SEND_APPLE_EVENT {
-  color: #E67E22;
+  color: #6d28d9;
   shaft-width: 3px;
-  font-size: 8px;
-  text-color-external: #CA6F1E;
+  text-color-external: #6d28d9;
   caption: type;
 }
 
-/* ── HAS_ENTITLEMENT - entitlement ownership (amber, thin) ──────────────── */
-relationship.HAS_ENTITLEMENT {
-  color: #F39C12;
-  shaft-width: 1px;
-  font-size: 7px;
-  text-color-external: #D68910;
-  caption: type;
-}
-
-/* ── PERSISTS_VIA - persistence mechanism (purple) ──────────────────────── */
-relationship.PERSISTS_VIA {
-  color: #8E44AD;
+relationship.HAS_TRANSITIVE_FDA {
+  color: #6d28d9;
   shaft-width: 2px;
-  font-size: 8px;
-  text-color-external: #76359D;
+  text-color-external: #6d28d9;
   caption: type;
 }
 
-/* ── RUNS_AS - service/daemon running as user (purple, thin) ────────────── */
-relationship.RUNS_AS {
-  color: #9B59B6;
-  shaft-width: 1px;
-  font-size: 7px;
+relationship.CAN_MODIFY_TCC {
+  color: #6d28d9;
+  shaft-width: 2px;
+  text-color-external: #6d28d9;
   caption: type;
 }
 
-/* ── COMMUNICATES_WITH - XPC communication (green) ──────────────────────── */
+relationship.CAN_INJECT_SHELL {
+  color: #6d28d9;
+  shaft-width: 2px;
+  text-color-external: #6d28d9;
+  caption: type;
+}
+
+relationship.CAN_CONTROL_VIA_A11Y {
+  color: #6d28d9;
+  shaft-width: 2px;
+  text-color-external: #6d28d9;
+  caption: type;
+}
+
+relationship.CAN_WRITE {
+  color: #6d28d9;
+  shaft-width: 2px;
+  text-color-external: #6d28d9;
+  caption: type;
+}
+
+relationship.CAN_CHANGE_PASSWORD {
+  color: #6d28d9;
+  shaft-width: 2px;
+  text-color-external: #6d28d9;
+  caption: type;
+}
+
+relationship.CAN_READ_KERBEROS {
+  color: #6d28d9;
+  shaft-width: 2px;
+  text-color-external: #6d28d9;
+  caption: type;
+}
+
+relationship.CAN_DEBUG {
+  color: #6d28d9;
+  shaft-width: 2px;
+  text-color-external: #6d28d9;
+  caption: type;
+}
+
+relationship.CAN_ESCAPE_SANDBOX {
+  color: #6d28d9;
+  shaft-width: 2px;
+  text-color-external: #6d28d9;
+  caption: type;
+}
+
+relationship.CAN_BLIND_MONITORING {
+  color: #6d28d9;
+  shaft-width: 2px;
+  text-color-external: #6d28d9;
+  caption: type;
+}
+
+relationship.CAN_ACCESS_MACH_SERVICE {
+  color: #6d28d9;
+  shaft-width: 2px;
+  text-color-external: #6d28d9;
+  caption: type;
+}
+
+relationship.BYPASSED_GATEKEEPER {
+  color: #6d28d9;
+  shaft-width: 2px;
+  text-color-external: #6d28d9;
+  caption: type;
+}
+
+relationship.MDM_OVERGRANT {
+  color: #6d28d9;
+  shaft-width: 2px;
+  text-color-external: #6d28d9;
+  caption: type;
+}
+
+relationship.SHARES_KEYCHAIN_GROUP {
+  color: #6d28d9;
+  shaft-width: 2px;
+  text-color-external: #6d28d9;
+  caption: type;
+}
+
+relationship.PROTECTS {
+  color: #6d28d9;
+  shaft-width: 2px;
+  text-color-external: #6d28d9;
+  caption: type;
+}
+
+relationship.CAN_HIJACK {
+  color: #6d28d9;
+  shaft-width: 2px;
+  text-color-external: #6d28d9;
+  caption: type;
+}
+
 relationship.COMMUNICATES_WITH {
-  color: #27AE60;
+  color: #6d28d9;
   shaft-width: 2px;
-  font-size: 7px;
-  text-color-external: #1E8449;
+  text-color-external: #6d28d9;
   caption: type;
 }
 
-/* ── CAN_READ_KEYCHAIN - keychain access (teal) ──────────────────────────── */
-relationship.CAN_READ_KEYCHAIN {
-  color: #1ABC9C;
+relationship.SIGNED_BY_SAME_TEAM {
+  color: #6d28d9;
   shaft-width: 2px;
-  font-size: 7px;
-  text-color-external: #17A589;
+  text-color-external: #6d28d9;
   caption: type;
 }
 
-/* ── CONFIGURES - MDM configures TCC (gray) ──────────────────────────────── */
-relationship.CONFIGURES {
-  color: #95A5A6;
+relationship.SAME_IDENTITY {
+  color: #6d28d9;
   shaft-width: 2px;
-  font-size: 7px;
+  text-color-external: #6d28d9;
   caption: type;
 }
 
-/* ── OWNS - user owns app (orange, thin) ─────────────────────────────────── */
-relationship.OWNS {
-  color: #E67E22;
-  shaft-width: 1px;
-  font-size: 7px;
+relationship.SAME_CERTIFICATE {
+  color: #6d28d9;
+  shaft-width: 2px;
+  text-color-external: #6d28d9;
   caption: type;
 }
 
-/* ── SIGNED_BY - code signing relationship (blue, thin) ─────────────────── */
-relationship.SIGNED_BY {
-  color: #5D6D7E;
-  shaft-width: 1px;
-  font-size: 7px;
+relationship.INSTALLED_BY {
+  color: #6d28d9;
+  shaft-width: 2px;
+  text-color-external: #6d28d9;
   caption: type;
 }
 
-/* ── HAS_KEYCHAIN - user has keychain (teal, thin) ──────────────────────── */
-relationship.HAS_KEYCHAIN {
-  color: #1ABC9C;
-  shaft-width: 1px;
-  font-size: 7px;
+relationship.AFFECTED_BY {
+  color: #6d28d9;
+  shaft-width: 2px;
+  text-color-external: #6d28d9;
+  caption: type;
+}
+
+relationship.HAS_CVE_CONTEXT {
+  color: #6d28d9;
+  shaft-width: 2px;
+  text-color-external: #6d28d9;
+  caption: type;
+}
+
+relationship.MAPS_TO_TECHNIQUE {
+  color: #6d28d9;
+  shaft-width: 2px;
+  text-color-external: #6d28d9;
+  caption: type;
+}
+
+relationship.USES_TECHNIQUE {
+  color: #6d28d9;
+  shaft-width: 2px;
+  text-color-external: #6d28d9;
+  caption: type;
+}
+
+relationship.HAS_CWE {
+  color: #6d28d9;
+  shaft-width: 2px;
+  text-color-external: #6d28d9;
+  caption: type;
+}
+
+relationship.HAS_RECOMMENDATION {
+  color: #6d28d9;
+  shaft-width: 2px;
+  text-color-external: #6d28d9;
+  caption: type;
+}
+
+relationship.MITIGATES {
+  color: #6d28d9;
+  shaft-width: 2px;
+  text-color-external: #6d28d9;
+  caption: type;
+}
+
+relationship.HAS_CVE_CANDIDATE {
+  color: #6d28d9;
+  shaft-width: 2px;
+  text-color-external: #6d28d9;
+  caption: type;
+}
+
+relationship.AFFECTS {
+  color: #6d28d9;
+  shaft-width: 2px;
+  text-color-external: #6d28d9;
+  caption: type;
+}
+
+relationship.MATCHED_BY {
+  color: #6d28d9;
+  shaft-width: 2px;
+  text-color-external: #6d28d9;
   caption: type;
 }

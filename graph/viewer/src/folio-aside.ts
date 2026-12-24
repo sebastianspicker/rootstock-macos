@@ -66,7 +66,7 @@ export function renderEvidenceAside(options: EvidenceAsideOptions): HTMLElement 
       heading("Reading the evidence"),
       para(
         live
-          ? "Results come from the selected packaged read-only query. Graph tools provides saved queries, custom Cypher, and the full graph workspace."
+          ? "Results come from the selected packaged read-only query. Queries provides saved queries and custom Cypher, and Graph the full graph."
           : "These results inspect relationships already present in this exported snapshot. They do not execute saved Cypher or refresh the evidence.",
         "folio-note",
       ),

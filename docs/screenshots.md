@@ -65,7 +65,7 @@ Control-C. Building or previewing this directory does not publish it.
 | `scope.png` | Source metadata, partial collection warning, and security questions |
 | `evidence.png` | Fixture Notes, a modeled injection path, recorded permissions, and advice |
 | `report.png` | Browser snapshot summary options, not a full Neo4j assessment report |
-| `graph.png` | The graph workspace with Fixture Notes selected in the inspector |
+| `graph.png` | The graph workspace with Fixture Notes selected in the inspector; node fill shows severity and two letters name the kind |
 
 The demo's observed and inferred labels describe the fictional dataset. They
 are not findings about any real application or host.

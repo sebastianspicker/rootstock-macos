@@ -37,12 +37,7 @@ async function desktopFlow(page) {
   await capture(page, "scope.png");
   await page.getByRole("button", { name: "Inspect snapshot", exact: true }).click();
   await page.getByRole("heading", { name: "Why can this app reach Full Disk Access?" }).waitFor();
-  assert.ok(
-    await page
-      .getByRole("table")
-      .innerText()
-      .then((text) => text.includes("observed")),
-  );
+  await page.getByRole("cell", { name: "observed", exact: true }).first().waitFor();
   await capture(page, "evidence.png");
   await page.getByRole("button", { name: "Prepare report", exact: true }).click();
   await page.getByRole("heading", { name: "Prepare a snapshot summary" }).waitFor();
@@ -54,9 +49,8 @@ async function desktopFlow(page) {
   const content = await readFile(await download.path(), "utf8");
   assert.match(content, /synthetic/);
   assert.match(content, /Fixture Notes/);
-  await page.getByRole("button", { name: "Graph tools", exact: true }).click();
   await page.getByRole("button", { name: "Graph", exact: true }).click();
-  await page.locator("#btn-zoom-fit").click();
+  await page.locator("#btn-reset").click();
   await page.locator("#node-list button").filter({ hasText: "Fixture Notes (synthetic)" }).click();
   await page.locator("#inspector").waitFor({ state: "visible" });
   await capture(page, "graph.png");
@@ -87,11 +81,12 @@ try {
   const page = await browser.newPage({
     viewport: { width: 1440, height: 1050 },
     deviceScaleFactor: 1,
-    colorScheme: "dark",
+    colorScheme: "light",
     reducedMotion: "reduce",
     locale: "en-US",
     timezoneId: "UTC",
   });
+  page.setDefaultTimeout(10_000);
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (message) => {
     if (message.type() === "error") errors.push(message.text());

@@ -24,7 +24,6 @@ if (files.length === 0) {
 const header = [
   "/* Rootstock Graph Viewer CSS — assembled by graph/viewer/scripts/bundle-viewer-css.mjs */",
   "/* Source modules: graph/viewer/css/  |  rebuild: npm --prefix graph/viewer run bundle:css */",
-  "/* Graphite Laboratory v2 */",
   "",
 ].join("\n");
 

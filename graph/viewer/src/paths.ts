@@ -1,14 +1,16 @@
 /** Owns explicit source, destination, result, and reset controls for Paths. */
 
+import { kindMark } from "./kinds";
 import { orderedNodes } from "./node-list";
-import { displayKind, linkKey, shortestPath } from "./model";
+import { displayKind, linkKey, nodeSeverity, shortestPath } from "./model";
 import { element } from "./runtime";
-import { riskLabel } from "./view";
 import { edgeIsInferred, edgeIsTraversable } from "./canvas-edges";
 import type { Controller } from "./runtime";
 import type { GraphEdge, GraphModel, NodeId, PathResult, ViewerNode } from "./types";
 
 const populated = new WeakMap<Controller, GraphModel>();
+/** The path whose endpoints the selects show; until it changes they keep what the reader chose. */
+const shown = new WeakMap<Controller, object>();
 const BANNER_LABEL_LENGTH = 24;
 
 export function renderPathWorkspace(controller: Controller): void {
@@ -17,10 +19,14 @@ export function renderPathWorkspace(controller: Controller): void {
     fillEndpointSelect(controller.state.graph, pathSource, "Choose source");
     fillEndpointSelect(controller.state.graph, pathDestination, "Choose destination");
     populated.set(controller, controller.state.graph);
+    shown.delete(controller);
   }
   const path = controller.state.selection.path;
-  pathSource.value = path.sourceId ?? "";
-  pathDestination.value = path.targetId ?? "";
+  if (shown.get(controller) !== path) {
+    pathSource.value = path.sourceId ?? "";
+    pathDestination.value = path.targetId ?? "";
+    shown.set(controller, path);
+  }
   pathStatus.textContent = pathStatusText(controller);
   renderPathSteps(controller);
   controller.dom.pathText.textContent = pathBannerText(controller);
@@ -68,24 +74,17 @@ function pathStatusText(controller: Controller): string {
   return "Choose both endpoints, then find a modeled path. Preconditions do not prove exploitation.";
 }
 
-/** Banner text for the canvas: hop count and the ordered labels, or the next step to take. */
+/** Banner text for the canvas: hop count and the ordered labels of the retained path. */
 export function pathBannerText(controller: Controller): string {
-  const { graph } = controller.state;
-  const path = controller.state.selection.path;
-  if (path.result) {
-    const labels = path.result.orderedNodeIds.map((id) => {
-      const label = nodeLabel(graph, id);
-      return label.length > BANNER_LABEL_LENGTH
-        ? `${label.slice(0, BANNER_LABEL_LENGTH - 1)}…`
-        : label;
-    });
-    return `${hopText(path.result)} · ${labels.join(" → ")}`;
-  }
-  if (path.sourceId && path.targetId)
-    return "No traversable path found. Try Swap endpoints in Paths.";
-  if (path.sourceId) return `Source: ${nodeLabel(graph, path.sourceId)}. Choose a destination.`;
-  if (path.targetId) return `Destination: ${nodeLabel(graph, path.targetId)}. Choose a source.`;
-  return "Choose explicit endpoints in Paths.";
+  const { result } = controller.state.selection.path;
+  if (!result) return "";
+  const labels = result.orderedNodeIds.map((id) => {
+    const label = nodeLabel(controller.state.graph, id);
+    return label.length > BANNER_LABEL_LENGTH
+      ? `${label.slice(0, BANNER_LABEL_LENGTH - 1)}…`
+      : label;
+  });
+  return `${hopText(result)} · ${labels.join(" → ")}`;
 }
 
 /** The relationship the path search used between two consecutive nodes. */
@@ -119,7 +118,7 @@ function renderPathSteps(controller: Controller): void {
 }
 
 function pathNodeStep(controller: Controller, node: ViewerNode): HTMLLIElement {
-  const risk = riskLabel(node.properties.risk_level ?? node.properties.severity) || "informational";
+  const risk = nodeSeverity(node) || "unscored";
   const inspect = element("button", {
     type: "button",
     class: "path-step-node",
@@ -127,9 +126,10 @@ function pathNodeStep(controller: Controller, node: ViewerNode): HTMLLIElement {
   });
   inspect.addEventListener("click", () => controller.actions.inspectNode(controller, node.id));
   return element("li", { class: "path-step" }, [
-    element("span", { class: `node-symbol node-severity-${risk}`, "aria-hidden": "true" }),
+    kindMark(node.kind),
     inspect,
     element("span", { class: "path-step-kind", text: displayKind(node.kind) }),
+    element("span", { class: `severity-badge ${risk}`, text: risk }),
   ]);
 }
 

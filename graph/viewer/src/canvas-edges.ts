@@ -1,5 +1,6 @@
 /** Draws relationships: observed solid lines, inferred dashes, modeled-path emphasis, and labels. */
 import {
+  around,
   intersects,
   viewportBounds,
   textWidth,
@@ -56,11 +57,11 @@ export function edgeStyle(edge: GraphEdge, onPath: boolean, k: number): EdgeStyl
       color: canvasLabelColor("--annotation", "#6d28d9"),
       dash,
       width: 1.3 / k,
-      alpha: 0.68,
+      alpha: 1,
     };
   if (edgeIsTraversable(edge))
-    return { color: canvasLabelColor("--edge", "#475569"), dash, width: 1.3 / k, alpha: 0.68 };
-  return { color: canvasLabelColor("--edge-faint", "#334155"), dash, width: 1.3 / k, alpha: 0.5 };
+    return { color: canvasLabelColor("--edge", "#555555"), dash, width: 1.3 / k, alpha: 1 };
+  return { color: canvasLabelColor("--edge-faint", "#858585"), dash, width: 1.3 / k, alpha: 1 };
 }
 
 export function drawEdges(
@@ -105,7 +106,7 @@ function drawEdge(
   const curve = edgeCurve(
     worldPosition(controller, source),
     worldPosition(controller, target),
-    { source: nodeRadius(graph, source.id), target: nodeRadius(graph, target.id) },
+    { source: nodeRadius(graph, source.id, k), target: nodeRadius(graph, target.id, k) },
     graph.parallel[index] ?? { index: 0, count: 1 },
     k,
   );
@@ -126,8 +127,8 @@ function edgeDimAlpha(controller: Controller, edge: GraphEdge, onPath: boolean):
     edge.source !== selection.hoveredId &&
     edge.target !== selection.hoveredId
   )
-    alpha = 0.3;
-  if (workspace === "graph" && selection.path.result && !onPath) alpha = Math.min(alpha, 0.15);
+    alpha = 0.45;
+  if (workspace === "graph" && selection.path.result && !onPath) alpha = Math.min(alpha, 0.3);
   return alpha;
 }
 
@@ -272,30 +273,21 @@ function labelAnchor(curve: EdgeCurve): { point: Point; angle: number } {
 function drawEdgeLabel(controller: Controller, job: EdgeLabelJob): void {
   const { context } = controller.dom;
   const k = controller.state.viewport.transform.k;
-  const width = textWidth(context, canvasFont("400", 11), job.text) / k;
-  const height = 16 / k;
+  const font = canvasFont("400", 12);
+  const width = textWidth(context, font, job.text);
   const { point, angle } = labelAnchor(job.curve);
-  const reach = width / 2 + 6 / k;
-  const bounds = {
-    left: point.x - reach,
-    right: point.x + reach,
-    top: point.y - reach,
-    bottom: point.y + reach,
-  };
-  if (!intersects(viewportBounds(controller), bounds)) return;
+  if (!intersects(viewportBounds(controller), around(point.x, point.y, (width / 2 + 6) / k)))
+    return;
   context.save();
   context.translate(point.x, point.y);
   context.rotate(angle);
-  context.globalAlpha = 0.9;
+  context.scale(1 / k, 1 / k);
   context.fillStyle = canvasLabelColor("--ink-deep", "#ffffff");
-  context.beginPath();
-  context.roundRect(-width / 2 - 5 / k, -height / 2, width + 10 / k, height, height / 2);
-  context.fill();
-  context.globalAlpha = job.onPath ? 1 : 0.95;
+  context.fillRect(-width / 2 - 4, -8, width + 8, 16);
   context.fillStyle = job.onPath
     ? canvasLabelColor("--path", "#6d28d9")
-    : canvasLabelColor("--muted", "#475569");
-  context.font = canvasFont("400", 11 / k);
+    : canvasLabelColor("--muted", "#4a4a4a");
+  context.font = font;
   context.textAlign = "center";
   context.textBaseline = "middle";
   context.fillText(job.text, 0, 0);

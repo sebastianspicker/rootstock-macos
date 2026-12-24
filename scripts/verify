@@ -79,6 +79,7 @@ lane_quality() {
         fail "run npm ci in graph/viewer before the quality lane"
     run python3 "$ROOT/scripts/check-source-size.py" \
         --max-lines 600 --ratchet "$ROOT/.source-size-baseline.json"
+    run python3 "$ROOT/scripts/check-design-copies.py"
     graph_uv ruff check "$ROOT/graph/src" \
         "$ROOT/scripts" "$ROOT/graph/scripts" "$ROOT/rootstock-blue/Tools/scripts" \
         "$ROOT/examples" "$ROOT/docs" \

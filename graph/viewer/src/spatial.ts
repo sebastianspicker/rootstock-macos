@@ -1,5 +1,6 @@
 /** Indexes rendered nodes for fast canvas hit testing. */
 
+import { type Bounds, intersects } from "./canvas-cache";
 import type { NodeId } from "./types";
 
 interface PositionedNode {
@@ -87,5 +88,31 @@ export class SpatialGrid<T extends PositionedNode> {
       }
     }
     return best;
+  }
+}
+
+/** Finds boxes that overlap without comparing each pair, for label placement in every frame. */
+export class BoxIndex {
+  private readonly cells = new Map<number, Bounds[]>();
+  constructor(private readonly size: number) {}
+
+  add(box: Bounds): void {
+    for (const key of this.keys(box)) {
+      const cell = this.cells.get(key);
+      if (cell) cell.push(box);
+      else this.cells.set(key, [box]);
+    }
+  }
+  hits(box: Bounds): boolean {
+    return this.keys(box).some((key) =>
+      this.cells.get(key)?.some((other) => intersects(other, box)),
+    );
+  }
+  private keys(box: Bounds): number[] {
+    const keys: number[] = [];
+    const column = (value: number): number => Math.floor(value / this.size) + 0x8000;
+    for (let x = column(box.left); x <= column(box.right); x += 1)
+      for (let y = column(box.top); y <= column(box.bottom); y += 1) keys.push(x * 0x10000 + y);
+    return keys;
   }
 }

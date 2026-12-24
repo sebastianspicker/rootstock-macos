@@ -8,6 +8,8 @@ import html
 import json
 import unicodedata
 
+from ..report_style import REPORT_CSS, report_bar
+
 _SCRIPT = """const search=document.querySelector('#search');
 const priority=document.querySelector('#priority');
 function filter(){let count=0;const q=search.value.toLowerCase();
@@ -15,20 +17,41 @@ for(const row of document.querySelectorAll('.finding')){
 row.hidden=!(row.textContent.toLowerCase().includes(q)&&(!priority.value||row.dataset.priority===priority.value));
 if(!row.hidden)count++;}document.querySelector('#count').textContent=count+' findings shown';}
 search.addEventListener('input',filter);priority.addEventListener('change',filter);filter();"""
-_STYLE = """*{box-sizing:border-box}body{overflow-wrap:anywhere;margin:0;background:#f5f4ef;color:#202d31;font:16px/1.55 system-ui,sans-serif}
-main{max-width:1120px;margin:auto;padding:40px 24px}h1{font-size:42px;letter-spacing:-1.5px;margin:12px 0}
-h2{margin-top:42px}h3{margin:6px 0}p{max-width:85ch}a{color:#175763}header{border-bottom:2px solid #233e42;padding-bottom:22px}
-.eyebrow{font:12px ui-monospace,monospace;letter-spacing:2px}.stats,.tools{display:flex;gap:16px;flex-wrap:wrap;align-items:center}
-.stats strong{font-size:26px;display:block}.stats>div{padding:14px 24px 14px 0}.muted{color:#59696c}.warning{border-left:3px solid #a16e21;padding:8px 18px;background:#fbf5e7}
-article{border:1px solid #cbd2cf;border-left:4px solid #b3873a;background:white;margin:16px 0;padding:20px}
-article[data-priority=high]{border-left-color:#a34736}article[data-priority=low]{border-left-color:#648378}
-.badge{font:12px ui-monospace,monospace;text-transform:uppercase;letter-spacing:.5px;color:#506265}
-input,select{font:inherit;padding:10px;border:1px solid #a7b5af;border-radius:3px;background:white}input{width:min(100%,450px)}
-summary{cursor:pointer;padding:10px 0;font-weight:600}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.5 ui-monospace,monospace;background:#eef2ef;padding:12px}
-table{width:100%;border-collapse:collapse;font-size:14px}td,th{text-align:left;vertical-align:top;border-bottom:1px solid #cbd2cf;padding:9px;overflow-wrap:anywhere}th{font-weight:600}
-.table-wrap{overflow:auto}section{scroll-margin-top:15px}nav{display:flex;gap:20px;flex-wrap:wrap;margin-top:20px}
-[hidden]{display:none!important}@media print{.tools{display:none}main{padding:0}article{break-inside:avoid}details{display:block}}
+_STYLE = (
+    REPORT_CSS
+    + """
+.scan-line { color: var(--muted); font: 13px/1.6 var(--font-mono); }
+.stats, .tools, nav { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 24px; }
+.stats { margin: 16px 0; }
+.stats strong { font-size: 18px; }
+nav { padding: 12px 0; border-block: 1px solid var(--rule); }
+.tools { align-items: center; margin-bottom: 16px; }
+.tools label, #count { color: var(--subtle); font-size: 12px; font-weight: 500; }
+input, select {
+  min-height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 2px;
+  background: var(--ink);
+  color: var(--text);
+  font: 13px var(--font-ui);
+}
+input { width: min(100%, 360px); }
+.finding { padding: 16px 0; border-top: 1px solid var(--rule); }
+.finding:first-of-type { border-top-color: var(--text); }
+.finding h3 { margin: 6px 0; }
+.finding p { margin: 4px 0; }
+.basis { margin-left: 8px; color: var(--muted); font-size: 12px; }
+summary { padding: 6px 0; font-weight: 500; cursor: pointer; }
+#evidence > details { border-bottom: 1px solid var(--rule); }
+section { scroll-margin-top: 16px; }
+[hidden] { display: none !important; }
+@media print {
+  .tools, nav { display: none; }
+  .finding { break-inside: avoid; }
+}
 """
+)
 
 
 def _escape(value: object) -> str:
@@ -41,7 +64,7 @@ def _json(value: object) -> str:
 
 def _table(headers: list[str], rows: list[list[object]]) -> str:
     return (
-        '<div class="table-wrap"><table><thead><tr>'
+        '<div class="table-scroll"><table><thead><tr>'
         + "".join(f'<th scope="col">{_escape(header)}</th>' for header in headers)
         + "</tr></thead><tbody>"
         + "".join(
@@ -86,7 +109,7 @@ def _relationship_table(relationships: list[dict], nodes: dict[str, dict]) -> st
             f"<td>{_escape(row['basis'])}</td></tr>"
         )
     return (
-        '<div class="table-wrap"><table><thead><tr><th scope="col">Source</th>'
+        '<div class="table-scroll"><table><thead><tr><th scope="col">Source</th>'
         '<th scope="col">Relationship</th><th scope="col">Target</th><th scope="col">Basis</th>'
         "</tr></thead><tbody>" + "".join(rows) + "</tbody></table></div>"
     )
@@ -100,13 +123,13 @@ def render_html(report: dict) -> str:
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-{script_hash}'; base-uri 'none'; form-action 'none'">
 <title>Rootstock investigation · {_escape(scan["hostname"])}</title><style>{_STYLE}</style></head><body><main>
-<header><div class="eyebrow">ROOTSTOCK / LOCAL INVESTIGATION</div><h1>{_escape(scan["hostname"])}</h1>
-<p class="muted">{_escape(scan["macos_version"])} · {_escape(scan["timestamp"])}<br>Scan {_escape(scan["scan_id"])}</p>
-<div class="stats"><div><strong>{summary["findings"]}</strong>review findings</div><div><strong>{summary["evidence_records"]}</strong>evidence records</div>
-<div><strong>{summary["relationships"]}</strong>associations</div></div>
+<header>{report_bar("Local investigation")}<h1>{_escape(scan["hostname"])}</h1>
+<p class="scan-line">{_escape(scan["macos_version"])} · {_escape(scan["timestamp"])}<br>Scan {_escape(scan["scan_id"])}</p>
+<div class="stats"><div><strong>{summary["findings"]}</strong> review findings</div><div><strong>{summary["evidence_records"]}</strong> evidence records</div>
+<div><strong>{summary["relationships"]}</strong> associations</div></div>
 <nav><a href="#findings">Review queue</a><a href="#coverage">Coverage</a><a href="#changes">Changes</a><a href="#evidence">Evidence graph</a></nav></header>
-<p class="warning">This report reads one scan and local CVE caches. Priorities indicate what to review; they do not establish compromise. No network requests are made by this page.</p>
-<section id="findings"><h2>Review queue</h2><div class="tools"><label>Search <input id="search" type="search" placeholder="CVE, path, rule or finding"></label>
+<p class="muted">This report reads one scan and local CVE caches. Priorities indicate what to review; they do not establish compromise. No network requests are made by this page.</p>
+<section id="findings"><h2>Review queue</h2><div class="tools"><label for="search">Search</label><input id="search" type="search" placeholder="CVE, path, rule or finding">
 <label for="priority">Priority</label><select id="priority"><option value="">All</option><option>high</option><option>medium</option><option>low</option></select>
 <span id="count" role="status" aria-live="polite"></span></div>"""
     ]
@@ -114,8 +137,9 @@ def render_html(report: dict) -> str:
     for finding in report["findings"]:
         parts.append(
             f'<article class="finding" data-priority="{_escape(finding["priority"])}">'
-            f'<div class="badge">{_escape(finding["priority"])} · {_escape(finding["confidence"])} · '
-            f"{_escape(finding.get('baseline_status', 'current snapshot'))}</div>"
+            f'<div><span class="severity {_escape(finding["priority"])}">{_escape(finding["priority"])}</span>'
+            f'<span class="basis">{_escape(finding["confidence"])} · '
+            f"{_escape(finding.get('baseline_status', 'current snapshot'))}</span></div>"
             f"<h3>{_escape(finding['title'])}</h3><p>{_escape(finding['explanation'])}</p>"
             f"<p><strong>Next step:</strong> {_escape(finding['next_step'])}</p>"
             f"<details><summary>Supporting evidence · {_escape(finding['rule_id'])}</summary>"

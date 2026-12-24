@@ -17,7 +17,7 @@ lanes after installing the required tools and locked dependencies:
 
 | Lane | Runs | Requirements |
 | --- | --- | --- |
-| `quality` | Source-size ratchet; Ruff lint and format checks over `graph/src`, `scripts`, `graph/scripts`, `rootstock-blue/Tools/scripts`, `examples`, and `docs` (not `docs/archive` or `docs/private`), plus cve-scan; viewer `npm run lint` and `format:check`; jscpd duplication gate; SwiftLint `--strict` | `npm ci --ignore-scripts` in the repository root (jscpd) and in `graph/viewer` (Biome, ESLint), `uv`, `python3`, SwiftLint exactly 0.65.0 |
+| `quality` | Source-size ratchet; design-copy and contrast check; Ruff lint and format checks over `graph/src`, `scripts`, `graph/scripts`, `rootstock-blue/Tools/scripts`, `examples`, and `docs` (not `docs/archive` or `docs/private`), plus cve-scan; viewer `npm run lint` and `format:check`; jscpd duplication gate; SwiftLint `--strict` | `npm ci --ignore-scripts` in the repository root (jscpd) and in `graph/viewer` (Biome, ESLint), `uv`, `python3`, SwiftLint exactly 0.65.0 |
 | `release` | 600-line source ceiling, `scripts/check-release.py`, then the Pages demo build and check (`graph/viewer/scripts/`) | Python 3 and Node.js; no npm install |
 | `swift-core` | Collector `swift build` and `swift test --parallel`, both with complete strict concurrency and warnings as errors | Swift 6.3 |
 | `swift-family` | Blue field-taxonomy check; Red build, CLI smoke, and repeatable family export; Blue build, CLI case workflow, and repeatable family export; `rootstock-graph-import-family-export --validate-only` on both exports; Red tests, `Scripts/check-no-lab-link.sh`, and lab fail-closed check; Blue tests, `make content-validate`, `make check-non-goals`, and a sample detection run; `RootstockMacFacts` build and tests; technique-catalog check | Swift, `make`, `python3`, `uv` |
@@ -83,6 +83,13 @@ The `quality` lane reports problems without editing source. It checks:
   ceilings for the remaining existing 501-600-line files. Those files may
   shrink but not grow, and new maintained files may not exceed 500 lines. A
   recorded ceiling that its file no longer needs fails the check.
+
+- `scripts/check-design-copies.py`: the reports, the Neo4j Browser guide, the
+  diagrams, and the canvas fallbacks repeat design tokens and the wordmark, because
+  each component builds on its own. The check fails when a copy differs from
+  `graph/viewer/css/tokens.css` or `docs/assets/brand/`, when a token pair
+  misses its contrast (4.5:1 for text, 3:1 for controls and graph marks), or when
+  the Neo4j Browser style and the diagrams disagree on what is inferred.
 
 The root `package.json` holds only the jscpd gate; the viewer's
 `graph/viewer/package.json`, `biome.json`, and `eslint.config.mjs` define its

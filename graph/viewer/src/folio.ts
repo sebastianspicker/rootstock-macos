@@ -2,7 +2,7 @@ import { renderScope, type LoadState } from "./folio-scope";
 import { renderResults, shortestPathFigure } from "./folio-results";
 import { renderEvidenceAside } from "./folio-aside";
 import { renderReport, prepareReport, validFilename } from "./folio-report";
-/** Primary scope → evidence → report flow; graph tools remain a separate complete workspace. */
+/** The Overview and Report pages: scope and question, evidence, report preparation, receipt. */
 import type { Controller } from "./runtime";
 import type { QueryResult, ViewerNode } from "./types";
 import { apiFetch, errorMessage, liveRefresh } from "./live";
@@ -15,7 +15,6 @@ import {
   localResult,
   recommendations,
   matchApplication,
-  isPartialCollection,
 } from "./folio-data";
 import {
   el,
@@ -29,18 +28,20 @@ import {
   evidenceTable,
   modeledPath,
   recommendationList,
-  themeControl,
-  openGraphTools,
+  scanLine,
 } from "./folio-ui";
 
 type Stage = "scope" | "evidence" | "report" | "complete";
+type Page = "overview" | "report";
+type Task = "query" | "report";
+const pageOf = (stage: Stage): Page =>
+  stage === "report" || stage === "complete" ? "report" : "overview";
 const instances = new WeakMap<Controller, EvidenceFolio>();
 export function mountFolio(controller: Controller): void {
   const root = document.getElementById("evidence-folio");
   if (!root) return;
   const folio = new EvidenceFolio(controller, root);
   instances.set(controller, folio);
-  controller.dom.themeSelect.addEventListener("change", () => folio.render());
   folio.render();
 }
 export function refreshFolio(controller: Controller): void {
@@ -48,6 +49,10 @@ export function refreshFolio(controller: Controller): void {
 }
 export function showLoadFailure(controller: Controller, message: string): void {
   instances.get(controller)?.loadFailed(message);
+}
+/** Called by the workspace switch: Overview opens at the questions, Report at its form. */
+export function showPage(controller: Controller, page: Page, focus: boolean): void {
+  instances.get(controller)?.show(page, focus);
 }
 
 class EvidenceFolio {
@@ -57,17 +62,23 @@ class EvidenceFolio {
   private result: QueryResult | undefined;
   private advice: ViewerNode[] | undefined;
   private adviceError = "";
-  private busy = false;
-  private error = "";
+  /** Query and report are separate tasks: each reports on its own page. */
+  private busy: Task | null = null;
+  private failed: { task: Task; message: string } | null = null;
+  /** A result that arrived while its page was closed; the next visit opens it. */
+  private unseen: Stage | null = null;
+  private scanOpen = false;
   private load: LoadState = { message: "", announce: false, retrying: false };
   private generation = 0;
   private format: "markdown" | "html" = "markdown";
-  private filename = "rootstock-assessment.md";
+  private filename: string;
   private downloadUrl = "";
   constructor(
     private controller: Controller,
     private root: HTMLElement,
-  ) {}
+  ) {
+    this.filename = this.live ? "rootstock-assessment.md" : "rootstock-snapshot-summary.md";
+  }
   private get graph() {
     return this.controller.state.graph;
   }
@@ -78,8 +89,9 @@ class EvidenceFolio {
     this.generation++;
     this.stage = "scope";
     this.clearResult();
-    this.busy = false;
-    this.error = "";
+    this.busy = null;
+    this.failed = null;
+    this.unseen = null;
     this.load = { message: "", announce: false, retrying: false };
     this.render();
   }
@@ -101,94 +113,71 @@ class EvidenceFolio {
     this.advice = undefined;
     this.adviceError = "";
   }
+  /** Opens a page from the navigation; a repeated render keeps the stage the reader is on. */
+  show(page: Page, focus: boolean): void {
+    if (this.unseen && pageOf(this.unseen) === page) {
+      this.stage = this.unseen;
+      this.unseen = null;
+    } else if (focus || pageOf(this.stage) !== page)
+      this.stage = page === "report" ? "report" : "scope";
+    this.render(focus);
+  }
   private go(stage: Stage): void {
     this.stage = stage;
-    this.error = "";
     this.render(true);
+  }
+  /** Moves between the two pages, so the navigation follows. */
+  private open(page: Page, stage: Stage): void {
+    this.controller.actions.transitionWorkspace(this.controller, page, true);
+    if (this.stage !== stage) this.go(stage);
+  }
+  /** A result that arrives while another page or workspace is open must not take the focus. */
+  private isOpen(page: Page): boolean {
+    return this.controller.state.workspace === page && pageOf(this.stage) === page;
   }
   render(focus = false): void {
     const restoreFocus = retainFolioFocus(this.root);
-    this.root.replaceChildren(this.header(), this.navigation());
+    this.root.replaceChildren(
+      scanLine(this.graph, this.scanOpen, (open) => {
+        this.scanOpen = open;
+      }),
+    );
     const content = el("main", {
       class: `folio-content folio-${this.stage}`,
       id: "folio-main",
-      "aria-busy": String(this.busy),
+      "aria-busy": String(this.busy === this.task),
     });
     if (this.stage === "scope") this.scope(content);
     else if (this.stage === "evidence") this.evidence(content);
     else if (this.stage === "report") this.report(content);
     else this.complete(content);
-    if (this.error)
-      content.append(
-        el("div", { role: "alert", class: "folio-error" }, [
-          para(this.error),
-          button("Retry", () => {
-            if (this.stage === "report") void this.exportReport();
-            else void this.run();
-          }),
-        ]),
-      );
+    content.append(...this.failure());
     this.root.append(content, this.footer());
-    if (focus) {
+    if (focus && this.isOpen(pageOf(this.stage))) {
       this.root.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
       window.scrollTo(0, 0);
     } else restoreFocus();
   }
-  private header(): HTMLElement {
-    const { host, collected, source } = scopeMetadata(this.graph);
-    const controls = button("Graph tools", () => openGraphTools(this.controller));
-    return el("header", { class: "folio-topbar" }, [
-      el("div", { class: "folio-brand" }, [
-        el("span", { class: "folio-mark-r", text: "R", "aria-hidden": "true" }),
-        el("span", { text: "Rootstock" }),
-      ]),
-      para(`${host} · ${collected}`, "folio-top-meta"),
-      para(
-        /synthetic|public.?demo/i.test(source)
-          ? "Synthetic example"
-          : this.live
-            ? "Local graph"
-            : "Offline snapshot",
-        "folio-source-label",
-      ),
-      ...(isPartialCollection(this.graph)
-        ? [el("span", { class: "status-chip gap", text: "Partial collection" })]
-        : []),
-      themeControl(this.controller),
-      controls,
-    ]);
+  /** The task that belongs to the page on show. */
+  private get task(): Task {
+    return pageOf(this.stage) === "report" ? "report" : "query";
   }
-  private navigation(): HTMLElement {
-    const stages: [Stage, string][] = [
-      ["scope", "Scope"],
-      ["evidence", "Evidence"],
-      ["report", "Report"],
-    ];
-    const nav = el("nav", { class: "folio-navigation", "aria-label": "Investigation stages" });
-    stages.forEach(([stage, label], index) => {
-      const control = el("button", { type: "button", class: "folio-stage" }, [
-        el("span", { class: "folio-stage-number", text: String(index + 1), "aria-hidden": "true" }),
-        el("span", { text: label }),
-      ]);
-      control.addEventListener("click", () => this.go(stage));
-      control.disabled = this.busy || (stage !== "scope" && !this.result);
-      if (this.stage === stage || (this.stage === "complete" && stage === "report"))
-        control.setAttribute("aria-current", "step");
-      nav.append(control);
+  private failure(): HTMLElement[] {
+    if (this.failed?.task !== this.task) return [];
+    const retry = button("Retry", () => {
+      if (this.task === "report") void this.exportReport();
+      else void this.run();
     });
-    nav.append(
-      para("Coverage: TCC · Code signing · Hardening · Injection (modeled)", "folio-coverage"),
-    );
-    return nav;
+    retry.disabled = this.busy !== null;
+    return [el("div", { role: "alert", class: "folio-error" }, [para(this.failed.message), retry])];
   }
   private scope(content: HTMLElement): void {
     renderScope(content, {
       graph: this.graph,
       live: this.live,
-      busy: this.busy,
+      busy: this.busy !== null,
       question: this.question,
       selectQuestion: (value) => this.selectQuestion(value),
-      run: () => void this.run(),
       load: this.load,
       retryLoad: () => this.retryLoad(),
     });
@@ -197,7 +186,7 @@ class EvidenceFolio {
     if (id === this.question) return;
     this.question = id;
     this.clearResult();
-    this.error = "";
+    this.failed = null;
     this.render();
   }
   private async query(id: string, params: Record<string, string> = {}): Promise<QueryResult> {
@@ -211,8 +200,9 @@ class EvidenceFolio {
   private async run(): Promise<void> {
     if (this.busy) return;
     const generation = ++this.generation;
-    this.busy = true;
-    this.error = "";
+    this.busy = "query";
+    this.failed = null;
+    this.unseen = null;
     this.clearResult();
     this.render();
     try {
@@ -221,14 +211,22 @@ class EvidenceFolio {
         : localResult(this.graph, this.question);
       if (generation !== this.generation) return;
       this.result = result;
-      this.stage = "evidence";
+      this.arrive("overview", "evidence");
       this.selectSingleResult(result);
     } catch (error) {
       if (generation === this.generation)
-        this.error = `Analysis failed: ${errorMessage(error)}. Check the local connection and retry.`;
+        this.failed = {
+          task: "query",
+          message: `Analysis failed: ${errorMessage(error)}. Check the local connection and retry.`,
+        };
     } finally {
       this.finishQuery(generation);
     }
+  }
+  /** Shows a new result at once where its page is open, and on the next visit otherwise. */
+  private arrive(page: Page, stage: Stage): void {
+    if (this.isOpen(page)) this.stage = stage;
+    else this.unseen = stage;
   }
   private selectSingleResult(result: QueryResult): void {
     if (this.question === "01" && result.rows.length === 1)
@@ -236,8 +234,8 @@ class EvidenceFolio {
   }
   private finishQuery(generation: number): void {
     if (generation !== this.generation) return;
-    this.busy = false;
-    this.render(true);
+    this.busy = null;
+    this.render(this.isOpen("overview"));
     if (this.selected) void this.loadAdvice();
   }
   private evidence(content: HTMLElement): void {
@@ -293,7 +291,6 @@ class EvidenceFolio {
       selected
         ? `Inspect the recorded facts and modeled relationships for ${nodeName(selected)}. This explains an exposure, not confirmation of compromise.`
         : questionLead(this.question),
-      "Step 2 of 3 · Evidence",
     );
   }
   private evidenceAside(): HTMLElement {
@@ -319,7 +316,7 @@ class EvidenceFolio {
         void this.loadAdvice();
       },
       inspect: (node) => {
-        openGraphTools(this.controller);
+        this.controller.actions.transitionWorkspace(this.controller, "graph", true);
         this.controller.actions.inspectNode(this.controller, node.id);
         this.controller.actions.revealNode(this.controller, node.id);
       },
@@ -351,7 +348,7 @@ class EvidenceFolio {
       }));
       if (result.truncated)
         this.adviceError =
-          "Recommendations were truncated. Use Graph tools to inspect the bounded query results.";
+          "Recommendations were truncated. Use Queries to inspect the bounded query results.";
     } catch (error) {
       if (this.currentAdvice(generation, selected))
         this.adviceError = `Recommendations unavailable: ${errorMessage(error)}`;
@@ -367,7 +364,7 @@ class EvidenceFolio {
       live: this.live,
       graph: this.graph,
       selected: this.selected,
-      busy: this.busy,
+      busy: this.busy !== null,
       get format() {
         return self.format;
       },
@@ -386,12 +383,16 @@ class EvidenceFolio {
   private async exportReport(): Promise<void> {
     if (this.busy) return;
     if (!validFilename(this.filename)) {
-      this.error = "Enter a filename without directory separators or control characters.";
+      this.failed = {
+        task: "report",
+        message: "Enter a filename without directory separators or control characters.",
+      };
       this.render();
       return;
     }
-    this.busy = true;
-    this.error = "";
+    this.busy = "report";
+    this.failed = null;
+    this.unseen = null;
     this.render();
     const generation = this.generation;
     try {
@@ -400,11 +401,14 @@ class EvidenceFolio {
       this.completeDownload(blob);
     } catch (error) {
       if (generation === this.generation)
-        this.error = `Report generation failed: ${errorMessage(error)}`;
+        this.failed = {
+          task: "report",
+          message: `Report generation failed: ${errorMessage(error)}`,
+        };
     } finally {
       if (generation === this.generation) {
-        this.busy = false;
-        this.render(true);
+        this.busy = null;
+        this.render(this.isOpen("report"));
       }
     }
   }
@@ -414,7 +418,7 @@ class EvidenceFolio {
     const extension = this.format === "html" ? ".html" : ".md";
     this.filename = this.filename.replace(/\.(md|html)$/i, "") + extension;
     this.download();
-    this.stage = "complete";
+    this.arrive("report", "complete");
   }
   private download(): void {
     const link = el("a", { href: this.downloadUrl, download: this.filename });
@@ -427,21 +431,14 @@ class EvidenceFolio {
       intro(
         this.live ? "Assessment report download started" : "Snapshot summary download started",
         "Your browser chooses where the file goes and whether it finishes. The recommendations below still need someone to review and act on them.",
-        "Receipt",
       ),
-      facts(
-        [
-          ["File", this.filename],
-          ["Location", "Browser download destination · disk write not verified"],
-          ["Format", this.format === "html" ? "HTML" : "Markdown"],
-          [
-            "Scope",
-            this.live ? "Current loaded graph assessment" : "Local viewer snapshot summary",
-          ],
-          ["Source scan", scopeMetadata(this.graph).collected],
-        ],
-        true,
-      ),
+      facts([
+        ["File", this.filename],
+        ["Location", "Browser download destination · disk write not verified"],
+        ["Format", this.format === "html" ? "HTML" : "Markdown"],
+        ["Scope", this.live ? "Current loaded graph assessment" : "Local viewer snapshot summary"],
+        ["Source scan", scopeMetadata(this.graph).collected],
+      ]),
       warning(this.graph),
       heading("Recommendations still require review"),
       recommendationList(
@@ -449,49 +446,52 @@ class EvidenceFolio {
           ? (this.advice ?? recommendations(this.graph, this.selected.id))
           : recommendations(this.graph),
       ),
-      el("div", { class: "folio-actions" }, [
-        button("Download again", () => this.download(), true),
-        button("Return to evidence", () => this.go("evidence")),
-        para("No host settings were changed", "folio-code"),
-      ]),
+      para("No host settings were changed", "folio-code"),
     );
   }
+  /** The way back to a result that is still valid; nothing when no question has run. */
+  private evidenceLink(): HTMLButtonElement[] {
+    if (!this.result) return [];
+    const back = button("Return to evidence", () => this.open("overview", "evidence"));
+    back.disabled = this.busy !== null;
+    return [back];
+  }
+  private footerActions(): HTMLButtonElement[] {
+    if (this.stage === "evidence")
+      return [
+        button("Back to questions", () => this.go("scope")),
+        button("Prepare report", () => this.open("report", "report"), true),
+      ];
+    if (this.stage === "report") {
+      const generate = button(this.generateLabel(), () => void this.exportReport(), true);
+      generate.disabled = this.busy !== null || !this.graph.nodes.length;
+      return [...this.evidenceLink(), generate];
+    }
+    if (this.stage === "complete")
+      return [...this.evidenceLink(), button("Download again", () => this.download(), true)];
+    const run = button(this.runLabel(), () => void this.run(), true);
+    run.disabled = this.busy !== null || (!this.live && !this.graph.nodes.length);
+    return [...this.evidenceLink(), run];
+  }
+  private runLabel(): string {
+    if (this.busy === "report") return "Report in progress…";
+    if (this.busy) return this.live ? "Running read-only query…" : "Inspecting snapshot…";
+    return this.live ? "Run selected query" : "Inspect snapshot";
+  }
+  private generateLabel(): string {
+    if (this.busy === "query") return "Query in progress…";
+    if (this.busy) return "Generating report…";
+    return this.live ? "Generate report" : "Generate snapshot summary";
+  }
   private footer(): HTMLElement {
-    const footer = el("footer", { class: "folio-footer" }, [
+    return el("footer", { class: "folio-footer" }, [
       para(
         this.live
           ? "Loopback session · 127.0.0.1"
           : "Offline snapshot · nothing leaves this browser",
-        "folio-code",
       ),
-      para("Modeled exposure, not a confirmed compromise", "folio-code"),
+      para("Modeled exposure, not a confirmed compromise"),
+      ...this.footerActions(),
     ]);
-    if (this.stage === "evidence")
-      footer.append(
-        button(
-          "Prepare report",
-          () => {
-            if (!this.live) this.filename = "rootstock-snapshot-summary.md";
-            this.go("report");
-          },
-          true,
-        ),
-      );
-    if (this.stage === "report") {
-      const back = button("Back to evidence", () => this.go("evidence"));
-      back.disabled = this.busy;
-      const generate = button(
-        this.busy
-          ? "Generating report…"
-          : this.live
-            ? "Generate report"
-            : "Generate snapshot summary",
-        () => void this.exportReport(),
-        true,
-      );
-      generate.disabled = this.busy;
-      footer.append(back, generate);
-    }
-    return footer;
   }
 }

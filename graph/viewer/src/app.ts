@@ -1,6 +1,6 @@
 import { showConnectionGate, hideConnectionGate } from "./connection";
 /** Coordinates viewer lifecycle, state transitions, and UI-facing graph actions. */
-import { mountFolio, refreshFolio, showLoadFailure } from "./folio";
+import { mountFolio, refreshFolio, showLoadFailure, showPage } from "./folio";
 import { invalidateCanvasColors } from "./canvas-cache";
 
 import {
@@ -32,7 +32,7 @@ import { inspectNode } from "./inspector";
 import { renderTriageQueue } from "./triage";
 import { renderPathWorkspace } from "./paths";
 import { exportPng } from "./png-export";
-import { syncWorkspaceDom } from "./workspace";
+import { isPage, syncWorkspaceDom } from "./workspace";
 import { SpatialGrid } from "./spatial";
 import type {
   GraphPayload,
@@ -89,17 +89,15 @@ export function fitViewport(controller: Controller): void {
   for (const node of nodes) {
     const position = worldPosition(controller, node);
     const radius = nodeRadius(controller.state.graph, node.id);
-    const labelWidth = controller.state.selection.showLabels
-      ? Math.min(28, (node.label ?? node.id).length) * 9
-      : 0;
-    minX = Math.min(minX, position.x - Math.max(radius, labelWidth / 2));
+    minX = Math.min(minX, position.x - radius);
     minY = Math.min(minY, position.y - radius);
-    maxX = Math.max(maxX, position.x + Math.max(radius, labelWidth / 2));
-    maxY = Math.max(maxY, position.y + radius + (labelWidth > 0 ? 34 : 0));
+    maxX = Math.max(maxX, position.x + radius);
+    maxY = Math.max(maxY, position.y + radius);
   }
-  const padding = 56;
-  const width = Math.max(1, controller.state.viewport.width - padding * 2);
-  const height = Math.max(1, controller.state.viewport.height - padding * 2);
+  // Labels have a fixed size on screen, so their room is a margin rather than part of the graph.
+  const labels = controller.state.selection.showLabels;
+  const width = Math.max(1, controller.state.viewport.width - (labels ? 200 : 64));
+  const height = Math.max(1, controller.state.viewport.height - (labels ? 104 : 64));
   const k = Math.min(
     2,
     Math.max(0.08, Math.min(width / Math.max(1, maxX - minX), height / Math.max(1, maxY - minY))),
@@ -296,7 +294,6 @@ function resetInteractionUi(controller: Controller): void {
   controller.dom.inspector.classList.remove("open");
   controller.dom.resultsPanel.classList.remove("open");
   controller.dom.detailEmpty.hidden = false;
-  setPressed(controller.dom.path, false);
   setPressed(controller.dom.cluster, false);
   setPressed(controller.dom.vulnerable, false);
   setPressed(controller.dom.attack, false);
@@ -329,13 +326,14 @@ export function transitionWorkspace(
   syncWorkspaceDom(controller, workspace);
   if (workspace === "triage") renderTriageQueue(controller);
   if (workspace === "paths") renderPathWorkspace(controller);
-  if (focus) requestAnimationFrame(() => controller.dom.workspaceTitle.focus());
+  if (isPage(workspace)) showPage(controller, workspace, focus);
+  else {
+    // The canvas has no size while a page is shown; measure it before anything fits or reveals.
+    resizeCanvas(controller, () => fitViewport(controller));
+    if (focus) requestAnimationFrame(() => controller.dom.workspaceTitle.focus());
+  }
   // Path isolation depends on the workspace, so visibility is recomputed on every transition.
   updateVisibility(controller);
-}
-
-export function selectTab(controller: Controller, tab: "explore" | "queries"): void {
-  transitionWorkspace(controller, tab === "queries" ? "queries" : "graph");
 }
 
 export function setLiveStatus(controller: Controller, message: string, state = ""): void {
@@ -394,7 +392,6 @@ function viewerActions(): ViewerActions {
     resetViewport,
     revealNode,
     selectNode,
-    selectTab,
     setClusteredLayout,
     transitionWorkspace,
     setLiveStatus,
@@ -446,7 +443,7 @@ function initializeController(controller: Controller): void {
   applyTheme(controller, theme);
   updateVisibility(controller);
   configureMode(controller);
-  transitionWorkspace(controller, "triage");
+  transitionWorkspace(controller, "overview");
 }
 
 function observeViewport(controller: Controller): void {
@@ -461,13 +458,7 @@ export function mount(input: unknown, options: ViewerOptions = {}): void {
   const payload = parseGraphPayload(input);
   const dom = collectDom();
   const controller = controllerForPayload(payload, options, dom);
+  mountFolio(controller);
   initializeController(controller);
   observeViewport(controller);
-  mountFolio(controller);
-  const toggle = document.getElementById("graph-tools-toggle");
-  toggle?.addEventListener("click", () => {
-    document.body.classList.remove("graph-tools-open");
-    toggle.setAttribute("aria-expanded", "false");
-    document.querySelector<HTMLElement>(".folio-topbar button")?.focus();
-  });
 }

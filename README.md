@@ -1,4 +1,9 @@
-# Rootstock
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/wordmark-dark.svg">
+    <img src="docs/assets/brand/wordmark.svg" alt="Rootstock" width="302" height="48">
+  </picture>
+</h1>
 
 Investigate macOS security exposure and its supporting evidence.
 
@@ -87,10 +92,10 @@ report uses the local Neo4j workflow; the demo export runs in your browser.
 
 ### 4. Explore the graph
 
-Open **Graph tools → Graph** to search nodes and inspect relationships.
+Open **Graph** to search nodes and inspect relationships.
 Use **Paths** to choose endpoints and trace a modeled route through the data.
 
-![Synthetic graph with searchable nodes and an evidence inspector](docs/assets/screenshots/graph.png)
+![Synthetic graph with severity-colored nodes, a node list and an evidence inspector](docs/assets/screenshots/graph.png)
 
 See [Screenshot capture](docs/screenshots.md) to reproduce these images.
 

@@ -80,8 +80,9 @@ In the Neo4j Browser query editor, run:
 :style http://localhost:8001/rootstock-style.grass
 ```
 
-After loading the style, applications render blue, TCC permissions render red,
-entitlements render amber, and high-risk attack-path edges render thick red.
+After loading the style, node colors name the kind: applications render blue, TCC
+permissions black, and entitlements magenta. Inferred relationships render violet,
+observed ones grey, and modeled injection steps have the thickest lines.
 
 Run a quick visual check:
 

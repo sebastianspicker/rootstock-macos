@@ -1,122 +1,67 @@
-/* Provenance status strip + live status toast */
+/* Chain of custody strip, and the session notice that takes its own row */
 
-/* Chain of custody stays visible as a compact monospace status strip. */
 #provenance-timeline {
   grid-column: 1 / 4;
   grid-row: 3;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-4);
+  gap: 0 var(--space-3);
   min-width: 0;
   min-height: 32px;
   padding: 0 var(--space-4);
   border-top: 1px solid var(--rule);
-  background: var(--pane);
-  color: var(--subtle);
-  font: var(--size-1) / 1 var(--font-mono);
+  color: var(--muted);
+  font: var(--size-1) / 1.6 var(--font-ui);
+  font-variant-numeric: tabular-nums;
+}
+#provenance-timeline #meta-info {
+  color: var(--text);
+  font-weight: 600;
 }
 #provenance-timeline ol {
   display: flex;
   flex: 1;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 0;
-  min-width: 0;
-  padding: 0;
+  gap: 0 var(--space-3);
 }
-#provenance-timeline li {
-  position: relative;
-  display: inline-flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  color: var(--subtle);
-  font-size: var(--size-1);
-}
-#provenance-timeline li::before {
-  content: "";
-  flex: none;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--rule-strong);
-}
-#provenance-timeline li:not(:last-child)::after {
-  content: "";
-  position: static;
-  display: inline-block;
-  width: 1px;
-  height: 12px;
-  margin: 0 var(--space-3);
-  background: var(--rule);
-}
-#provenance-timeline li strong {
-  position: relative;
-  z-index: 1;
-  padding-right: 0;
-  background: transparent;
-  color: var(--subtle);
-  font: 600 var(--size-1) / 1 var(--font-ui);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-#provenance-timeline li > span:last-child {
-  display: inline;
-  grid-column: auto;
-  color: var(--muted);
-  font: var(--size-1) / 1 var(--font-mono);
-}
-#provenance-timeline > p {
+#provenance-timeline :is(li, p) {
   display: flex;
-  flex-direction: row;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-2);
-  min-width: 0;
-  max-width: 320px;
-  padding: 0;
-  border-left: 0;
-  color: var(--subtle);
-  font: var(--size-1) / 1 var(--font-mono);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  align-items: baseline;
+  gap: 6px;
 }
-#provenance-timeline > p strong {
-  overflow: hidden;
+#provenance-timeline p span {
+  color: var(--subtle);
+  font: 500 var(--size-1) / 1.4 var(--font-ui);
+}
+#provenance-timeline p strong {
   color: var(--muted);
-  font-size: var(--size-1);
-  font-weight: 400;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font: inherit;
 }
 
-.inline-status.error,
-.live-status.error {
-  color: var(--critical);
-}
-.live-status.pending {
-  color: var(--muted);
-}
-.live-status.ok {
-  color: var(--verified);
+#live-status:empty {
+  display: none;
 }
 #live-status {
-  position: fixed;
-  z-index: var(--z-status);
-  right: var(--space-4);
-  bottom: 44px;
-  max-width: min(440px, calc(100vw - 32px));
-  min-height: 0;
-  padding: 0;
+  padding: var(--space-2) var(--gutter);
+  border-top: 1px solid var(--rule);
+  color: var(--muted);
+  overflow-wrap: anywhere;
 }
-#live-status:not(:empty) {
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--rule);
-  border-radius: var(--radius);
-  background: var(--pane);
-  box-shadow: var(--shadow-float);
-  font-size: var(--size-2);
+.page-view #status-bar {
+  order: -2;
+}
+.page-view #live-status {
+  order: -1;
+  border-top: 0;
+  border-bottom: 1px solid var(--rule);
+}
+/* A success needs no row above the page; it is still announced. */
+.page-view #live-status:not(.error) {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  clip-path: inset(50%);
 }

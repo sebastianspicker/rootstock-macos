@@ -2,23 +2,16 @@
 
 export interface ViewerDom {
   app: HTMLDivElement;
-  metaInfo: HTMLParagraphElement;
+  metaInfo: HTMLElement;
+  coverageChip: HTMLElement;
   connectionStatus: HTMLSpanElement;
   provenanceStatus: HTMLElement;
-  snapshotTime: HTMLElement;
   connectionGate: HTMLElement;
   connectionForm: HTMLFormElement;
   apiToken: HTMLInputElement;
   connectionError: HTMLParagraphElement;
-  nodeCount: HTMLElement;
-  edgeCount: HTMLElement;
   themeSelect: HTMLSelectElement;
-  navOverview: HTMLButtonElement;
-  navPaths: HTMLButtonElement;
-  navGraph: HTMLButtonElement;
-  navQueries: HTMLButtonElement;
-  navExports: HTMLButtonElement;
-  navSettings: HTMLButtonElement;
+  navigation: HTMLElement;
   workspaceTitle: HTMLElement;
   triageWorkspace: HTMLElement;
   graphWorkspace: HTMLElement;
@@ -35,10 +28,6 @@ export interface ViewerDom {
   pathStatus: HTMLElement;
   pathResult: HTMLElement;
   pathSteps: HTMLOListElement;
-  tabExplore: HTMLButtonElement;
-  tabQueries: HTMLButtonElement;
-  explorePanel: HTMLElement;
-  queriesPanel: HTMLElement;
   search: HTMLInputElement;
   clearSearch: HTMLButtonElement;
   searchStatus: HTMLParagraphElement;
@@ -75,13 +64,13 @@ export interface ViewerDom {
   reset: HTMLButtonElement;
   labels: HTMLButtonElement;
   cluster: HTMLButtonElement;
+  key: HTMLButtonElement;
   attack: HTMLButtonElement;
   path: HTMLButtonElement;
   vulnerable: HTMLButtonElement;
   exportPng: HTMLButtonElement;
   zoomIn: HTMLButtonElement;
   zoomOut: HTMLButtonElement;
-  zoomFit: HTMLButtonElement;
   stats: HTMLDivElement;
   resultsPanel: HTMLElement;
   resultsTitle: HTMLElement;
@@ -114,22 +103,15 @@ export function collectDom(): ViewerDom {
   return {
     app: required("app"),
     metaInfo: required("meta-info"),
+    coverageChip: required("coverage-chip"),
     connectionStatus: required("connection-status"),
     provenanceStatus: required("provenance-status"),
-    snapshotTime: required("snapshot-time"),
     connectionGate: required("connection-gate"),
     connectionForm: required("connection-form"),
     apiToken: required("api-token"),
     connectionError: required("connection-error"),
-    nodeCount: required("node-count"),
-    edgeCount: required("edge-count"),
     themeSelect: required("theme-select"),
-    navOverview: required("nav-overview"),
-    navPaths: required("nav-paths"),
-    navGraph: required("nav-graph"),
-    navQueries: required("nav-queries"),
-    navExports: required("nav-exports"),
-    navSettings: required("nav-settings"),
+    navigation: required("global-nav"),
     workspaceTitle: required("workspace-title"),
     triageWorkspace: required("triage-workspace"),
     graphWorkspace: required("graph-workspace"),
@@ -146,10 +128,6 @@ export function collectDom(): ViewerDom {
     pathStatus: required("path-status"),
     pathResult: required("path-result"),
     pathSteps: required("path-steps"),
-    tabExplore: required("tab-explore"),
-    tabQueries: required("tab-queries"),
-    explorePanel: required("explore-panel"),
-    queriesPanel: required("queries-panel"),
     search: required("search"),
     clearSearch: required("clear-search"),
     searchStatus: required("search-status"),
@@ -186,13 +164,13 @@ export function collectDom(): ViewerDom {
     reset: required("btn-reset"),
     labels: required("btn-labels"),
     cluster: required("btn-cluster"),
+    key: required("btn-key"),
     attack: required("btn-attack"),
     path: required("btn-path"),
     vulnerable: required("btn-vuln"),
     exportPng: required("btn-export"),
     zoomIn: required("btn-zoom-in"),
     zoomOut: required("btn-zoom-out"),
-    zoomFit: required("btn-zoom-fit"),
     stats: required("stats"),
     resultsPanel: required("results-panel"),
     resultsTitle: required("results-title"),

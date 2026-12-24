@@ -1,1177 +1,483 @@
-/* Assessment flow: Scope, Evidence, Report.
-   App bar and step bar on top, a main column beside a 320px context panel, and a sticky
-   action bar. Recorded facts, inferred material (violet) and collection gaps (amber) stay apart. */
+/* Overview and Report pages: scan line, one task column, one context column, action bar */
 
-/* Workspace switching (assessment ↔ graph tools) */
-body.folio-enabled {
-  overflow: auto;
+.folio-scan {
+  border-bottom: 1px solid var(--rule);
 }
-.folio-enabled:not(.graph-tools-open) #app {
-  display: contents;
+.folio-scan summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-5);
+  min-height: 40px;
+  padding: var(--space-1) var(--gutter);
+  color: var(--muted);
+  list-style: none;
+  cursor: pointer;
 }
-.folio-enabled:not(.graph-tools-open) #status-bar,
-.folio-enabled:not(.graph-tools-open) #workspace-shell {
+.folio-scan summary::-webkit-details-marker {
   display: none;
 }
-.graph-tools-open #evidence-folio {
-  display: none;
-}
-.graph-tools-open #app {
-  grid-template-rows: auto minmax(0, 1fr);
-}
-
-#evidence-folio {
-  min-height: 100dvh;
-  display: flex;
-  flex-direction: column;
-  color: var(--text);
-  background: var(--ink);
-  font: var(--size-4) / 1.5 var(--font-ui);
-}
-#evidence-folio p {
-  overflow-wrap: anywhere;
-}
-#evidence-folio h2 {
-  font: 600 var(--size-5) / 1.3 var(--font-ui);
-}
-#evidence-folio h3 {
-  font: 600 var(--size-4) / 1.35 var(--font-ui);
-}
-/* Field, column and section label style. */
-#evidence-folio h2.folio-section-label,
-.folio-sheet,
-.folio-choices legend,
-.folio-output legend,
-.folio-table caption,
-.folio-facts dt,
-.folio-output-fields > label,
-.folio-output-fields > span,
-#evidence-folio .folio-aside > h2,
-#evidence-folio .folio-slip h2,
-.folio-main-column > label[for="folio-result-search"] {
-  color: var(--subtle);
-  font: 600 var(--size-1) / 1.4 var(--font-ui);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-#evidence-folio h2.folio-section-label {
-  margin: 0 0 var(--space-2);
-}
-
-/* App bar */
-.folio-topbar {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2) var(--space-3);
-  min-height: 48px;
-  padding: var(--space-2) var(--sheet-gutter);
-  border-bottom: 1px solid var(--rule);
-  background: var(--pane);
-}
-.folio-brand {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  white-space: nowrap;
-  font: 600 var(--size-4) / 1 var(--font-ui);
-}
-.folio-mark-r {
-  display: inline-grid;
-  flex: none;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  border-radius: var(--radius);
-  background: var(--text);
-  color: var(--ink);
-  font: 700 13px / 1 var(--font-mono);
-}
-.folio-top-meta {
-  min-width: 0;
-  margin-left: var(--space-1);
-  padding-left: var(--space-4);
-  border-left: 1px solid var(--rule);
-  color: var(--muted);
-  font: var(--size-2) / 20px var(--font-mono);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.folio-source-label,
-.folio-topbar .status-chip {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 6px;
-  height: 20px;
-  padding: 0 6px;
-  border: 1px solid var(--rule-strong);
-  border-radius: 3px;
-  color: var(--muted);
-  font: 600 var(--size-1) / 1 var(--font-ui);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-.folio-topbar .status-chip::before {
-  content: none;
-}
-.folio-topbar .status-chip.gap {
-  border-color: var(--gap-rule);
-  color: var(--gap);
-}
-.folio-theme-field {
-  margin-left: auto;
-}
-.folio-theme {
-  min-height: 32px;
-  border-color: var(--rule-strong);
-  background: var(--ink-deep);
-  color: var(--text);
-  font-size: var(--size-2);
-}
-#evidence-folio .folio-topbar .folio-button {
-  min-height: 32px;
-  padding: 0 var(--space-3);
-  font-size: var(--size-2);
-}
-.folio-topbar .demo-tour-link {
-  color: var(--link);
-  font: 500 var(--size-2) / 1.5 var(--font-ui);
-  text-decoration: none;
-}
-.folio-topbar .demo-tour-link:hover {
-  color: var(--link);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-/* Step bar */
-.folio-navigation {
-  display: flex;
-  align-items: stretch;
-  gap: 0;
-  padding: 0 var(--sheet-gutter);
-  border-bottom: 1px solid var(--rule);
-  background: var(--pane);
-}
-#evidence-folio .folio-stage {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: 44px;
-  padding: 0 var(--space-4);
-  border: 0;
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
-  margin-bottom: -1px;
-  background: transparent;
-  color: var(--muted);
-  font: 500 var(--size-3) / 1 var(--font-ui);
-}
-#evidence-folio .folio-stage:first-child {
-  padding-left: 0;
-}
-#evidence-folio .folio-stage:hover:not(:disabled) {
-  border-bottom-color: var(--rule-strong);
-  background: transparent;
-  color: var(--text);
-}
-#evidence-folio .folio-stage[aria-current] {
-  border-bottom-color: var(--action);
+.folio-scan summary strong {
   color: var(--text);
   font-weight: 600;
 }
-.folio-stage-number {
-  display: inline-grid;
-  flex: none;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  border: 1px solid var(--rule-strong);
-  border-radius: 50%;
-  font: 600 var(--size-1) / 1 var(--font-mono);
-  font-variant-numeric: tabular-nums;
-}
-.folio-stage[aria-current] .folio-stage-number {
-  border-color: var(--action);
-  background: var(--action);
-  color: var(--on-action);
-}
-#evidence-folio .folio-stage:disabled {
-  opacity: 1;
-  color: var(--subtle);
-}
-#evidence-folio .folio-stage:disabled .folio-stage-number {
-  border-color: var(--rule);
-}
-.folio-coverage {
-  align-self: center;
+.folio-scan-toggle {
   margin-left: auto;
-  color: var(--subtle);
-  font: var(--size-1) / 1.4 var(--font-ui);
-  text-align: right;
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+.folio-scan .folio-facts {
+  margin: 0 var(--gutter) var(--space-4);
 }
 
-/* Content: main column beside the context panel */
 .folio-content {
-  flex: 1;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 320px;
-  column-gap: var(--space-5);
-  row-gap: var(--space-5);
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr) 340px;
   align-content: start;
+  gap: var(--space-5) var(--space-7);
   width: 100%;
   max-width: 1440px;
-  padding: var(--space-5) var(--sheet-gutter) var(--space-7);
+  padding: var(--space-6) var(--gutter) var(--space-7);
 }
 .folio-main-column {
   min-width: 0;
 }
-.folio-intro {
-  margin-bottom: var(--space-5);
-}
-.folio-sheet {
-  margin-bottom: var(--space-1);
-}
-#evidence-folio h1 {
-  font: 600 22px / 1.25 var(--font-ui);
-  text-wrap: balance;
-}
-#evidence-folio h1:focus-visible {
-  outline-offset: 4px;
+.folio-main-column > * + * {
+  margin-top: var(--space-5);
 }
 .folio-lead {
-  max-width: 70ch;
-  margin-top: var(--space-1);
+  max-width: 75ch;
+  margin-top: var(--space-2);
   color: var(--muted);
-  font: var(--size-4) / 1.5 var(--font-ui);
-  text-wrap: pretty;
+  font-size: var(--size-4);
+}
+.folio-report > .folio-intro {
+  grid-column: 1 / -1;
+}
+.folio-note,
+.folio-aside p {
+  max-width: 75ch;
+  color: var(--muted);
 }
 .folio-code {
   color: var(--muted);
-  font: var(--size-2) / 1.5 var(--font-mono);
-}
-.folio-note {
-  max-width: 70ch;
-  margin: var(--space-3) 0 var(--space-4);
-  color: var(--muted);
-  font-size: var(--size-3);
-  line-height: 1.55;
-}
-
-/* Key–value table */
-.folio-facts {
-  display: grid;
-  grid-template-columns: minmax(120px, max-content) minmax(0, 1fr);
-  margin: 0;
-}
-.folio-facts dt,
-.folio-facts dd {
-  margin: 0;
-  padding: var(--space-2) 0;
-  border-bottom: 1px solid var(--rule);
+  font: var(--size-1) / 1.5 var(--font-mono);
   overflow-wrap: anywhere;
 }
+
+/* Buttons on the pages */
+.folio-primary {
+  min-height: 36px;
+  padding: 0 var(--space-5);
+  border-color: var(--action);
+  background: var(--action);
+  color: var(--on-action);
+  font-weight: 600;
+}
+.folio-primary:hover:not(:disabled),
+.folio-primary:active:not(:disabled) {
+  border-color: var(--action-strong);
+  background: var(--action-strong);
+}
+.folio-button {
+  min-height: 36px;
+}
+
+/* Key-value rows */
+.folio-facts {
+  display: grid;
+  grid-template-columns: 116px minmax(0, 1fr);
+  margin: 0;
+  border-top: 1px solid var(--rule);
+}
+.folio-facts :is(dt, dd) {
+  margin: 0;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--rule);
+}
 .folio-facts dt {
-  padding-right: var(--space-5);
-  line-height: 20px;
+  line-height: 19px;
 }
 .folio-facts dd {
-  font: var(--size-2) / 20px var(--font-mono);
-}
-.folio-label {
-  border: 1px solid var(--rule);
-  border-radius: var(--radius);
-  background: var(--pane);
-}
-.folio-label dt {
-  padding-left: var(--space-4);
-}
-.folio-label dd {
-  padding-right: var(--space-4);
-}
-.folio-label dt:nth-last-child(2),
-.folio-label dd:last-child {
-  border-bottom: 0;
+  font: var(--size-1) / 19px var(--font-mono);
+  overflow-wrap: anywhere;
 }
 
-/* Gap alert */
+/* Coverage note; the hatch of base.css marks a real gap */
 .folio-warning {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-3);
-  margin: var(--space-4) 0;
-  padding: var(--space-2) var(--space-3);
-  border-left: 3px solid var(--gap-rule);
-  border-radius: 0 var(--radius) var(--radius) 0;
-  background: var(--gap-dim);
-  color: var(--text);
-  font-size: var(--size-3);
+  padding-block: 2px;
 }
 .folio-warning-mark {
-  flex: none;
-  color: var(--gap);
-  font: 700 var(--size-1) / 1.6 var(--font-ui);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  display: block;
+  font-weight: 700;
 }
-.folio-warning.neutral {
-  border-left-color: var(--rule-strong);
-  background: var(--pane-raised);
-}
-.folio-warning.neutral .folio-warning-mark {
-  color: var(--subtle);
+.folio-warning p {
+  color: var(--text);
 }
 
-/* Host posture: severity, definite weaknesses and settings that were not collected */
-.folio-posture {
-  margin: var(--space-4) 0;
-}
-.folio-posture .severity-badge {
-  margin-bottom: var(--space-2);
-}
-.folio-posture ul {
-  margin: 0 0 var(--space-2);
-  padding-left: var(--space-5);
-  font-size: var(--size-3);
-  line-height: 1.5;
-}
-.folio-posture .folio-warning ul {
-  margin: 0;
-}
-.folio-posture h3 {
-  margin: var(--space-2) 0 var(--space-1);
-  color: var(--subtle);
-  font: 600 var(--size-1) / 1.2 var(--font-ui);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-.folio-reasons {
-  margin: 0;
-  padding-left: var(--space-5);
-  font-size: var(--size-2);
-  line-height: 1.5;
-}
-.folio-host-tag {
-  display: inline-block;
-  padding: 1px 6px;
-  border: 1px solid var(--rule-strong);
-  border-radius: 3px;
-  color: var(--muted);
-  font: 600 var(--size-1) / 1.4 var(--font-ui);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  vertical-align: 1px;
-  white-space: nowrap;
-}
-
-/* Question choice: selectable table rows */
-.folio-choices,
-.folio-output {
+/* Question and output choices */
+fieldset {
   min-width: 0;
-  margin: var(--space-6) 0 0;
+  margin: 0;
   padding: 0;
   border: 0;
 }
-.folio-choices legend,
-.folio-output legend {
-  margin-bottom: var(--space-2);
+legend {
   padding: 0;
+  color: var(--text);
+  font: 600 var(--size-5) / 1.3 var(--font-ui);
+}
+.folio-choices > .folio-note {
+  margin: 2px 0 var(--space-3);
 }
 .folio-choices label,
 .folio-format {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--space-3);
-  min-height: 40px;
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--rule);
-  border-top-width: 0;
-  background: var(--pane);
+  padding: 10px var(--space-3);
+  border-bottom: 1px solid var(--rule);
   color: var(--text);
-  font: 400 var(--size-4) / 1.4 var(--font-ui);
   cursor: pointer;
-  transition: background-color var(--duration) var(--ease);
 }
-.folio-qtext {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-}
-.folio-qhelp {
-  color: var(--muted);
-  font: 400 var(--size-2) / 1.4 var(--font-ui);
-}
-.folio-choices legend + label,
-.folio-output legend + .folio-format {
-  border-top-width: 1px;
-  border-radius: var(--radius) var(--radius) 0 0;
-}
-.folio-choices label:last-of-type,
-.folio-format:last-of-type {
-  border-radius: 0 0 var(--radius) var(--radius);
-}
-.folio-choices legend + label:last-of-type,
-.folio-output legend + .folio-format:last-of-type {
-  border-radius: var(--radius);
+.folio-choices label:first-of-type,
+.folio-format:first-of-type {
+  border-top: 1px solid var(--text);
 }
 .folio-choices label:hover,
 .folio-format:hover {
   background: var(--hover);
 }
-.folio-choices label:has(input:checked),
-.folio-format:has(input:checked) {
-  background: var(--pane-selected);
-  box-shadow: inset 2px 0 0 var(--action);
-}
-.folio-qid {
-  flex: none;
-  padding: 1px 5px;
-  border: 1px solid var(--rule);
-  border-radius: 3px;
-  color: var(--subtle);
-  font: var(--size-1) / 1.4 var(--font-mono);
-}
-#evidence-folio input[type="radio"] {
-  appearance: none;
+.folio-choices input,
+.folio-format input {
   flex: none;
   width: 16px;
   height: 16px;
-  min-height: 0;
-  margin: 0;
-  padding: 0;
-  border: 1px solid var(--rule-strong);
-  border-radius: 50%;
-  background: var(--ink-deep);
-  cursor: pointer;
+  margin: 2px 0 0;
 }
-#evidence-folio input[type="radio"]:checked {
-  border-color: var(--action);
-  background: var(--action);
-  box-shadow: inset 0 0 0 4px var(--ink-deep);
+.folio-qid {
+  flex: none;
+  width: 36px;
+  color: var(--subtle);
+  font-size: var(--size-1);
+  line-height: 20px;
 }
-#evidence-folio input[type="radio"]:disabled {
-  opacity: 0.5;
+.folio-qtext {
+  display: grid;
+  gap: 1px;
+  font: 500 var(--size-3) / 20px var(--font-ui);
 }
-
-/* Actions */
-.folio-actions {
-  display: flex;
-  flex-wrap: wrap;
+.folio-qhelp {
+  color: var(--muted);
+  font: 400 var(--size-2) / 1.4 var(--font-ui);
+}
+.folio-format strong {
+  font: 600 var(--size-3) / 20px var(--font-ui);
+}
+.folio-format p {
+  color: var(--muted);
+  font: 400 var(--size-2) / 1.4 var(--font-ui);
+}
+.folio-output > legend {
+  margin-bottom: var(--space-3);
+}
+.folio-output-fields {
+  display: grid;
+  grid-template-columns: 130px minmax(0, 1fr);
   align-items: center;
-  gap: var(--space-3) var(--space-4);
-  margin: var(--space-5) 0 var(--space-3);
+  gap: var(--space-2) var(--space-4);
+  margin-top: var(--space-5);
 }
-#evidence-folio .folio-primary {
-  min-height: 36px;
-  padding: 0 var(--space-4);
-  border: 1px solid var(--action);
-  background: var(--action);
-  color: var(--on-action);
-  font: 600 var(--size-3) / 1 var(--font-ui);
+.folio-output-fields > span {
+  color: var(--subtle);
+  font: 500 var(--size-1) / 1.4 var(--font-ui);
 }
-#evidence-folio .folio-primary:hover:not(:disabled) {
-  border-color: var(--action-strong);
-  background: var(--action-strong);
-}
-#evidence-folio .folio-button {
-  min-height: 32px;
-  padding: 0 var(--space-3);
-  border-color: var(--rule-strong);
-  background: var(--pane);
-  color: var(--text);
-  font: 500 var(--size-3) / 1 var(--font-ui);
-}
-#evidence-folio .folio-button:hover:not(:disabled) {
-  border-color: var(--muted);
-  background: var(--hover);
+.folio-output-fields input {
+  max-width: 420px;
+  font: var(--size-2) / 1.4 var(--font-mono);
 }
 
-/* Context panel */
+/* Context column: posture, key, recommendations, identity */
 .folio-aside {
-  align-self: start;
   min-width: 0;
-  padding: var(--space-4);
-  border: 1px solid var(--rule);
-  border-radius: var(--radius);
-  background: var(--pane);
-  font-size: var(--size-3);
+  padding-left: var(--space-6);
+  border-left: 1px solid var(--rule);
 }
-#evidence-folio .folio-aside > h2 {
-  margin: var(--space-5) 0 var(--space-2);
-  padding-top: var(--space-4);
-  border-top: 1px solid var(--rule);
+.folio-aside > h2 {
+  margin: var(--space-6) 0 var(--space-2);
 }
-#evidence-folio .folio-aside > h2:first-child {
+.folio-aside > h2:first-child {
   margin-top: 0;
-  padding-top: 0;
-  border-top: 0;
 }
-.folio-aside .folio-note {
-  margin-block: var(--space-2);
-  font-size: var(--size-2);
+.folio-aside > p + p {
+  margin-top: var(--space-2);
 }
+.folio-aside > p + .folio-recommendations {
+  margin-top: var(--space-3);
+}
+.folio-posture + .folio-posture {
+  margin-top: var(--space-5);
+}
+.folio-posture h2 + .folio-code {
+  margin-bottom: var(--space-2);
+}
+.folio-posture ul {
+  margin-top: var(--space-2);
+}
+.folio-posture .folio-warning {
+  margin-top: var(--space-4);
+}
+.folio-posture .folio-warning ul {
+  margin: 0;
+}
+.folio-identity {
+  padding-bottom: var(--space-4);
+}
+.folio-context li {
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+/* Evidence basis: solid, dashed and dotted, each with its word */
 .folio-conventions {
-  margin: var(--space-2) 0 var(--space-4);
+  margin: 0 0 var(--space-4);
 }
 .folio-conventions dd {
-  margin: var(--space-1) 0 var(--space-3);
+  margin: 0 0 var(--space-3);
   color: var(--muted);
-  font-size: var(--size-2);
-  line-height: 1.5;
 }
-
-/* Evidence basis marks: observed solid, inferred dashed violet, not collected dotted. */
 .folio-mark {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: var(--space-2);
-  font: 600 var(--size-1) / 1.3 var(--font-ui);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  color: var(--text);
+  font: 600 var(--size-2) / 1.5 var(--font-ui);
 }
-.folio-conventions .folio-mark::before {
+.folio-mark::before {
   content: "";
-  width: 24px;
+  width: 28px;
   border-top: 2px solid currentColor;
 }
-.folio-mark.observed {
-  color: var(--text);
+.folio-mark::first-letter {
+  text-transform: uppercase;
 }
 .folio-mark.inferred {
   color: var(--annotation);
 }
-.folio-conventions .folio-mark.inferred::before {
+.folio-mark.inferred::before {
   border-top-style: dashed;
 }
 .folio-mark.unknown {
   color: var(--subtle);
 }
-.folio-conventions .folio-mark.unknown::before {
+.folio-mark.unknown::before {
   border-top-style: dotted;
 }
-.folio-conventions.compact dd {
-  margin-bottom: var(--space-2);
-}
 
-/* Modeled path: bordered boxes joined by labelled connectors. Auto columns alternate node and
-   connector widths, so the figure works for every path length. */
+/* Modeled path: boxes joined by the recorded relationship */
 .folio-path {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr) minmax(96px, 0.7fr);
-  align-items: center;
-  gap: var(--space-2);
-  margin: 0 0 var(--space-5);
-  padding: var(--space-4);
-  border: 1px solid var(--rule);
-  border-radius: var(--radius);
-  background: var(--pane);
+  display: flex;
+  align-items: stretch;
+  padding: var(--space-2) 0;
   overflow-x: auto;
 }
 .folio-path-node {
-  min-width: 0;
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--rule-strong);
-  border-radius: var(--radius);
-  background: var(--ink-deep);
-}
-.folio-path-node strong {
-  display: block;
-  font: 600 var(--size-3) / 1.3 var(--font-ui);
+  flex: 1 1 0;
+  min-width: 150px;
+  padding: var(--space-3);
+  border: 1px solid var(--text);
   overflow-wrap: anywhere;
 }
+.folio-path-node strong {
+  font: 600 var(--size-3) / 1.35 var(--font-ui);
+}
 .folio-path-node p {
-  margin-top: 2px;
   color: var(--muted);
-  font: var(--size-1) / 1.45 var(--font-mono);
+  font: var(--size-1) / 1.5 var(--font-mono);
 }
 .folio-path-node.modeled {
-  border-style: dashed;
-  border-color: var(--annotation);
+  border: 1.5px dashed var(--annotation);
   background: var(--annotation-dim);
 }
-.folio-path-node.modeled strong,
-.folio-path-node.modeled p {
+.folio-path-node.modeled strong {
   color: var(--annotation);
 }
 .folio-path-edge {
   position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  padding-bottom: var(--space-1);
-  border-bottom: 2px solid currentColor;
+  display: grid;
+  flex: 0 0 150px;
+  grid-template-rows: 1fr 1fr;
+  justify-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-3);
   color: var(--text);
+}
+.folio-path-edge code {
+  align-self: end;
+  font-size: var(--size-1);
   text-align: center;
+}
+.folio-path-edge .folio-mark {
+  align-items: flex-start;
+  font-size: var(--size-1);
+}
+.folio-path-edge .folio-mark::before {
+  position: absolute;
+  top: calc(50% - 1px);
+  right: 7px;
+  left: 0;
+  width: auto;
 }
 .folio-path-edge::after {
   content: "";
   position: absolute;
-  right: -2px;
-  bottom: -6px;
+  top: calc(50% - 5px);
+  right: 0;
   border: 5px solid transparent;
-  border-left: 8px solid currentColor;
   border-right: 0;
+  border-left: 8px solid currentColor;
 }
 .folio-path-edge.inferred {
   color: var(--annotation);
-  border-bottom-style: dashed;
 }
 .folio-path-edge.unknown {
   color: var(--subtle);
-  border-bottom-style: dotted;
-}
-.folio-path-edge code {
-  font-size: var(--size-1);
-  overflow-wrap: anywhere;
 }
 
-/* Data table */
-.folio-table {
-  width: 100%;
-  margin: 0 0 var(--space-5);
-  border: 1px solid var(--rule);
-  border-collapse: collapse;
-  background: var(--pane);
-  text-align: left;
-  font-size: var(--size-3);
-  font-variant-numeric: tabular-nums;
-}
+/* Tables */
 .folio-table caption {
-  padding-bottom: var(--space-2);
-  text-align: left;
-}
-.folio-table th,
-.folio-table td {
-  height: 36px;
-  padding: var(--space-1) var(--space-3);
-  border-bottom: 1px solid var(--rule);
-  vertical-align: middle;
-  overflow-wrap: anywhere;
-}
-.folio-table thead th {
-  height: 32px;
-  overflow-wrap: normal;
-  white-space: nowrap;
-  background: var(--pane-raised);
-  color: var(--subtle);
-  font: 600 var(--size-1) / 1.3 var(--font-ui);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-.folio-table tbody tr:hover {
-  background: var(--hover);
+  color: var(--text);
+  font: 600 var(--size-4) / 1.4 var(--font-ui);
 }
 .folio-table tbody th {
   font-weight: 500;
 }
 .folio-table td {
-  color: var(--text);
-}
-.folio-tag {
-  color: var(--text);
-  font: var(--size-2) / 1.4 var(--font-mono);
-}
-.folio-tag.negative {
-  color: var(--critical);
-  font-weight: 600;
-}
-.folio-basis {
-  font: var(--size-2) / 1.4 var(--font-mono);
-}
-.folio-basis.observed {
-  color: var(--text);
-}
-.folio-basis.inferred {
-  color: var(--annotation);
-}
-.folio-basis.unknown {
-  color: var(--subtle);
-}
-#evidence-folio .folio-table td:last-child button {
-  min-height: 28px;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .folio-table-scroll {
   overflow-x: auto;
 }
-.folio-table-scroll .folio-table td {
-  min-width: 8rem;
+.folio-table-scroll :is(th, td) {
+  min-width: 6.5rem;
 }
-.folio-table-scroll .folio-table td:first-child {
-  min-width: 12rem;
+.folio-table-scroll :is(th, td):first-child {
+  min-width: 10rem;
+}
+/* The row action stays in view while a wide table scrolls. */
+.folio-table-scroll :is(th, td):last-child {
+  position: sticky;
+  right: 0;
+  padding-left: var(--space-4);
+  background: var(--ink);
+}
+.folio-table td button {
+  min-height: 28px;
+  white-space: nowrap;
+}
+.folio-tag {
+  font-family: var(--font-mono);
+}
+.folio-tag.negative {
+  font-weight: 700;
+}
+.folio-basis::first-letter {
+  text-transform: uppercase;
+}
+.folio-basis.unknown {
+  color: var(--subtle);
 }
 .folio-main-column > label[for="folio-result-search"] {
   display: block;
-  margin-top: var(--space-4);
 }
 #folio-result-search {
-  width: 100%;
-  max-width: 560px;
-  min-height: 32px;
-  margin: var(--space-1) 0 var(--space-4);
+  width: min(420px, 100%);
+  margin-top: var(--space-1);
 }
 
-/* Analysis notes: inferred material, violet left edge */
+/* Analysis notes describe inferred material */
 .folio-slip {
-  margin: 0 0 var(--space-5);
-  padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--rule);
-  border-left: 3px solid var(--annotation);
-  border-radius: 0 var(--radius) var(--radius) 0;
-  background: var(--pane);
+  padding-left: var(--space-4);
+  border-left: 2px dashed var(--annotation);
 }
-#evidence-folio .folio-slip h2 {
+.folio-slip h2 {
   margin-bottom: var(--space-1);
   color: var(--annotation);
 }
 .folio-slip p {
-  max-width: 80ch;
+  max-width: 75ch;
   color: var(--muted);
-  font-size: var(--size-3);
-  line-height: 1.55;
-}
-
-/* Application identity */
-.folio-identity {
-  padding-bottom: var(--space-3);
-  margin-bottom: var(--space-3);
-  border-bottom: 1px solid var(--rule);
-}
-#evidence-folio .folio-identity h2 {
-  margin-bottom: var(--space-1);
-  font-size: var(--size-5);
-}
-.folio-main-column > .folio-identity {
-  margin-bottom: var(--space-4);
-}
-#evidence-folio .folio-main-column > .folio-identity h2 {
-  font-size: var(--size-6);
 }
 
 /* Recommendations */
+.folio-recommendations {
+  border-top: 1px solid var(--rule);
+}
 .folio-recommendations li {
   display: grid;
-  grid-template-columns: 24px minmax(0, 1fr);
+  grid-template-columns: 20px minmax(0, 1fr);
   gap: var(--space-2);
-  padding: var(--space-2) 0;
+  padding: var(--space-3) 0;
   border-bottom: 1px solid var(--rule);
+}
+.folio-recommendations h3 {
+  margin-bottom: var(--space-1);
+}
+.folio-recommendations p {
+  margin-top: var(--space-1);
+  color: var(--muted);
 }
 .folio-number {
   color: var(--subtle);
-  font: 600 var(--size-2) / 20px var(--font-mono);
-  font-variant-numeric: tabular-nums;
+  font: var(--size-2) / 20px var(--font-mono);
 }
-#evidence-folio .folio-recommendations h3 {
-  display: inline;
-  margin-right: var(--space-2);
-  font-size: var(--size-3);
-  line-height: 20px;
-  overflow-wrap: anywhere;
-}
-/* Severity badge: solid fill, always with its word. */
-.folio-priority {
-  display: inline-block;
-  padding: 2px 6px;
-  border-radius: 3px;
-  background: var(--info);
-  color: var(--on-severity);
-  font: 700 var(--size-1) / 1.2 var(--font-ui);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  vertical-align: 1px;
-  white-space: nowrap;
-}
-.folio-priority:empty {
-  display: none;
-}
-.folio-priority.critical {
-  background: var(--critical);
-}
-.folio-priority.high {
-  background: var(--high);
-}
-.folio-priority.medium {
-  background: var(--medium);
-}
-.folio-priority.low {
-  background: var(--low);
-}
-.folio-recommendations p {
-  margin-top: 2px;
+.folio-host-tag {
   color: var(--muted);
-  font-size: var(--size-2);
-  line-height: 1.5;
-}
-.folio-aside .folio-facts {
-  grid-template-columns: max-content minmax(0, 1fr);
-}
-.folio-aside .folio-facts dt {
-  padding-right: var(--space-3);
-}
-.folio-aside .folio-facts dd {
   font-size: var(--size-1);
 }
 
-/* Report */
-.folio-report > .folio-intro {
-  grid-column: 1 / -1;
-  margin-bottom: 0;
-}
-.folio-report .folio-output {
-  margin-top: 0;
-}
-.folio-format {
-  align-items: flex-start;
-}
-#evidence-folio .folio-format input[type="radio"] {
-  margin-top: 2px;
-}
-.folio-format strong {
-  font-size: var(--size-3);
-  font-weight: 600;
-}
-.folio-format p {
-  margin-top: 2px;
-  color: var(--muted);
-  font-size: var(--size-2);
-  font-weight: 400;
-}
-.folio-output-fields {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  align-items: center;
-  gap: var(--space-2) var(--space-5);
-  margin-top: var(--space-4);
-  padding: var(--space-4);
-  border: 1px solid var(--rule);
-  border-radius: var(--radius);
-  background: var(--pane);
-}
-.folio-output-fields p {
-  color: var(--muted);
-  font-size: var(--size-3);
-}
-.folio-output-fields input {
-  width: 100%;
-  max-width: 440px;
-  min-height: 32px;
-  font: var(--size-2) / 1.4 var(--font-mono);
-}
-.folio-context li {
-  padding: var(--space-2) 0;
-  border-top: 1px solid var(--rule);
-}
-.folio-context li:last-child {
-  border-bottom: 1px solid var(--rule);
-}
-#evidence-folio .folio-context h3 {
-  font-size: var(--size-3);
-}
-.folio-context p {
-  margin-top: 2px;
-  color: var(--muted);
-  font-size: var(--size-2);
-}
-
-/* Completed report */
+/* Receipt */
 .folio-complete {
   display: block;
-  max-width: 900px;
+  max-width: 920px;
 }
-.folio-complete > h2 {
-  margin: var(--space-6) 0 var(--space-2);
-}
-.folio-complete .folio-recommendations li {
-  grid-template-columns: 24px minmax(0, 1fr);
+.folio-complete > * + * {
+  margin-top: var(--space-5);
 }
 
-/* States */
-.folio-empty,
-.folio-error {
-  margin: var(--space-4) 0;
-  padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--rule);
-  border-left: 3px solid var(--rule-strong);
-  border-radius: 0 var(--radius) var(--radius) 0;
-  background: var(--pane);
-}
-.folio-error {
-  grid-column: 1 / -1;
-  border-left-color: var(--critical);
-}
 .folio-error button {
   margin-top: var(--space-3);
 }
-.folio-main-column > .folio-warning[role="status"] {
-  display: block;
+.folio-content > .folio-error {
+  grid-column: 1 / -1;
 }
 
-/* Action bar: actions stay in reach while the page scrolls. */
+/* Action bar: the page's main action stays in reach */
 .folio-footer {
   position: sticky;
-  bottom: 0;
   z-index: var(--z-sticky);
+  bottom: 0;
   display: flex;
   align-items: center;
-  gap: var(--space-2) var(--space-4);
-  min-height: 48px;
-  padding: var(--space-2) var(--sheet-gutter);
+  gap: var(--space-3);
+  min-height: 56px;
+  padding: var(--space-2) var(--gutter);
   border-top: 1px solid var(--rule);
   background: var(--pane);
 }
-.folio-footer .folio-code {
+.folio-footer p {
+  margin-right: var(--space-3);
   color: var(--subtle);
   font-size: var(--size-1);
-}
-.folio-footer p + p {
-  padding-left: var(--space-4);
-  border-left: 1px solid var(--rule);
-}
-.folio-footer button {
-  white-space: nowrap;
-}
-#evidence-folio .folio-footer .folio-primary {
-  min-height: 32px;
 }
 .folio-footer button:first-of-type {
   margin-left: auto;
 }
 
-/* Session notices remain visible and announced without covering assessment actions. */
-.folio-enabled:not(.graph-tools-open) #live-status:not(:empty) {
-  position: static;
-  max-width: none;
-  margin: 0;
-  padding: var(--space-2) var(--sheet-gutter);
-  border: 0;
-  border-bottom: 1px solid var(--rule);
-  border-radius: 0;
-  box-shadow: none;
-  overflow-wrap: anywhere;
-}
-
-@media (max-width: 1100px) {
-  .folio-coverage,
-  .folio-footer p + p {
-    display: none;
-  }
-  .folio-content {
-    grid-template-columns: minmax(0, 1fr) 280px;
-  }
-  .folio-path {
-    grid-auto-columns: minmax(0, 1fr) minmax(88px, 0.7fr);
-  }
-}
-
-@media (max-width: 860px) {
-  .folio-content {
-    grid-template-columns: minmax(0, 1fr);
-    padding-bottom: var(--space-6);
-  }
-  .folio-report > .folio-intro {
-    grid-column: auto;
-  }
-  .folio-top-meta {
-    display: none;
-  }
-}
-
-/* Phone: compact app bar, vertical path, action bar holds only actions. */
-@media (max-width: 600px) {
-  .folio-topbar {
-    flex-wrap: wrap;
-    gap: var(--space-2);
-  }
-  .folio-brand {
-    flex: 1 0 auto;
-  }
-  .folio-source-label,
-  .folio-topbar .status-chip {
-    order: 3;
-  }
-  .folio-theme-field {
-    order: 4;
-  }
-  .folio-topbar > .folio-button {
-    margin-left: auto;
-  }
-  .folio-topbar .demo-tour-link {
-    order: 5;
-  }
-  .folio-navigation {
-    padding-inline: 0;
-  }
-  #evidence-folio .folio-stage,
-  #evidence-folio .folio-stage:first-child {
-    flex: 1;
-    justify-content: center;
-    gap: 6px;
-    min-height: 44px;
-    padding-inline: var(--space-1);
-  }
-  #evidence-folio h1 {
-    font-size: var(--size-6);
-  }
-  .folio-facts,
-  .folio-aside .folio-facts {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .folio-facts dt {
-    padding-bottom: 0;
-    border-bottom: 0;
-  }
-  .folio-facts dd {
-    padding-top: 2px;
-  }
-  .folio-label dd {
-    padding-left: var(--space-4);
-  }
-  .folio-label dt:nth-last-child(2) {
-    border-bottom: 0;
-  }
-  .folio-actions .folio-primary {
-    width: 100%;
-  }
-  .folio-path {
-    grid-auto-flow: row;
-    grid-auto-columns: auto;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0;
-    padding: var(--space-3);
-    overflow-x: visible;
-  }
-  .folio-path-edge {
-    align-items: flex-start;
-    margin: 0 0 var(--space-2) 15px;
-    padding: var(--space-3) 0 var(--space-3) var(--space-4);
-    border-bottom: 0;
-    border-left: 2px solid currentColor;
-    text-align: left;
-  }
-  .folio-path-edge.inferred {
-    border-left-style: dashed;
-  }
-  .folio-path-edge.unknown {
-    border-left-style: dotted;
-  }
-  .folio-path-edge::after {
-    right: auto;
-    left: -6px;
-    bottom: -6px;
-    border: 5px solid transparent;
-    border-top: 8px solid currentColor;
-    border-bottom: 0;
-  }
-  .folio-table {
-    font-size: var(--size-2);
-  }
-  .folio-table-scroll .folio-table {
-    min-width: 520px;
-  }
-  .folio-output-fields {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-1);
-  }
-  .folio-output-fields p {
-    margin-bottom: var(--space-3);
-  }
-  .folio-footer {
-    min-height: 0;
-    flex-wrap: wrap;
-    gap: var(--space-2);
-  }
-  .folio-footer p {
-    display: none;
-  }
-  .folio-footer:not(:has(button)) {
-    display: none;
-  }
-  .folio-footer button,
-  .folio-footer button:first-of-type {
-    flex: 1 1 0;
-    margin: 0;
-  }
-}
-
-/* Graph tools app bar on phones: identity and exit, then workspaces, then session. */
-@media (max-width: 767px) {
-  .graph-tools-open #status-bar {
-    gap: var(--space-2);
-    padding: var(--space-2) var(--space-3) 0;
-  }
-  .graph-tools-open .brand {
-    order: 1;
-    flex: 1 1 auto;
-  }
-  .graph-tools-open #graph-tools-toggle {
-    order: 2;
-    min-height: 44px;
-  }
-  .graph-tools-open #global-nav {
-    order: 3;
-    flex: 1 0 100%;
-    justify-content: space-between;
-    margin: 0;
-    padding: 0;
-  }
-  .graph-tools-open .status-group {
-    order: 4;
-    flex: 1 0 100%;
-    justify-content: space-between;
-    margin-left: 0;
-    padding: var(--space-2) 0;
-    border-top: 1px solid var(--rule);
-  }
-  .graph-tools-open #theme-select {
-    width: auto;
-  }
-}
-
-/* On phones, text workspaces (triage, paths, queries) come before the node index;
-   the graph workspace keeps search and filters above its canvas. */
-@media (max-width: 767px) {
-  #graph-container:not([data-workspace="graph"]) {
-    order: 1;
-    min-height: 0;
-  }
-  #graph-container:not([data-workspace="graph"]) .workspace-panel:not([hidden]) {
-    position: static;
-  }
-  #graph-container:not([data-workspace="graph"]) #graph-canvas {
-    position: absolute;
-    inset: 0;
-  }
-}
-
-/* The sticky action bar must not cover a focused control (WCAG 2.4.11). */
-html:has(body.folio-enabled:not(.graph-tools-open)),
-#evidence-folio {
-  scroll-padding-bottom: 72px;
-}
-
-/* Forced colors drop background tints; keep the checked state visible. */
-@media (forced-colors: active) {
-  #evidence-folio input[type="radio"]:checked {
-    forced-color-adjust: none;
-    border-color: CanvasText;
-    background: CanvasText;
-    box-shadow: inset 0 0 0 4px Canvas;
-    outline: 2px solid Highlight;
-    outline-offset: 2px;
-  }
-  .folio-choices label:has(input:checked),
-  .folio-format:has(input:checked) {
-    outline: 2px solid Highlight;
-    outline-offset: -2px;
-  }
-  .folio-priority {
-    forced-color-adjust: none;
-    border: 1px solid CanvasText;
-    background: Canvas;
-    color: CanvasText;
-  }
+/* The sticky bars must not cover a focused control (WCAG 2.4.11). */
+html:has(.page-view) {
+  scroll-padding: 72px 0;
 }

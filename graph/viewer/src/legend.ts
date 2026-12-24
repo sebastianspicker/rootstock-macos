@@ -2,12 +2,12 @@
 
 import { NODE_SHAPE_RULES } from "./canvas-drawing";
 import type { NodeShape } from "./canvas-drawing";
+import { kindMark } from "./kinds";
+import { displayKind } from "./model";
 import { element } from "./runtime";
 import type { Controller } from "./runtime";
-import type { GraphModel } from "./types";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
-const opened = new WeakSet<Controller>();
 const SHAPE_FAMILIES: Record<NodeShape, string> = {
   diamond: "",
   hexagon: "",
@@ -96,11 +96,7 @@ function shapeRows(): HTMLLIElement[] {
   const rows = NODE_SHAPE_RULES.map((rule) =>
     keyRow(
       shapeMark(rule.shape),
-      SHAPE_FAMILIES[rule.shape] ||
-        rule.pattern.source
-          .split("|")
-          .map((name) => name.replace(/([a-z])([A-Z])/g, "$1 $2"))
-          .join(", "),
+      SHAPE_FAMILIES[rule.shape] || rule.pattern.source.split("|").map(displayKind).join(", "),
     ),
   );
   rows.push(keyRow(shapeMark("circle"), SHAPE_FAMILIES.circle));
@@ -114,29 +110,14 @@ function severityRows(): HTMLLIElement[] {
       risk.charAt(0).toUpperCase() + risk.slice(1),
     ),
   );
-  rows.push(keyRow(element("span", { class: "key-owned", "aria-hidden": "true" }), "Owned"));
+  rows.push(
+    keyRow(
+      element("span", { class: "node-symbol node-severity-informational", "aria-hidden": "true" }),
+      "Informational or unscored",
+    ),
+    keyRow(element("span", { class: "key-owned", "aria-hidden": "true" }), "Owned (corner mark)"),
+  );
   return rows;
-}
-
-/** One dot per kind; a kind whose nodes carry several colours shows them as a segmented dot. */
-export function kindSwatch(colors: readonly string[], hideFromAssistiveTech: boolean): HTMLElement {
-  const dot = element("span", { class: "color-dot" });
-  const [first] = colors;
-  if (colors.length < 2) {
-    if (first) dot.style.background = first;
-    if (hideFromAssistiveTech) dot.setAttribute("aria-hidden", "true");
-    return dot;
-  }
-  const size = 100 / colors.length;
-  const stops = colors.map((color, index) => `${color} ${index * size}% ${(index + 1) * size}%`);
-  dot.classList.add("mixed");
-  dot.style.background = `conic-gradient(${stops.join(", ")})`;
-  dot.setAttribute("aria-hidden", "true");
-  const note = `${colors.length} colours in this kind`;
-  return element("span", { class: "kind-swatch", title: note }, [
-    dot,
-    element("span", { class: "sr-only", text: note }),
-  ]);
 }
 
 function kindRows(controller: Controller, rebuild: () => void): HTMLLIElement[] {
@@ -144,7 +125,6 @@ function kindRows(controller: Controller, rebuild: () => void): HTMLLIElement[] 
   return [...controller.state.graph.kindMeta.entries()]
     .sort((left, right) => right[1].count - left[1].count)
     .map(([kind, info]) => {
-      const dot = kindSwatch(info.colors, true);
       const toggle = element(
         "button",
         {
@@ -154,7 +134,7 @@ function kindRows(controller: Controller, rebuild: () => void): HTMLLIElement[] 
           "aria-pressed": String(active.has(kind)),
         },
         [
-          dot,
+          kindMark(kind),
           element("span", { text: info.label }),
           element("span", { class: "filter-count", text: String(info.count) }),
         ],
@@ -172,20 +152,12 @@ function kindRows(controller: Controller, rebuild: () => void): HTMLLIElement[] 
     });
 }
 
-function shouldOpen(controller: Controller, graph: GraphModel): boolean {
-  if (opened.has(controller) || graph.kindMeta.size < 2) return false;
-  opened.add(controller);
-  return true;
-}
-
 /** Re-rendered with the filters so it follows graph replacement and kind toggles. */
 export function renderGraphKey(controller: Controller, rebuild: () => void): void {
-  const { graphKey, graphKeyBody } = controller.dom;
-  graphKeyBody.replaceChildren(
+  controller.dom.graphKeyBody.replaceChildren(
     keySection("Relationships", relationshipRows()),
+    keySection("Severity (node fill)", severityRows()),
     keySection("Shapes", shapeRows()),
-    keySection("Severity", severityRows()),
     keySection("Node kinds", kindRows(controller, rebuild)),
   );
-  if (shouldOpen(controller, controller.state.graph)) graphKey.open = true;
 }

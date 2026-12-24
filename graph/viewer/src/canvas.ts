@@ -39,7 +39,8 @@ export function drawFrame(
 ): void {
   const { state, dom } = controller;
   state.render.frameRequested = false;
-  if (!state.render.dirty) return;
+  // Outside Graph the canvas is hidden; it stays dirty and is drawn on the way back.
+  if (!state.render.dirty || state.workspace !== "graph") return;
   state.render.dirty = false;
   const { context } = dom;
   context.save();
@@ -55,19 +56,16 @@ const laidOut = new WeakSet<Controller>();
 
 /** Fits once on the first real layout; later resizes keep the user's view centred. */
 export function resizeCanvas(controller: Controller, fitViewport: () => void): void {
+  // Other workspaces hide the canvas and fill its container with lists of any length.
+  if (controller.state.workspace !== "graph") return;
   const rect = controller.dom.graphContainer.getBoundingClientRect();
-  const width = Math.max(1, Math.round(rect.width));
-  const height = Math.max(1, Math.round(rect.height));
-  const dpr = Math.max(1, window.devicePixelRatio || 1);
+  const width = Math.round(rect.width);
+  const height = Math.round(rect.height);
+  if (width < 1 || height < 1) return;
   const viewport = controller.state.viewport;
   const previous = { width: viewport.width, height: viewport.height };
-  viewport.width = width;
-  viewport.height = height;
-  viewport.devicePixelRatio = dpr;
-  controller.dom.canvas.width = Math.round(width * dpr);
-  controller.dom.canvas.height = Math.round(height * dpr);
-  controller.dom.context.setTransform(dpr, 0, 0, dpr, 0, 0);
-  if (!laidOut.has(controller) && width > 1 && height > 1) {
+  setCanvasSize(controller, width, height);
+  if (!laidOut.has(controller)) {
     laidOut.add(controller);
     fitViewport();
     return;
@@ -75,6 +73,19 @@ export function resizeCanvas(controller: Controller, fitViewport: () => void): v
   viewport.transform.x += (width - previous.width) / 2;
   viewport.transform.y += (height - previous.height) / 2;
   controller.actions.markDirty(controller);
+}
+
+/** Setting the size erases the canvas, so an unchanged one keeps its picture. */
+function setCanvasSize({ dom, state }: Controller, width: number, height: number): void {
+  const dpr = Math.max(1, window.devicePixelRatio || 1);
+  state.viewport.width = width;
+  state.viewport.height = height;
+  state.viewport.devicePixelRatio = dpr;
+  const [pixelWidth, pixelHeight] = [Math.round(width * dpr), Math.round(height * dpr)];
+  if (dom.canvas.width === pixelWidth && dom.canvas.height === pixelHeight) return;
+  dom.canvas.width = pixelWidth;
+  dom.canvas.height = pixelHeight;
+  dom.context.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
 
 /** Wires mutually exclusive node-drag and empty-space pan gestures, including click suppression after a drag. */

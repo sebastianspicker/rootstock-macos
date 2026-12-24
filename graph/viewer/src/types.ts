@@ -3,7 +3,7 @@
 export type NodeId = string;
 type ViewerMode = "static" | "live";
 export type Theme = "system" | "light" | "dark";
-export type ViewerWorkspace = "triage" | "graph" | "paths" | "queries";
+export type ViewerWorkspace = "overview" | "triage" | "graph" | "paths" | "queries" | "report";
 
 export interface Point {
   x: number;
@@ -46,9 +46,6 @@ export interface ViewerOptions {
 }
 
 export interface KindMeta {
-  color: string;
-  /** Distinct node colours seen in this kind, capped at KIND_COLOR_LIMIT. */
-  colors: string[];
   count: number;
   label: string;
 }
@@ -108,7 +105,7 @@ export interface VisibilityResult {
 
 /** Owns all mutable viewer state so actions can update the UI through one model. */
 export interface ViewerState {
-  /** The single visible analysis workspace; selection and a completed path survive transitions. */
+  /** The single visible workspace; selection and a completed path survive transitions. */
   workspace: ViewerWorkspace;
   graph: GraphModel;
   filters: {

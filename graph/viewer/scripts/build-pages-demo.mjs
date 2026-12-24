@@ -24,14 +24,9 @@ const defaultOutput = path.join(repositoryRoot, "graph", "generated", "pages-dem
 
 const demoCss = `
 .demo-tour-link {
-  color: var(--text);
-  font: var(--size-2) / 1.5 var(--font-ui);
+  margin-left: var(--space-2);
   white-space: nowrap;
-  text-decoration-color: var(--rule-strong);
-  text-underline-offset: 4px;
 }
-.demo-tour-link:hover { text-decoration-color: currentColor; }
-.demo-tour-link:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
 .demo-disclosure {
   position: absolute;
   width: 1px;
@@ -51,25 +46,14 @@ function bootstrapScript() {
 RootstockViewer.mount(${serializedGraph}, {mode: "static"});
 document.getElementById("connection-status").textContent = "Static demo · synthetic data";
 document.getElementById("connection-status").setAttribute("aria-label", "Static demo using synthetic data");
-function addTourLink(parent) {
-  const link = document.createElement("a");
-  link.href = "tour.html";
-  link.className = "demo-tour-link";
-  link.textContent = "Screenshot tour";
-  parent.append(link);
-}
-addTourLink(document.querySelector(".folio-topbar"));
-addTourLink(document.querySelector(".status-group"));
-new MutationObserver(() => {
-  const header = document.querySelector(".folio-topbar");
-  if (header && !header.querySelector(".demo-tour-link")) addTourLink(header);
-}).observe(document.getElementById("evidence-folio"), {childList: true});
-for (const id of ["nav-exports", "btn-export"]) {
-  const action = document.getElementById(id);
-  action.classList.add("demo-simulated-action");
-  action.setAttribute("aria-label", "Export synthetic graph as PNG");
-  action.setAttribute("title", "Downloads a PNG of the synthetic graph; no host command runs");
-}
+const link = document.createElement("a");
+link.href = "tour.html";
+link.className = "demo-tour-link";
+link.textContent = "Screenshot tour";
+document.querySelector(".status-group").append(link);
+const exportAction = document.getElementById("btn-export");
+exportAction.setAttribute("aria-label", "Export synthetic graph as PNG");
+exportAction.setAttribute("title", "Downloads a PNG of the synthetic graph; no host command runs");
 `;
 }
 
@@ -110,17 +94,16 @@ async function renderDemo() {
 
   const page = template
     // Function replacers keep `$&`, `$'` and similar sequences in the inserted text literal.
-    .replace("<head>", () => '<head>\n<link rel="icon" href="data:,">')
     .replace(
       '<html lang="en">',
       () => '<html lang="en" data-rootstock-pages-demo="synthetic-graphite-laboratory-bench">',
     )
     .replace("{{VIEWER_TITLE}}", () => "Synthetic static demo")
     .replace("{{VIEWER_CSS}}", () => `${css}\n${demoCss}`)
-    .replace('<div id="app">', () => `<div id="app">${disclosureMarkup()}`)
+    .replace(/<div id="app"[^>]*>/, (tag) => `${tag}${disclosureMarkup()}`)
     .replace("{{VIEWER_JS}}", () => staticOnlyBundle(bundle))
     .replace("{{VIEWER_BOOTSTRAP}}", () => bootstrapScript());
-  return { page, tour: renderTour(css) };
+  return { page, tour: renderTour(css, template) };
 }
 
 async function main() {

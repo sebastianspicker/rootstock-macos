@@ -13,9 +13,10 @@ The packaged template and generated browser assets live in
 `graph/src/rootstock_graph/api.py` and are exposed by `rootstock-graph-viewer`
 and `rootstock-graph-api`.
 
-The primary interface guides the reader through Scope, Evidence, Report, and
-download. Graph tools opens the full triage, graph,
-path, and query workspace.
+One header leads to every page: Overview, Findings, Graph, Paths, Queries, and
+Report. Overview takes the reader from the scan and its gaps to a question, its
+evidence, and a report. [DESIGN.md](../DESIGN.md) defines the look of the viewer,
+the reports, the diagrams, and the brand files in `docs/assets/brand/`.
 
 ## Investigate and export
 
@@ -33,17 +34,17 @@ path, and query workspace.
   nodes, relationships and properties in the loaded snapshot. The host-evidence
   questions (104 to 120) return the columns of their query; questions 01, 02 and
   100 return fewer columns offline. Rows that describe a listener, certificate, extension, launch
-  item or host open that node in Graph tools.
+  item or host open that node in Graph.
 - Inspect application evidence, distinguish observed grants from inferred paths,
   and review recommendations before preparing a Markdown or HTML download.
   The Evidence basis key labels each fact Observed, Inferred (violet) or Not
-  collected; actions are blue and collection gaps are amber.
+  collected. Collection gaps are hatched and named, and actions carry no color.
 - Download a full assessment in live mode or a clearly labelled snapshot summary
   offline. The snapshot summary adds host settings, network listeners, the trust
   store, browser extensions, non-Apple installer receipts and NVD CVE counts
   when the snapshot contains them. The browser controls the destination; completion confirms that the
   download started, not that a file was saved to a particular directory.
-- Read the host posture on the Scope page: the host's risk level, the settings
+- Read the host posture on the Overview page: the host's risk level, the settings
   that weaken it, and the settings the scan could not read.
 - Triage a deterministic risk queue, open a finding dossier in place, and move
   selected evidence into graph inspection without losing context. Each dossier:
@@ -89,20 +90,21 @@ Drawing marks, Key and provenance chip:
   numbered steps on its nodes.
 - Traversable relationships end in an arrowhead and non-traversable ones in a
   small open circle.
-- The Key at the top left of the Graph workspace explains these marks, the node
-  shapes and severity marks, and lists node kinds as buttons that hide or show
-  each kind. A kind whose nodes carry different colors shows a segmented swatch
-  (up to four colors) in the Key and in the node-kind filters, with a "n colours
-  in this kind" note.
-- The header's provenance chip appears only when the status is Partial or
-  Unavailable, in the amber gap color, because collection gaps are evidence.
+- A node's fill shows its severity; informational and unscored nodes are neutral. Its shape
+  and a two-letter code name the kind, and an owned node has a corner mark.
+- The Key explains these marks and lists node kinds as buttons that hide or show
+  each kind. It stands in the right panel while nothing is selected; the Key
+  button brings it back.
+- The header's collection chip has a dotted outline and appears only when the
+  status is Partial or Unavailable, because collection gaps are evidence.
 
 Labels and paths:
 
 - Relationship labels appear from 75% zoom when there are at most 150 visible
   relationships; from that zoom they also appear for the modeled path and for
   the selected or hovered node when the graph is denser.
-- Below 45% zoom only selected, hovered, and on-path nodes keep their labels.
+- Node labels keep their size at every zoom. A label that would cover another one
+  is left out, except on selected, hovered, and on-path nodes.
 - After a path is found, Paths lists its steps in order, with each
   relationship's kind, whether it is observed or inferred, and whether it is
   traversable.
@@ -117,14 +119,14 @@ consecutive displacements below 0.1 world units. Layout coordinates affect the d
 
 The GitHub Pages artifact is the real viewer running in static mode with a
 deterministic synthetic graph. It supports canvas and list selection, search,
-filters, the Triage, Graph, Paths, and Queries workspaces, dossier tabs, path
+filters, the Findings, Graph, Paths, and Queries workspaces, dossier tabs, path
 exploration, theme switching, zoom, and local PNG export. It does not connect
 to Neo4j or the loopback API, run Cypher, store a bearer token, or mutate graph
 state.
 
-The demo opens at Scope and supports the complete offline evidence and summary
-flow. Its deliberately partial scan keeps collection warnings visible. Graph
-tools opens the existing workspaces without discarding the assessment context. Its Back to assessment button returns to the flow.
+The demo opens at Overview and supports the complete offline evidence and summary
+flow. Its deliberately partial scan keeps collection warnings visible. Moving to
+another workspace keeps the selected question and its evidence.
 
 Build and validate the self-contained page locally:
 
@@ -161,8 +163,8 @@ and details become the primary interface. Reports reflow to 320 CSS
 pixels, while wide tables retain semantic headers and labelled scrolling.
 
 Keyboard behavior includes Tab and Shift+Tab navigation, Enter and Space on
-controls, Escape for open menus and path mode, and Cmd+Enter or
-Ctrl+Enter to run Cypher. Reduced-motion preference disables nonessential
+controls, Escape for open menus and path mode, Cmd+K or Ctrl+K to search nodes,
+and Cmd+Enter or Ctrl+Enter to run Cypher. Reduced-motion preference disables nonessential
 transitions.
 
 The assessment flow stacks its context panel below the main task on narrow screens. Step

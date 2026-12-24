@@ -2,15 +2,12 @@
 
 import { edgeIsInferred, edgeIsTraversable } from "./canvas-edges";
 import { edgeKindDescription } from "./glossary";
+import { displayKind } from "./model";
 import { element } from "./runtime";
 import type { Controller } from "./runtime";
 import type { GraphEdge, NodeId } from "./types";
 
 const RELATIONSHIP_LIMIT = 12;
-
-function relationKind(kind: string): string {
-  return kind.replace(/^rs_/, "").replace(/([a-z])([A-Z])/g, "$1 $2");
-}
 
 export function relationshipPanel(controller: Controller, nodeId: NodeId): HTMLElement {
   const panel = element("section", {
@@ -89,7 +86,7 @@ function relationshipDetail(
     element("span", { class: "relationship-link-label", text: other?.label ?? nodeId }),
     element("span", {
       class: "relationship-link-kind",
-      text: other ? relationKind(other.kind) : "",
+      text: other ? displayKind(other.kind) : "",
     }),
   ]);
   link.addEventListener("click", () => {
@@ -101,7 +98,7 @@ function relationshipDetail(
   const basis = edgeIsInferred(edge) ? "inferred" : "observed";
   const children: Node[] = [
     element("span", { class: "relationship-direction", text: direction }),
-    element("strong", { text: relationKind(edge.kind) }),
+    element("strong", { text: displayKind(edge.kind) }),
     link,
     element("span", { class: `relationship-basis ${basis}`, text: basis }),
   ];

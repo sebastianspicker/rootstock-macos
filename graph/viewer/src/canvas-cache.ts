@@ -45,7 +45,8 @@ export type CanvasColorToken =
   | "--critical"
   | "--high"
   | "--medium"
-  | "--low";
+  | "--low"
+  | "--on-severity";
 
 export function canvasLabelColor(variable: CanvasColorToken, fallback: string): string {
   return cssToken(variable, fallback);

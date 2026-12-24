@@ -1,5 +1,6 @@
-/** Keyboard-accessible session gate, shared by the folio and graph tools. */
+/** Keyboard-accessible session gate over every workspace. */
 import type { Controller } from "./runtime";
+import { isPage } from "./workspace";
 
 function connectionBackgroundInert(inert: boolean): void {
   for (const id of ["evidence-folio", "workspace-shell", "status-bar"]) {
@@ -40,10 +41,7 @@ export function markConnected(controller: Controller): void {
 }
 
 function returnFocusAfterGate(controller: Controller): void {
-  const folioOpen =
-    document.body.classList.contains("folio-enabled") &&
-    !document.body.classList.contains("graph-tools-open");
-  const target = folioOpen
+  const target = isPage(controller.state.workspace)
     ? document.querySelector<HTMLElement>("#evidence-folio button, #evidence-folio h1")
     : controller.dom.search;
   target?.focus();

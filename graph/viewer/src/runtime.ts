@@ -30,7 +30,6 @@ export interface ViewerActions {
   revealNode(controller: Controller, nodeId: NodeId): void;
   transitionWorkspace(controller: Controller, workspace: ViewerWorkspace, focus?: boolean): void;
   selectNode(controller: Controller, nodeId: NodeId): void;
-  selectTab(controller: Controller, tab: "explore" | "queries"): void;
   setClusteredLayout(controller: Controller, enabled: boolean): void;
   setLiveStatus(controller: Controller, message: string, state?: string): void;
   showConnectionGate(controller: Controller, message?: string): void;

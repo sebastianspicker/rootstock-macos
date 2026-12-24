@@ -7,6 +7,7 @@ and return formatted diagram strings suitable for embedding in Markdown.
 
 from __future__ import annotations
 
+from .report_diagram_common import INFERRED_RELS
 from .report_diagram_common import safe_label as _safe_label
 from .report_diagram_common import sanitize_id as sanitize_mermaid_id
 
@@ -30,6 +31,21 @@ _TCC_KEYWORDS = {
     "appleevents",
     "developer tools",
 }
+
+
+# Diagrams follow DESIGN.md: emphasis is ink, and violet marks a modeled starting point.
+# Both set fill and text, so they hold on light and dark Markdown pages.
+EMPHASIS_STYLE = "fill:#111111,stroke:#111111,color:#ffffff"
+MODELED_STYLE = "fill:#ffffff,stroke:#6d28d9,stroke-dasharray:5 4,color:#6d28d9"
+INFERRED_LINK_STYLE = "stroke:#6d28d9,color:#6d28d9"
+
+
+def _append_link(lines: list[str], index: int, source: str, rel: str, target: str) -> None:
+    """Add relationship number ``index`` of the diagram; an inferred one is dashed and violet."""
+    inferred = rel in INFERRED_RELS
+    lines.append(f"  {source} {'-.->' if inferred else '-->'}|{_safe_label(rel)}| {target}")
+    if inferred:
+        lines.append(f"  linkStyle {index} {INFERRED_LINK_STYLE}")
 
 
 def _is_tcc_node(name: str) -> bool:
@@ -93,18 +109,15 @@ def _append_attack_path_edges(
     edge_count: int,
 ) -> None:
     for i in range(edge_count):
-        src = ids[i]
-        dst = ids[i + 1]
-        rel = _safe_label(rels[i])
-        lines.append(f"  {src} -->|{rel}| {dst}")
+        _append_link(lines, i, ids[i], rels[i], ids[i + 1])
 
 
 def _append_attack_path_styles(lines: list[str], nodes: list[str], ids: list[str]) -> None:
     for name, node_id in zip(nodes, ids, strict=True):
         if _is_tcc_node(name):
-            lines.append(f"  style {node_id} fill:#ff6666,color:#fff")
+            lines.append(f"  style {node_id} {EMPHASIS_STYLE}")
         elif "attacker" in name.lower():
-            lines.append(f"  style {node_id} fill:#ff9933,color:#fff")
+            lines.append(f"  style {node_id} {MODELED_STYLE}")
 
 
 def _attack_path_text_fallback(row: dict) -> str:
@@ -214,35 +227,26 @@ def _posture_checks(row: dict) -> list[tuple[str, str, object]]:
     ]
 
 
-def _posture_bool_colour(check_id: str, value: bool) -> str:
-    if check_id in ("bt_discoverable", "external_boot"):
+def _posture_is_weak(check_id: str, value: object) -> bool:
+    """A setting that leaves the host open; other text values are only reported."""
+    if isinstance(value, bool):
         # Discoverable / external boot allowed = bad
-        return "#ff6666" if value else "#66bb6a"
-    return "#66bb6a" if value else "#ff6666"
-
-
-def _posture_text_colour(check_id: str, value: object) -> str:
-    if check_id in ("thunderbolt", "secure_boot"):
-        return "#66bb6a" if str(value).lower() == "full" else "#ff9933"
-    return "#42a5f5"
+        return value if check_id in ("bt_discoverable", "external_boot") else not value
+    return check_id in ("thunderbolt", "secure_boot") and str(value).lower() != "full"
 
 
 def _append_posture_check(
     lines: list[str], host_id: str, check_id: str, label: str, value: object
 ) -> None:
+    if value is None:
+        return
     node_id = f"{host_id}_{check_id}"
-    if isinstance(value, bool):
-        display = "Enabled" if value else "Disabled"
-        lines.append(f'  {node_id}["{label}: {display}"]')
-        lines.append(f"  {host_id} --> {node_id}")
-        colour = _posture_bool_colour(check_id, value)
-        lines.append(f"  style {node_id} fill:{colour},color:#fff")
-    elif value is not None:
-        safe_value = _safe_label(value)
-        lines.append(f'  {node_id}["{label}: {safe_value}"]')
-        lines.append(f"  {host_id} --> {node_id}")
-        colour = _posture_text_colour(check_id, value)
-        lines.append(f"  style {node_id} fill:{colour},color:#fff")
+    enabled = {True: "Enabled", False: "Disabled"}
+    display = enabled[value] if isinstance(value, bool) else _safe_label(value)
+    lines.append(f'  {node_id}["{label}: {display}"]')
+    lines.append(f"  {host_id} --> {node_id}")
+    if _posture_is_weak(check_id, value):
+        lines.append(f"  style {node_id} {EMPHASIS_STYLE}")
 
 
 def mermaid_posture_summary(posture_rows: list[dict]) -> str:
@@ -292,14 +296,14 @@ def mermaid_icloud_risk_flow(icloud_rows: list[dict]) -> str:
 
     lines = ["```mermaid", "graph LR"]
     lines.append('  attacker["Attacker Code"]')
-    lines.append("  style attacker fill:#ff9933,color:#fff")
+    lines.append(f"  style attacker {MODELED_STYLE}")
 
     emitted: list[str] = []  # track ent_ids for the sync edges
     for idx, row in enumerate(list(apps.values())[:3]):
         emitted.append(_append_icloud_app(lines, idx, row))
 
     lines.append('  icloud_sync["iCloud Sync (All Devices)"]')
-    lines.append("  style icloud_sync fill:#7e57c2,color:#fff")
+    lines.append(f"  style icloud_sync {EMPHASIS_STYLE}")
     for ent_id in emitted:
         lines.append(f"  {ent_id} -->|syncs to| icloud_sync")
 
@@ -319,9 +323,7 @@ def _append_icloud_app(lines: list[str], idx: int, row: dict) -> str:
     ent_id = f"ent_{idx}"
 
     lines.append(f'  {app_id}["{_safe_label(app_name)}"]')
-    lines.append(f"  style {app_id} fill:#ff6666,color:#fff")
     lines.append(f'  {ent_id}["{_safe_label(ent_label)}"]')
-    lines.append(f"  style {ent_id} fill:#42a5f5,color:#fff")
-    lines.append(f"  attacker -->|CAN_INJECT_INTO| {app_id}")
-    lines.append(f"  {app_id} -->|HAS_ENTITLEMENT| {ent_id}")
+    _append_link(lines, 2 * idx, "attacker", "CAN_INJECT_INTO", app_id)
+    _append_link(lines, 2 * idx + 1, app_id, "HAS_ENTITLEMENT", ent_id)
     return ent_id

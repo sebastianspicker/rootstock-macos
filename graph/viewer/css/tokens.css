@@ -1,65 +1,62 @@
-/* Rootstock design tokens: a flat, dense security assessment interface (see DESIGN.md).
-   Blue is action and focus, violet is inferred or modeled, amber is a collection gap, and the
-   severity scale is only for severity. Canvas code reads several names here; keep them. */
+/* Rootstock design tokens (see DESIGN.md): neutral greys, and hues only for evidence.
+   Canvas code reads several names here, and the reports repeat the values they use;
+   scripts/check-design-copies.py compares them. */
 
 :root {
   color-scheme: light;
 
   /* Ground and surfaces */
-  --ink: #f4f6f9;
+  --ink: #ffffff;
   --ink-deep: #ffffff;
   --pane: #ffffff;
-  --pane-raised: #eef1f5;
-  --pane-selected: #e1ebfb;
-  --hover: rgba(15, 23, 42, 0.05);
-  --signal-dim: rgba(11, 92, 213, 0.1);
+  --pane-raised: #f4f4f4;
+  --pane-selected: #e8e8e8;
+  --hover: rgba(0, 0, 0, 0.05);
 
   /* Text and rules */
-  --text: #0f172a;
-  --muted: #475569;
-  --subtle: #5b6678;
-  --rule: #dde3ea;
-  /* Control borders: ≥ 3:1 against --ink-deep and --pane in both themes. */
-  --rule-strong: #768396;
+  --text: #111111;
+  --muted: #4a4a4a;
+  --subtle: #666666;
+  --rule: #dcdcdc;
+  --rule-strong: #7a7a7a;
 
-  /* Roles */
-  --action: #0b5cd5;
-  --link: #0b5cd5;
-  --action-strong: #0948a8;
+  /* Actions carry no hue */
+  --action: #111111;
+  --action-strong: #3d3d3d;
   --on-action: #ffffff;
-  --focus-ring: #0b5cd5;
-  --annotation: #6d28d9;
-  --annotation-dim: rgba(109, 40, 217, 0.08);
-  --path: var(--annotation);
-  --gap: #8a5a00;
-  --gap-rule: #b07d00;
-  --gap-dim: rgba(217, 154, 0, 0.12);
+  --focus-ring: #111111;
 
-  /* Severity */
+  /* Evidence: inferred material, severity, passed checks */
+  --annotation: #6d28d9;
+  --annotation-dim: rgba(109, 40, 217, 0.07);
   --critical: #b4123a;
   --high: #c2410c;
   --medium: #8f6a00;
   --low: #0e7490;
-  --info: #5b6678;
+  --info: #666666;
   --verified: #15803d;
   --on-severity: #ffffff;
 
   /* Graph canvas */
-  --edge: #475569;
-  --edge-faint: #334155;
+  --edge: #555555;
+  --edge-faint: #858585;
+
+  --shadow-float: 0 6px 20px rgba(0, 0, 0, 0.18);
+
+  /* Shared by both themes */
+  --path: var(--annotation);
+  --hatch: repeating-linear-gradient(135deg, var(--text) 0 1.5px, transparent 1.5px 5px);
 
   /* Type */
   --font-ui:
-    -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial,
-    sans-serif;
-  --font-mono:
-    "SF Mono", "JetBrains Mono", ui-monospace, Menlo, Consolas, "Liberation Mono", monospace;
-  --size-1: 11px;
-  --size-2: 12px;
-  --size-3: 13px;
-  --size-4: 14px;
-  --size-5: 16px;
-  --size-6: 20px;
+    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "SF Mono", ui-monospace, Menlo, Consolas, "Liberation Mono", monospace;
+  --size-1: 12px;
+  --size-2: 13px;
+  --size-3: 14px;
+  --size-4: 15px;
+  --size-5: 18px;
+  --size-6: 26px;
 
   /* Space (4px base) */
   --space-1: 4px;
@@ -69,93 +66,86 @@
   --space-5: 24px;
   --space-6: 32px;
   --space-7: 48px;
-  --sheet-gutter: clamp(16px, 4vw, 24px);
+  --gutter: clamp(16px, 2.5vw, 32px);
 
-  /* Shape, elevation, motion */
-  --radius: 4px;
-  --shadow-float: 0 8px 24px rgba(15, 23, 42, 0.16);
+  /* Shape and motion */
+  --radius: 2px;
+  --header-height: 52px;
   --duration: 120ms;
   --ease: cubic-bezier(0.2, 0, 0, 1);
 
-  --z-toolbar: 10;
-  --z-sticky: 20;
-  --z-backdrop: 30;
-  --z-drawer: 40;
+  /* Layers */
+  --z-toolbar: 5;
+  --z-sticky: 10;
+  --z-drawer: 20;
+  --z-tooltip: 30;
+  --z-backdrop: 40;
   --z-status: 50;
-  --z-tooltip: 60;
 }
 
-/* Dark: the same roles on a near-black ground. Keep both blocks identical. */
-@media (prefers-color-scheme: dark) {
+/* Dark is for screens only; paper gets the light tokens. */
+@media screen and (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --ink: #0d1117;
-    --ink-deep: #090c10;
-    --pane: #131820;
-    --pane-raised: #1a212b;
-    --pane-selected: #1c2b45;
-    --hover: rgba(148, 163, 184, 0.08);
-    --signal-dim: rgba(77, 148, 255, 0.14);
-    --text: #e6edf3;
-    --muted: #a6b1bd;
-    --subtle: #8a96a3;
-    --rule: #262e39;
-    --rule-strong: #6a7686;
-    --action: #1d6ae5;
-    --link: #4d94ff;
-    --action-strong: #1558c7;
-    --on-action: #ffffff;
-    --focus-ring: #4d94ff;
+    --ink: #111111;
+    --ink-deep: #0c0c0c;
+    --pane: #111111;
+    --pane-raised: #1c1c1c;
+    --pane-selected: #2b2b2b;
+    --hover: rgba(255, 255, 255, 0.07);
+    --text: #f2f2f2;
+    --muted: #b8b8b8;
+    --subtle: #999999;
+    --rule: #303030;
+    --rule-strong: #808080;
+    --action: #f2f2f2;
+    --action-strong: #cfcfcf;
+    --on-action: #111111;
+    --focus-ring: #f2f2f2;
     --annotation: #b392f0;
     --annotation-dim: rgba(179, 146, 240, 0.12);
-    --gap: #e3b341;
-    --gap-rule: #9e7a1e;
-    --gap-dim: rgba(227, 179, 65, 0.1);
     --critical: #ff5c7c;
     --high: #ff8f4d;
     --medium: #e8c547;
     --low: #4fc3d9;
-    --info: #8a96a3;
-    --verified: #56d364;
-    --on-severity: #0d1117;
-    --edge: #8b96a5;
-    --edge-faint: #6b7686;
-    --shadow-float: 0 8px 24px rgba(0, 0, 0, 0.5);
+    --info: #999999;
+    --verified: #5fcf80;
+    --on-severity: #111111;
+    --edge: #a6a6a6;
+    --edge-faint: #7a7a7a;
+    --shadow-float: 0 6px 20px rgba(0, 0, 0, 0.6);
   }
 }
 
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --ink: #0d1117;
-  --ink-deep: #090c10;
-  --pane: #131820;
-  --pane-raised: #1a212b;
-  --pane-selected: #1c2b45;
-  --hover: rgba(148, 163, 184, 0.08);
-  --signal-dim: rgba(77, 148, 255, 0.14);
-  --text: #e6edf3;
-  --muted: #a6b1bd;
-  --subtle: #8a96a3;
-  --rule: #262e39;
-  --rule-strong: #6a7686;
-  --action: #1d6ae5;
-  --link: #4d94ff;
-  --action-strong: #1558c7;
-  --on-action: #ffffff;
-  --focus-ring: #4d94ff;
-  --annotation: #b392f0;
-  --annotation-dim: rgba(179, 146, 240, 0.12);
-  --gap: #e3b341;
-  --gap-rule: #9e7a1e;
-  --gap-dim: rgba(227, 179, 65, 0.1);
-  --critical: #ff5c7c;
-  --high: #ff8f4d;
-  --medium: #e8c547;
-  --low: #4fc3d9;
-  --info: #8a96a3;
-  --verified: #56d364;
-  --on-severity: #0d1117;
-  --edge: #8b96a5;
-  --edge-faint: #6b7686;
-  --shadow-float: 0 8px 24px rgba(0, 0, 0, 0.5);
+@media screen {
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --ink: #111111;
+    --ink-deep: #0c0c0c;
+    --pane: #111111;
+    --pane-raised: #1c1c1c;
+    --pane-selected: #2b2b2b;
+    --hover: rgba(255, 255, 255, 0.07);
+    --text: #f2f2f2;
+    --muted: #b8b8b8;
+    --subtle: #999999;
+    --rule: #303030;
+    --rule-strong: #808080;
+    --action: #f2f2f2;
+    --action-strong: #cfcfcf;
+    --on-action: #111111;
+    --focus-ring: #f2f2f2;
+    --annotation: #b392f0;
+    --annotation-dim: rgba(179, 146, 240, 0.12);
+    --critical: #ff5c7c;
+    --high: #ff8f4d;
+    --medium: #e8c547;
+    --low: #4fc3d9;
+    --info: #999999;
+    --verified: #5fcf80;
+    --on-severity: #111111;
+    --edge: #a6a6a6;
+    --edge-faint: #7a7a7a;
+    --shadow-float: 0 6px 20px rgba(0, 0, 0, 0.6);
+  }
 }

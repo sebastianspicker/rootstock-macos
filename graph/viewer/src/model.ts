@@ -17,93 +17,13 @@ import type {
 import { linkKey } from "./filtering";
 export { computeVisibility, linkKey } from "./filtering";
 
-const DEFAULT_COLOR = "#8c99a8";
-const HEX_COLOR = /^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i;
+const SEVERITIES = ["critical", "high", "medium", "low", "informational"];
 
-function digits(value: string): boolean {
-  return value.length > 0 && [...value].every((character) => character >= "0" && character <= "9");
-}
-
-function decimal(value: string): boolean {
-  const parts = value.split(".");
-  return parts.length <= 2 && parts.every(digits);
-}
-
-function percentage(value: string): boolean {
-  return value.endsWith("%") && decimal(value.slice(0, -1)) && Number(value.slice(0, -1)) <= 100;
-}
-
-function rgbChannel(value: string): boolean {
-  return percentage(value) || (digits(value) && Number(value) <= 255);
-}
-
-function alphaChannel(value: string): boolean {
-  if (percentage(value)) return true;
-  const normalized = value.startsWith(".") ? `0${value}` : value;
-  return decimal(normalized) && Number(normalized) >= 0 && Number(normalized) <= 1;
-}
-
-function functionalColor(value: string): boolean {
-  const parsed = colorComponents(value);
-  if (!parsed) return false;
-  return parsed.name.startsWith("rgb") ? rgbComponents(parsed.parts) : hslComponents(parsed.parts);
-}
-
-type FunctionalColor = { name: "rgb" | "rgba" | "hsl" | "hsla"; parts: string[] };
-
-function colorComponents(value: string): FunctionalColor | null {
-  const parsed = parenthesizedValue(value);
-  if (!parsed) return null;
-  const name = parsed.name.toLowerCase();
-  if (!functionalName(name)) return null;
-  const parts = parsed.body.split(",").map((part) => part.trim());
-  return expectedComponentCount(name, parts.length) ? { name, parts } : null;
-}
-
-function parenthesizedValue(value: string): { name: string; body: string } | null {
-  const open = value.indexOf("(");
-  if (open < 1) return null;
-  if (!value.endsWith(")")) return null;
-  return { name: value.slice(0, open), body: value.slice(open + 1, -1) };
-}
-
-function functionalName(value: string): value is FunctionalColor["name"] {
-  return ["rgb", "rgba", "hsl", "hsla"].includes(value);
-}
-
-function expectedComponentCount(name: FunctionalColor["name"], count: number): boolean {
-  return count === (name.endsWith("a") ? 4 : 3);
-}
-
-function rgbComponents(parts: string[]): boolean {
-  return parts.slice(0, 3).every(rgbChannel) && optionalAlpha(parts);
-}
-
-function hslComponents(parts: string[]): boolean {
-  return hslTriplet(parts) && optionalAlpha(parts);
-}
-
-function hslTriplet(parts: string[]): boolean {
-  return [hueChannel(parts[0] ?? ""), percentage(parts[1] ?? ""), percentage(parts[2] ?? "")].every(
-    Boolean,
-  );
-}
-
-function optionalAlpha(parts: string[]): boolean {
-  return parts.length < 4 || alphaChannel(parts[3] ?? "");
-}
-
-function hueChannel(value: string): boolean {
-  const unsigned = value.startsWith("-") ? value.slice(1) : value;
-  const unit = ["grad", "turn", "deg", "rad"].find((candidate) => unsigned.endsWith(candidate));
-  const magnitude = unit ? unsigned.slice(0, -unit.length) : unsigned;
-  return decimal(magnitude);
-}
-
-export function safeNodeColor(value: unknown): string {
-  if (typeof value !== "string") return DEFAULT_COLOR;
-  const color = value.trim();
-  return HEX_COLOR.test(color) || functionalColor(color) ? color : DEFAULT_COLOR;
+/** The recorded level, or "" for a node without one: a missing score is not a low one. */
+export function nodeSeverity(node: ViewerNode): string {
+  const value = node.properties.risk_level ?? node.properties.severity;
+  const level = typeof value === "string" ? value.toLowerCase() : "";
+  return SEVERITIES.includes(level) ? level : "";
 }
 
 /** Splits a PascalCase kind into words and keeps acronyms whole: HasTCCGrant → Has TCC Grant. */
@@ -178,23 +98,10 @@ function buildNodeIndexes(
   return { nodeById, searchTextById, kindMeta };
 }
 
-const KIND_COLOR_LIMIT = 4;
-
 function updateKindMeta(kindMeta: Map<string, KindMeta>, node: ViewerNode): void {
   const existing = kindMeta.get(node.kind);
-  const color = safeNodeColor(node.properties._color);
-  if (existing) {
-    existing.count += 1;
-    if (existing.colors.length < KIND_COLOR_LIMIT && !existing.colors.includes(color))
-      existing.colors.push(color);
-  } else {
-    kindMeta.set(node.kind, {
-      color,
-      colors: [color],
-      count: 1,
-      label: displayKind(node.kind),
-    });
-  }
+  if (existing) existing.count += 1;
+  else kindMeta.set(node.kind, { count: 1, label: displayKind(node.kind) });
 }
 
 function buildEdgeIndexes(
@@ -282,7 +189,7 @@ export function createViewerState(
 ): ViewerState {
   const graph = buildGraphModel(payload);
   return {
-    workspace: "triage",
+    workspace: "overview",
     graph,
     filters: {
       activeNodeKinds: new Set(graph.kindMeta.keys()),
@@ -351,8 +258,10 @@ function resetSelection(state: ViewerState): void {
   state.selection.clustered = false;
 }
 
-export function nodeRadius(model: GraphModel, nodeId: NodeId): number {
-  return Math.min(12 + Math.sqrt(model.degreeById.get(nodeId) ?? 0) * 2.5, 20);
+/** World radius; a zoomed-out view enlarges nodes a little so their shape and code stay readable. */
+export function nodeRadius(model: GraphModel, nodeId: NodeId, zoom = 1): number {
+  const radius = Math.min(12 + Math.sqrt(model.degreeById.get(nodeId) ?? 0) * 2.5, 20);
+  return radius * Math.max(1, Math.min(2.6, 0.8 / zoom));
 }
 
 /** Finds the shortest directed path using edges unless they explicitly opt out of traversal. */

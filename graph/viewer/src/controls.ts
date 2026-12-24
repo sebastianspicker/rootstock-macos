@@ -15,7 +15,8 @@ import { resetFilters } from "./model";
 import { runPath, swapPathEndpoints } from "./paths";
 import type { Controller } from "./runtime";
 import type { ViewerDom } from "./dom";
-import type { Theme } from "./types";
+import { isPage } from "./workspace";
+import type { Theme, ViewerWorkspace } from "./types";
 
 export function wireControls(controller: Controller): void {
   wireFilterControls(controller);
@@ -56,27 +57,12 @@ function wireFilterControls(controller: Controller): void {
 
 function wireWorkspaceControls(controller: Controller): void {
   const { dom } = controller;
-  dom.tabExplore.addEventListener("click", () =>
-    controller.actions.selectTab(controller, "explore"),
-  );
-  dom.tabQueries.addEventListener("click", () =>
-    controller.actions.selectTab(controller, "queries"),
-  );
-  dom.navOverview.addEventListener("click", () => {
-    controller.actions.transitionWorkspace(controller, "triage", true);
-  });
-  dom.navPaths.addEventListener("click", () => {
-    controller.actions.transitionWorkspace(controller, "paths", true);
-  });
-  dom.navGraph.addEventListener("click", () => {
-    controller.actions.transitionWorkspace(controller, "graph", true);
-    controller.actions.resetViewport(controller);
-  });
-  dom.navQueries.addEventListener("click", () =>
-    controller.actions.transitionWorkspace(controller, "queries", true),
-  );
-  dom.navExports.addEventListener("click", () => controller.actions.exportPng(controller));
-  dom.navSettings.addEventListener("click", () => dom.themeSelect.focus());
+  for (const item of dom.navigation.querySelectorAll<HTMLButtonElement>("[data-workspace]"))
+    item.addEventListener("click", () => {
+      const workspace = item.dataset.workspace as ViewerWorkspace;
+      controller.actions.transitionWorkspace(controller, workspace, true);
+      if (workspace === "graph") controller.actions.resetViewport(controller);
+    });
 }
 
 function wireGraphControls(controller: Controller): void {
@@ -91,6 +77,7 @@ function wireGraphControls(controller: Controller): void {
     controller.actions.setClusteredLayout(controller, !state.selection.clustered);
     setPressed(dom.cluster, state.selection.clustered);
   });
+  dom.key.addEventListener("click", () => showKey(controller));
   dom.attack.addEventListener("click", () => {
     state.filters.attackPathsOnly = !state.filters.attackPathsOnly;
     setPressed(dom.attack, state.filters.attackPathsOnly);
@@ -107,11 +94,20 @@ function wireGraphControls(controller: Controller): void {
   dom.exportPng.addEventListener("click", () => controller.actions.exportPng(controller));
   dom.zoomIn.addEventListener("click", () => controller.actions.zoomViewport(controller, 1.25));
   dom.zoomOut.addEventListener("click", () => controller.actions.zoomViewport(controller, 0.8));
-  dom.zoomFit.addEventListener("click", () => controller.actions.resetViewport(controller));
   dom.focusExit.addEventListener("click", () => controller.actions.exitFocusMode(controller));
   dom.themeSelect.addEventListener("change", () =>
     controller.actions.applyTheme(controller, dom.themeSelect.value as Theme),
   );
+}
+
+/** The key shares the evidence panel, so showing it closes whatever is open there. */
+function showKey(controller: Controller): void {
+  const { graphKey } = controller.dom;
+  controller.actions.closeInspector(controller);
+  controller.actions.closeResults(controller);
+  graphKey.open = true;
+  graphKey.scrollIntoView({ block: "nearest" });
+  graphKey.querySelector("summary")?.focus();
 }
 
 function wirePathControls(controller: Controller): void {
@@ -168,17 +164,18 @@ function wireLiveControls(controller: Controller): void {
   });
 }
 
-function folioIsVisible(): boolean {
-  return (
-    document.body.classList.contains("folio-enabled") &&
-    !document.body.classList.contains("graph-tools-open")
-  );
+/** Set with the workspace: Overview and Report have no graph shortcuts. */
+function pageIsVisible(): boolean {
+  return document.body.classList.contains("page-view");
 }
+
 function wireKeyboardShortcuts(controller: Controller, dom: ViewerDom): void {
   document.addEventListener("keydown", (event) => {
+    // The token dialog makes everything behind it inert, so no key may act there either.
+    if (!dom.connectionGate.hidden) return;
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
       event.preventDefault();
-      focusSearch(dom);
+      focusSearch(controller);
       return;
     }
     if (event.key === "Escape") {
@@ -196,23 +193,22 @@ function handleEscape(controller: Controller, dom: ViewerDom, event: KeyboardEve
     controller.actions.hideContextMenu(controller);
     return;
   }
-  if (!folioIsVisible() && !inTextField(event.target)) dismissTransientUi(controller);
+  if (!pageIsVisible() && !inTextField(event.target)) dismissTransientUi(controller);
 }
 
-function focusSearch(dom: ViewerDom): void {
-  document
-    .querySelector<HTMLButtonElement>(
-      "body.folio-enabled:not(.graph-tools-open) .folio-topbar button",
-    )
-    ?.click();
-  dom.search.focus();
-  dom.search.select();
+/** The node index is hidden on the pages and in Queries, so search opens the graph there. */
+function focusSearch(controller: Controller): void {
+  const { workspace } = controller.state;
+  if (isPage(workspace) || workspace === "queries")
+    controller.actions.transitionWorkspace(controller, "graph");
+  controller.dom.search.focus();
+  controller.dom.search.select();
 }
 
 /** Single-key shortcuts never fire with modifiers or while a control has focus (WCAG 2.1.4). */
 export function shortcutIgnored(event: KeyboardEvent): boolean {
   return (
-    folioIsVisible() ||
+    pageIsVisible() ||
     event.metaKey ||
     event.ctrlKey ||
     event.altKey ||
@@ -232,9 +228,11 @@ function editableTarget(target: EventTarget | null): boolean {
 }
 
 function shortcutAction(controller: Controller, dom: ViewerDom, key: string): (() => void) | null {
+  if (key.toLowerCase() === "p")
+    return () => controller.actions.transitionWorkspace(controller, "paths", true);
+  // The other keys act on the canvas and its toolbar, which only Graph shows.
+  if (controller.state.workspace !== "graph") return null;
   const actions: Record<string, () => void> = {
-    escape: () => dismissTransientUi(controller),
-    p: () => controller.actions.transitionWorkspace(controller, "paths", true),
     l: () => dom.labels.click(),
     a: () => dom.attack.click(),
     r: () => controller.actions.resetViewport(controller),
@@ -242,8 +240,10 @@ function shortcutAction(controller: Controller, dom: ViewerDom, key: string): ((
   return actions[key.toLowerCase()] ?? null;
 }
 
-function dismissTransientUi(controller: Controller): void {
-  controller.actions.resetPath(controller);
+export function dismissTransientUi(controller: Controller): void {
+  // Findings and Queries do not show the path, so Escape must not drop it unseen.
+  const { workspace } = controller.state;
+  if (workspace === "graph" || workspace === "paths") controller.actions.resetPath(controller);
   controller.actions.exitFocusMode(controller);
   controller.actions.closeInspector(controller);
 }

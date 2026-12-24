@@ -3,19 +3,15 @@
 export { renderNodeList, resetNodeList } from "./node-list";
 
 import { element } from "./runtime";
-import { displayKind } from "./model";
-import { kindSwatch, renderGraphKey } from "./legend";
+import { displayKind, nodeSeverity } from "./model";
+import { isPartialCollection } from "./folio-data";
+import { kindMark } from "./kinds";
+import { renderGraphKey } from "./legend";
 import type { Controller } from "./runtime";
 
-function renderMetadataSummary(
-  controller: Controller,
-  hostname: string,
-  generatedAt: Date | null,
-): void {
+function renderMetadataSummary(controller: Controller, hostname: string): void {
   controller.dom.metaInfo.textContent = hostname || "provenance unavailable";
-  setTimestamp(controller.dom.snapshotTime, generatedAt);
-  controller.dom.nodeCount.textContent = String(controller.state.graph.nodes.length);
-  controller.dom.edgeCount.textContent = String(controller.state.graph.links.length);
+  controller.dom.coverageChip.hidden = !isPartialCollection(controller.state.graph);
   controller.dom.provenanceSource.textContent =
     typeof controller.state.graph.payload.metadata?.source === "string"
       ? controller.state.graph.payload.metadata.source
@@ -39,17 +35,16 @@ function renderProvenanceStatus(controller: Controller, metadata: Record<string,
   ).length;
   const status = recordedStages === 4 ? "Recorded" : recordedStages > 0 ? "Partial" : "Unavailable";
   controller.dom.provenanceStatus.textContent = status;
-  controller.dom.provenanceStatus.dataset.state = status.toLowerCase();
-  // The chip itself carries the state: CSS shows it only when evidence has gaps.
+  // The chip appears only when a stage is missing: that is a gap in the evidence.
   const chip = controller.dom.provenanceStatus.closest<HTMLElement>(".provenance-chip");
-  if (chip) chip.dataset.state = status.toLowerCase();
+  if (chip) chip.hidden = status === "Recorded";
 }
 
 export function renderMetadata(controller: Controller): void {
   const metadata = controller.state.graph.payload.metadata ?? {};
   const hostname = typeof metadata.hostname === "string" ? metadata.hostname : "";
   const generatedAt = metadataTimestamp(metadata.generated_at);
-  renderMetadataSummary(controller, hostname, generatedAt);
+  renderMetadataSummary(controller, hostname);
   renderTimeline(controller, metadata, generatedAt);
   renderProvenanceStatus(controller, metadata);
 }
@@ -108,7 +103,7 @@ export function riskLabel(value: unknown): string {
 function riskMetric(risk: string, count: number): HTMLDivElement {
   return element("div", { class: `risk-metric ${risk}` }, [
     element("strong", { text: String(count) }),
-    element("span", { text: `${risk[0]?.toUpperCase()}${risk.slice(1)}` }),
+    element("span", { text: risk }),
   ]);
 }
 
@@ -116,11 +111,11 @@ export function renderStats(controller: Controller): void {
   controller.dom.stats.replaceChildren(
     element("span", {
       class: "stat-item",
-      text: `${controller.state.render.visibleNodeIds.size} visible nodes`,
+      text: `${controller.state.render.visibleNodeIds.size} nodes`,
     }),
     element("span", {
       class: "stat-item",
-      text: `${controller.state.render.visibleLinkIndexes.size} visible edges`,
+      text: `${controller.state.render.visibleLinkIndexes.size} edges`,
     }),
   );
 }
@@ -129,7 +124,7 @@ export function nodeListItem(
   controller: Controller,
   node: Controller["state"]["graph"]["nodes"][number],
 ): HTMLLIElement {
-  const risk = riskLabel(node.properties.risk_level ?? node.properties.severity) || "informational";
+  const risk = nodeSeverity(node) || "unscored";
   const button = element(
     "button",
     {
@@ -139,7 +134,7 @@ export function nodeListItem(
       "aria-current": String(controller.state.selection.selectedId === node.id),
     },
     [
-      element("span", { class: `node-symbol node-severity-${risk}`, "aria-hidden": "true" }),
+      kindMark(node.kind),
       element("span", { class: "node-list-label", text: node.label ?? node.id }),
       element("span", {
         class: `node-list-risk ${risk}`,
@@ -179,7 +174,7 @@ function nodeFilterItems(controller: Controller): HTMLLabelElement[] {
         kind,
         info.label,
         info.count,
-        info.colors,
+        kindMark(kind),
         controller.state.filters.activeNodeKinds,
       ),
     );
@@ -205,7 +200,7 @@ function filterItem(
   kind: string,
   label: string,
   count: number,
-  colors: readonly string[] | null,
+  mark: HTMLElement | null,
   activeKinds: Set<string>,
 ): HTMLLabelElement {
   const checkbox = element("input", { type: "checkbox" }) as HTMLInputElement;
@@ -217,7 +212,7 @@ function filterItem(
     controller.actions.updateVisibility(controller);
   });
   const children: Node[] = [checkbox];
-  if (colors) children.push(kindSwatch(colors, false));
+  if (mark) children.push(mark);
   children.push(
     element("span", { text: label }),
     element("span", { class: "filter-count", text: String(count) }),

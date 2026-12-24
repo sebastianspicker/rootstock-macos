@@ -14,6 +14,16 @@ const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url))
 const defaultArtifact = path.join(repositoryRoot, "graph", "generated", "pages-demo", "index.html");
 const artifactPath = path.resolve(process.argv[2] ?? defaultArtifact);
 
+/** The one icon a page may embed: the brand favicon, byte for byte. */
+const favicon = await readFile(path.join(repositoryRoot, "docs/assets/brand/favicon.svg"), "utf8");
+const faviconTag = `<link rel="icon" href="data:image/svg+xml,${encodeURIComponent(favicon.trim())}">`;
+
+/** Removes that tag once, so every prohibited pattern still applies to everything else. */
+function withoutFavicon(html, page) {
+  if (!html.includes(faviconTag)) fail(`${page} does not embed docs/assets/brand/favicon.svg`);
+  return html.replace(faviconTag, () => "");
+}
+
 const requiredMarkers = [
   'data-rootstock-pages-demo="synthetic-graphite-laboratory-bench"',
   "Graphite Laboratory Bench (synthetic)",
@@ -86,8 +96,9 @@ function verifySyntheticGraph() {
 async function verifyTour() {
   const directory = path.dirname(artifactPath);
   const tour = await readFile(path.join(directory, "tour.html"), "utf8");
+  const remaining = withoutFavicon(tour, "tour");
   for (const { name, pattern } of prohibitedPatterns) {
-    if (pattern.test(tour)) fail(`tour contains ${name}`);
+    if (pattern.test(remaining)) fail(`tour contains ${name}`);
   }
   if (!tour.includes('href="./"') || !tour.includes("Synthetic data")) {
     fail("tour must link back to the demo and disclose synthetic data");
@@ -113,14 +124,15 @@ async function main() {
   verifySyntheticGraph();
   await verifyTour();
   const html = await readFile(artifactPath, "utf8");
-  if (!html.includes('<div id="app">') || !html.includes('id="graph-canvas"')) {
+  if (!html.includes('<div id="app"') || !html.includes('id="graph-canvas"')) {
     fail("artifact does not contain the interactive viewer mount");
   }
+  const remaining = withoutFavicon(html, "artifact");
   for (const marker of requiredMarkers) {
     if (!html.includes(marker)) fail(`artifact is missing required marker: ${marker}`);
   }
   for (const { name, pattern } of prohibitedPatterns) {
-    if (pattern.test(html)) fail(`artifact contains ${name}`);
+    if (pattern.test(remaining)) fail(`artifact contains ${name}`);
   }
   if (process.exitCode) return;
   console.log(`Verified static Pages demo: ${artifactPath}`);

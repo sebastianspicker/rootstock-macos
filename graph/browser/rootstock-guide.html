@@ -7,16 +7,25 @@
 -->
 <style>
   .guide {
-    --rs-ink: #061521;
-    --rs-pane: #091b28;
-    --rs-rule: #294353;
-    --rs-rule-strong: #3f5b6b;
-    --rs-text: #f3f6f7;
-    --rs-muted: #a9b7c3;
-    --rs-action: #3988ff;
+    --rs-ink: #ffffff;
+    --rs-pane-raised: #f4f4f4;
+    --rs-text: #111111;
+    --rs-muted: #4a4a4a;
+    --rs-rule: #dcdcdc;
+    --rs-focus-ring: #111111;
     color: var(--rs-text);
     background: var(--rs-ink);
-    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    .guide {
+      --rs-ink: #111111;
+      --rs-pane-raised: #1c1c1c;
+      --rs-text: #f2f2f2;
+      --rs-muted: #b8b8b8;
+      --rs-rule: #303030;
+      --rs-focus-ring: #f2f2f2;
+    }
   }
   .guide slide {
     min-height: 100%;
@@ -25,28 +34,28 @@
   }
   .guide h3 {
     padding-bottom: 12px;
-    border-bottom: 1px solid var(--rs-rule-strong);
+    border-bottom: 1px solid var(--rs-text);
     color: var(--rs-text);
-    font-size: 28px;
-    font-weight: 620;
-    letter-spacing: -.025em;
+    font-size: 26px;
+    font-weight: 600;
+    letter-spacing: -.01em;
   }
-  .guide h4, .guide h5 { color: var(--rs-text); font-weight: 650; }
+  .guide h4, .guide h5 { color: var(--rs-text); font-weight: 600; }
   .guide .lead, .guide .hint { color: var(--rs-muted); }
   .guide hr { border-color: var(--rs-rule); }
   .guide code, .guide pre {
     border-color: var(--rs-rule);
-    border-radius: 4px;
-    background: var(--rs-pane);
-    color: var(--rs-action);
-    font-family: "SF Mono", Menlo, Consolas, monospace;
+    border-radius: 2px;
+    background: var(--rs-pane-raised);
+    color: var(--rs-text);
+    font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
   }
-  .guide pre.runnable { border-left: 3px solid var(--rs-action); }
-  .guide table { border: 1px solid var(--rs-rule); }
+  .guide pre.runnable { border-left: 3px solid var(--rs-text); }
+  .guide table { border: 0; }
   .guide table th, .guide table td { border-color: var(--rs-rule); }
-  .guide table th { background: var(--rs-pane); color: var(--rs-muted); }
-  .guide a { color: var(--rs-action); }
-  .guide :focus-visible { outline: 2px solid var(--rs-action); outline-offset: 2px; }
+  .guide table th { color: var(--rs-muted); font-size: 12px; font-weight: 500; }
+  .guide a { color: var(--rs-text); text-decoration: underline; text-underline-offset: 3px; }
+  .guide :focus-visible { outline: 2px solid var(--rs-focus-ring); outline-offset: 2px; }
   @media (prefers-reduced-motion: reduce) {
     .guide *, .guide *::before, .guide *::after { scroll-behavior: auto !important; }
   }

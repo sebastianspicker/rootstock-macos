@@ -49,8 +49,8 @@ The implementation lives in `src/rootstock_graph/`:
 - `api_support/` holds the API routes (an `APIRouter`), schemas, dependencies,
   and report helpers; `api.py` is the ASGI app that includes them.
 - `category_predicates.py`, `constants.py`, `cypher.py`, `models.py`,
-  `neo4j.py`, `paths.py`, and `server_validation.py` are foundation modules
-  that every layer may use.
+  `neo4j.py`, `paths.py`, `report_style.py`, and `server_validation.py` are
+  foundation modules that every layer may use.
 
 Layers depend downward only: foundation, `vulnerability`, `ingestion`,
 `reporting`, `api_support`, `api`; `inference` sits on foundation and feeds

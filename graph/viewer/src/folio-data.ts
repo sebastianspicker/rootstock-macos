@@ -108,9 +108,6 @@ export function fdaEdges(graph: GraphModel, id: string): GraphEdge[] {
 export function deniedFdaEdges(graph: GraphModel, id: string): GraphEdge[] {
   return fdaGrants(graph, id, false);
 }
-export function edgeKindLabel(kind: string): string {
-  return kind.replace(/^rs_/, "").replace(/([a-z])([A-Z])/g, "$1 $2");
-}
 /** Kinds that rules, name or hash matching, or catalogue data produce without an `inferred` flag. */
 const DERIVED_KINDS = new Set(
   [
@@ -292,7 +289,7 @@ export function scopeMetadata(graph: GraphModel): {
       : value(metadata.hostname ?? computer.hostname);
   const collected =
     computers.length > 1
-      ? "Multiple host scans · review Graph tools for timestamps"
+      ? "Multiple host scans · each host node in Graph has its own timestamps"
       : value(metadata.collected_at ?? computer.scanned_at);
   return {
     host,

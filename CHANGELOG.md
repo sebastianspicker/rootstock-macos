@@ -1,5 +1,43 @@
 # Changelog
 
+## Unreleased — new design (2026-12-24)
+
+- New wordmark, mark, icon and social preview in `docs/assets/brand/`. `DESIGN.md`
+  describes the new look: neutral greys, and color only for severity, passed checks
+  and inferred relationships. Collection gaps are hatched and named.
+- Viewer:
+  - One header leads to Overview, Findings, Graph, Paths, Queries and Report. The
+    separate "Graph tools" view and its step bar are gone. A report can be prepared
+    without running a question first.
+  - Graph nodes show severity as fill and the kind as shape plus a two-letter code;
+    all 50 exported kinds have their own code. Before, colors named the kind, and two of
+    them were also the colors for "verified" and for collection gaps.
+  - The toolbar, counts and key no longer cover the graph. Labels keep their size at
+    every zoom, and one that would cover another is left out.
+  - Queries has its own page with a wider result panel. Cmd+K or Ctrl+K opens the node
+    search from every page.
+  - A node without a recorded level is called "unscored"; the node list, paths and
+    inspector called it "informational" before.
+  - A query or report that finishes or fails while another page is open is shown on its
+    own page at the next visit.
+  - Paths keeps chosen endpoints when you leave before searching. Escape drops a retained
+    path only in Graph and Paths. The path banner no longer covers "Show all", and no
+    shortcut acts behind the token dialog.
+  - The PNG export always shows the modeled-exposure caveat in full.
+  - The viewer prints on white, also with the dark theme.
+- Reports:
+  - The assessment, investigation, cve-scan and snapshot reports share one layout with
+    dark mode and print rules.
+  - Graphviz output is black on white and names each node's kind. Graphviz and Mermaid
+    draw inferred relationships dashed in violet. That now includes CVE matches and
+    candidates, catalogue links and guessed launch items, which Graphviz drew as
+    observed before. Mermaid diagrams highlight weak settings only.
+  - The Neo4j Browser style colors relationships by evidence basis, observed or
+    inferred, and no longer uses severity colors for node kinds.
+- `scripts/check-design-copies.py`, part of the `quality` lane, fails when a copied
+  design token or wordmark differs from its source, or when a color pair misses its
+  contrast.
+
 ## Unreleased — fourth audit pass (2026-12-23)
 
 Start with a fresh graph database: run `rootstock-graph-setup-schema`, import every

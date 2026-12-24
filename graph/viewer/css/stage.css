@@ -1,4 +1,91 @@
-/* Graph canvas, toolbar, zoom, key, banners, tooltip, context menu */
+/* Workspace header with the graph toolbar, the canvas, and the layers that float over it */
+
+#risk-posture {
+  grid-column: 2;
+  grid-row: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-5);
+  min-width: 0;
+  padding: var(--space-4) var(--space-5) var(--space-3);
+}
+#risk-posture h1 {
+  font-size: var(--size-5);
+}
+.risk-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-4);
+}
+.risk-metric {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  color: var(--muted);
+}
+.risk-metric::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  background: var(--info);
+}
+.risk-metric.critical::before {
+  background: var(--critical);
+}
+.risk-metric.high::before {
+  background: var(--high);
+}
+.risk-metric.medium::before {
+  background: var(--medium);
+}
+.risk-metric.low::before {
+  background: var(--low);
+}
+.risk-metric strong {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.workspace-caveat {
+  margin-left: auto;
+  color: var(--subtle);
+  font-size: var(--size-1);
+}
+
+/* Toolbar: a row of its own, so nothing covers the graph */
+#controls {
+  display: flex;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  margin: var(--space-2) 0 0 -6px;
+}
+#app:not([data-workspace="graph"]) #controls,
+#app:not([data-workspace="graph"]) #graph-canvas {
+  display: none;
+}
+#controls [role="group"] {
+  display: flex;
+  padding-right: var(--space-2);
+  border-right: 1px solid var(--rule);
+}
+#controls button {
+  min-height: 28px;
+  padding: 0 6px;
+  border-color: transparent;
+}
+#controls button[aria-pressed="true"] {
+  background: var(--pane-selected);
+  box-shadow: inset 0 -2px 0 var(--text);
+}
+#stats {
+  display: flex;
+  gap: var(--space-2);
+  margin-left: auto;
+  color: var(--subtle);
+  font-size: var(--size-1);
+}
 
 #graph-container {
   grid-column: 2;
@@ -7,310 +94,35 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  background-color: var(--ink-deep);
-}
-#graph-container[data-workspace="triage"] #graph-canvas,
-#graph-container[data-workspace="triage"] #controls,
-#graph-container[data-workspace="triage"] #zoom-controls,
-#graph-container[data-workspace="triage"] #stats,
-#graph-container[data-workspace="triage"] #graph-key,
-#graph-container[data-workspace="paths"] #graph-key,
-#graph-container[data-workspace="queries"] #graph-key,
-#graph-container[data-workspace="paths"] #graph-canvas,
-#graph-container[data-workspace="paths"] #controls,
-#graph-container[data-workspace="paths"] #zoom-controls,
-#graph-container[data-workspace="paths"] #stats,
-#graph-container[data-workspace="queries"] #graph-canvas,
-#graph-container[data-workspace="queries"] #controls,
-#graph-container[data-workspace="queries"] #zoom-controls,
-#graph-container[data-workspace="queries"] #stats {
-  visibility: hidden;
+  border-top: 1px solid var(--rule);
+  background: var(--ink-deep);
 }
 #graph-canvas {
-  position: relative;
-  z-index: 1;
-  touch-action: none;
-  display: block;
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
+  cursor: grab;
+  touch-action: none;
 }
 #graph-canvas.grabbing {
   cursor: grabbing;
 }
 
-/* Toolbar: one segmented group per role, floating above the canvas. */
-#controls {
-  position: absolute;
-  z-index: var(--z-toolbar);
-  top: auto;
-  bottom: 16px;
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  align-items: stretch;
-  gap: 0;
-  max-width: calc(100% - 96px);
-  padding: 0;
-  overflow: hidden;
+/* Floating layers */
+#tooltip,
+#context-menu,
+#focus-banner,
+#path-banner {
   border: 1px solid var(--rule-strong);
   border-radius: var(--radius);
   background: var(--pane);
   box-shadow: var(--shadow-float);
 }
-#controls [role="group"] {
-  display: flex;
-  gap: 0;
-}
-#controls [role="group"] + [role="group"],
-#controls > button {
-  border-left: 1px solid var(--rule-strong);
-}
-#controls button {
-  min-height: 32px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  color: var(--muted);
-  font-size: var(--size-2);
-  font-weight: 500;
-  white-space: nowrap;
-}
-#controls [role="group"] button + button {
-  border-left: 1px solid var(--rule);
-}
-#controls button:hover:not(:disabled) {
-  background: var(--hover);
-  color: var(--text);
-}
-/* --focus-ring is the action blue that keeps 4.5:1 as text on the wash in both themes. */
-#controls button.active,
-#controls button[aria-pressed="true"],
-#controls button[aria-pressed="true"]:hover:not(:disabled) {
-  background: var(--signal-dim);
-  color: var(--focus-ring);
-  font-weight: 600;
-}
-#controls button:focus-visible {
-  outline-offset: -2px;
-}
-#zoom-controls {
-  position: absolute;
-  z-index: var(--z-toolbar);
-  right: 16px;
-  bottom: 16px;
-  display: grid;
-  gap: 0;
-  overflow: hidden;
-  border: 1px solid var(--rule-strong);
-  border-radius: var(--radius);
-  background: var(--pane);
-  box-shadow: var(--shadow-float);
-}
-#zoom-controls button {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  min-height: 32px;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  color: var(--muted);
-}
-#zoom-controls button + button {
-  border-top: 1px solid var(--rule);
-}
-#zoom-controls .control-icon {
-  width: 14px;
-  height: 14px;
-}
-#zoom-controls button:hover:not(:disabled) {
-  background: var(--hover);
-  color: var(--text);
-}
-#zoom-controls button:focus-visible {
-  outline-offset: -2px;
-}
-#stats {
-  position: absolute;
-  z-index: var(--z-toolbar);
-  bottom: 16px;
-  left: 16px;
-  display: flex;
-  gap: 12px;
-  padding: 2px 0;
-  border: 0;
-  background: transparent;
-  color: var(--subtle);
-  font: var(--size-1) / 1.4 var(--font-mono);
-  font-variant-numeric: tabular-nums;
-}
-.stat-item {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-/* Graph key: floating panel pinned to the top left of the canvas */
-.stage-key {
-  position: absolute;
-  z-index: var(--z-toolbar);
-  top: 12px;
-  left: 12px;
-  width: 232px;
-  max-height: 60%;
-  overflow: auto;
-  border: 1px solid var(--rule-strong);
-  border-radius: var(--radius);
-  background: var(--pane);
-  box-shadow: var(--shadow-float);
-  color: var(--muted);
-  font: var(--size-2) / 1.35 var(--font-ui);
-  scrollbar-width: thin;
-}
-.stage-key summary {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 32px;
-  padding: 0 10px;
-  background: var(--pane-raised);
-  color: var(--subtle);
-  cursor: pointer;
-  list-style: none;
-  font: 600 var(--size-1) / 1 var(--font-ui);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-.stage-key[open] summary {
-  border-bottom: 1px solid var(--rule);
-}
-.stage-key summary::-webkit-details-marker {
-  display: none;
-}
-.stage-key summary::before {
-  content: "›";
-  display: inline-block;
-  width: 8px;
-  font-size: var(--size-3);
-  text-align: center;
-}
-.stage-key[open] summary::before {
-  rotate: 90deg;
-}
-.stage-key summary:hover {
-  color: var(--text);
-}
-.stage-key summary:focus-visible {
-  outline-offset: -2px;
-}
-#graph-key-body {
-  padding: 0 10px 8px;
-}
-.key-section h3 {
-  margin: 10px 0 4px;
-  color: var(--subtle);
-  font: 600 var(--size-1) / 1.2 var(--font-ui);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-.key-section ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.key-row {
-  display: grid;
-  grid-template-columns: 36px minmax(0, 1fr);
-  align-items: center;
-  gap: 8px;
-  min-height: 22px;
-  color: var(--text);
-}
-.key-row .node-symbol {
-  justify-self: center;
-  margin-top: 0;
-}
-.key-sample {
-  display: block;
-  justify-self: center;
-  overflow: visible;
-}
-.key-line {
-  stroke: var(--edge);
-  stroke-width: 1.5;
-}
-.key-line.inferred {
-  stroke: var(--annotation);
-  stroke-dasharray: 6 4;
-}
-.key-line.on-path {
-  stroke: var(--path);
-  stroke-width: 3;
-}
-.key-head {
-  fill: var(--edge);
-}
-.key-end {
-  fill: var(--ink-deep);
-  stroke: var(--edge);
-  stroke-width: 1.2;
-}
-.key-shape {
-  fill: var(--pane-raised);
-  stroke: var(--text);
-  stroke-width: 1.25;
-}
-.key-owned {
-  justify-self: center;
-  width: 8px;
-  height: 8px;
-  background: var(--text);
-}
-.key-kind {
-  display: grid;
-  grid-template-columns: 10px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-height: 26px;
-  padding: 2px 4px;
-  border: 0;
-  border-radius: var(--radius);
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  text-align: left;
-}
-.key-kind .color-dot {
-  justify-self: center;
-}
-.key-kind:hover:not(:disabled) {
-  background: var(--hover);
-}
-.key-kind[aria-pressed="false"] {
-  color: var(--subtle);
-  text-decoration: line-through;
-}
-.key-kind[aria-pressed="false"] .color-dot {
-  opacity: 0.35;
-}
-
-/* Tooltip and context menu: floating layers */
 #tooltip {
-  position: absolute;
   z-index: var(--z-tooltip);
   max-width: 320px;
-  padding: 6px 10px;
-  border: 1px solid var(--rule-strong);
-  border-radius: var(--radius);
-  background: var(--pane);
-  box-shadow: var(--shadow-float);
-  font-size: var(--size-2);
+  padding: var(--space-2) var(--space-3);
   opacity: 0;
   pointer-events: none;
 }
@@ -318,112 +130,66 @@
   opacity: 1;
 }
 .tt-label {
-  color: var(--text);
-  font-size: var(--size-3);
   font-weight: 600;
   overflow-wrap: anywhere;
 }
 .tt-kind {
   color: var(--muted);
-  font: var(--size-1) / 1.4 var(--font-mono);
+  font-size: var(--size-1);
 }
 #context-menu {
-  position: absolute;
   z-index: var(--z-drawer);
   display: none;
   min-width: 220px;
-  padding: 4px 0;
-  border: 1px solid var(--rule-strong);
-  border-radius: var(--radius);
-  background: var(--pane);
-  box-shadow: var(--shadow-float);
+  padding: var(--space-1) 0;
 }
 .ctx-item {
+  display: block;
   width: 100%;
-  min-height: 32px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 12px;
   border: 0;
   border-radius: 0;
-  background: transparent;
-  color: var(--text);
-  font-size: var(--size-3);
   text-align: left;
-}
-.ctx-item:hover:not(:disabled) {
-  background: var(--hover);
 }
 .ctx-item:focus-visible {
   outline-offset: -2px;
 }
-
-/* Focus and modeled path banners: compact bars at the top of the canvas */
+/* Both can be open at once: they stack, so neither covers the other's button. */
+#canvas-banners {
+  position: absolute;
+  z-index: var(--z-toolbar);
+  top: var(--space-3);
+  right: var(--space-4);
+  left: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  pointer-events: none;
+}
 #focus-banner,
 #path-banner {
-  position: absolute;
-  z-index: var(--z-sticky);
-  top: 48px;
-  left: 50%;
-  transform: translateX(-50%);
   display: none;
   align-items: center;
-  justify-content: center;
-  gap: 8px;
-  max-width: calc(100% - 48px);
-  min-height: 32px;
-  padding: 0 4px 0 12px;
-  border: 1px solid var(--rule-strong);
-  border-radius: var(--radius);
-  background: var(--pane);
-  box-shadow: var(--shadow-float);
-  white-space: nowrap;
-  color: var(--text);
-  font-size: var(--size-2);
-  font-weight: 400;
+  gap: var(--space-3);
+  max-width: 100%;
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
+  pointer-events: auto;
 }
 #focus-banner.visible,
 #path-banner.visible {
   display: flex;
 }
-#path-banner {
-  border-left: 3px solid var(--annotation);
-}
 #path-banner strong {
-  display: inline-flex;
-  align-items: center;
   color: var(--annotation);
-  font: 600 var(--size-1) / 1 var(--font-ui);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  white-space: nowrap;
 }
-#path-banner strong::before {
-  content: "";
-  display: inline-block;
-  width: 16px;
-  height: 0;
-  margin-right: 6px;
-  border-top: 2px dashed var(--path);
-}
-#path-banner > span[aria-hidden="true"] {
+.path-caveat {
   color: var(--subtle);
+  font-size: var(--size-1);
+  white-space: nowrap;
 }
 #path-banner button,
 #focus-banner button {
-  min-height: 24px;
-  padding: 0 8px;
-  border: 0;
-  background: transparent;
-  color: var(--focus-ring);
-  font-size: var(--size-2);
-  font-weight: 600;
-}
-#path-banner button:hover:not(:disabled),
-#focus-banner button:hover:not(:disabled) {
-  background: var(--hover);
-}
-.path-caveat {
-  color: var(--muted);
-  font-size: var(--size-1);
+  flex: none;
+  min-height: 26px;
 }

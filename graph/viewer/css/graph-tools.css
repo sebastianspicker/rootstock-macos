@@ -1,535 +1,268 @@
-/* Graph tools: workspace header, severity badges, triage queue, paths, queries */
+/* Findings, Paths and Queries workspaces, and the skip link */
 
-/* Skip link: hidden until focused, then a floating link at the top of the workspace */
 .skip-link {
   position: absolute;
   z-index: var(--z-status);
   top: var(--space-2);
   left: var(--space-2);
   padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--rule-strong);
-  border-radius: var(--radius);
-  background: var(--pane);
-  box-shadow: var(--shadow-float);
-  color: var(--text);
-  font: 600 var(--size-2) var(--font-ui);
+  background: var(--action);
+  color: var(--on-action);
+  font-weight: 600;
 }
 .skip-link:not(:focus) {
   width: 1px;
   height: 1px;
   padding: 0;
   overflow: hidden;
-  border: 0;
   clip-path: inset(50%);
-  white-space: nowrap;
-}
-#graph-container:focus {
-  outline: none;
 }
 
-/* Severity badge: solid fill with the word; unscored nodes use an outline. */
-.severity-badge,
-.node-list-risk {
-  display: inline-flex;
-  align-items: center;
-  min-height: 18px;
-  padding: 0 6px;
-  border: 1px solid var(--info);
-  border-radius: 3px;
-  background: transparent;
-  color: var(--info);
-  font: 700 var(--size-1) / 16px var(--font-ui);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-.severity-badge.critical,
-.node-list-risk.critical {
-  border-color: var(--critical);
-  background: var(--critical);
-  color: var(--on-severity);
-}
-.severity-badge.high,
-.node-list-risk.high {
-  border-color: var(--high);
-  background: var(--high);
-  color: var(--on-severity);
-}
-.severity-badge.medium,
-.node-list-risk.medium {
-  border-color: var(--medium);
-  background: var(--medium);
-  color: var(--on-severity);
-}
-.severity-badge.low,
-.node-list-risk.low {
-  border-color: var(--low);
-  background: var(--low);
-  color: var(--on-severity);
-}
-
-/* Workspace header: title, severity summary, caveat */
-#risk-posture {
-  grid-column: 2;
-  grid-row: 1;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 8px 16px;
-  min-width: 0;
-  min-height: 52px;
-  padding: 8px 16px;
-  border-bottom: 1px solid var(--rule);
-  background: var(--pane);
-}
-.risk-heading {
-  display: flex;
-  flex-direction: row;
-  align-items: baseline;
-  gap: 8px;
-  padding: 0;
-  border-right: 0;
-}
-.risk-heading .eyebrow {
-  display: none;
-}
-.risk-heading h1,
-.risk-heading h2,
-#workspace-title {
-  color: var(--text);
-  font: 600 var(--size-5) / 1.25 var(--font-ui);
-  letter-spacing: 0;
-  text-transform: none;
-}
-.risk-summary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: stretch;
-  gap: 8px;
-  min-width: 0;
-}
-.risk-metric {
-  display: inline-flex;
-  flex-direction: row;
-  align-items: baseline;
-  gap: 6px;
-  min-width: 0;
-  padding: 2px 10px 2px 8px;
-  border: 1px solid var(--rule);
-  border-left: 3px solid var(--info);
-  border-radius: 0 var(--radius) var(--radius) 0;
-  background: var(--ink-deep);
-}
-.risk-metric.critical {
-  border-left-color: var(--critical);
-}
-.risk-metric.high {
-  border-left-color: var(--high);
-}
-.risk-metric.medium {
-  border-left-color: var(--medium);
-}
-.risk-metric.low {
-  border-left-color: var(--low);
-}
-.risk-metric strong {
-  order: 1;
-  color: var(--text);
-  font: 600 var(--size-6) / 1.2 var(--font-ui);
-  font-variant-numeric: tabular-nums;
-}
-.risk-metric span {
-  order: 2;
-  color: var(--subtle);
-  font: 600 var(--size-1) / 1.2 var(--font-ui);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-.workspace-caveat {
-  margin-left: auto;
-  color: var(--muted);
-  font-size: var(--size-2);
-  text-wrap: pretty;
-}
-/* Workspace panels (Triage, Paths, Queries) cover the canvas */
 .workspace-panel {
   position: absolute;
-  z-index: calc(var(--z-toolbar) + 1);
   inset: 0;
-  overflow: auto;
-  padding: 16px 24px 24px;
+  padding: var(--space-4) var(--space-5) var(--space-6);
+  overflow-y: auto;
   background: var(--ink);
-  font-size: var(--size-3);
 }
-#graph-workspace:not([hidden]) {
-  display: contents;
-}
-.workspace-panel[hidden] {
+#graph-workspace {
   display: none;
 }
-.workspace-panel-heading {
-  max-width: 960px;
-  margin: 0 0 16px;
-}
-.workspace-panel-heading .eyebrow {
-  color: var(--subtle);
-  font: 600 var(--size-1) / 1.2 var(--font-ui);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-.workspace-panel-heading h2 {
-  margin: 4px 0;
-  color: var(--text);
-  font: 600 18px / 1.3 var(--font-ui);
-}
-.workspace-panel-heading p:last-child {
-  color: var(--muted);
-  font-size: var(--size-3);
-  line-height: 1.45;
-}
-.workspace-panel > .empty-state {
-  max-width: 960px;
-  padding: 12px 16px;
-  border: 1px solid var(--rule);
-  border-radius: var(--radius);
-  background: var(--pane);
+.workspace-lead {
+  max-width: 75ch;
+  margin-bottom: var(--space-4);
 }
 
-/* Triage queue: a data table of findings grouped by severity */
-.triage-unscored {
-  display: block;
-  min-height: 32px;
-  margin: 0 0 var(--space-3);
-  padding: 0 12px;
-  background: var(--pane);
-  font-size: var(--size-2);
-}
-.triage-unscored[aria-pressed="true"] {
-  background: var(--signal-dim);
-}
-#triage-list {
-  max-width: 960px;
-  margin: 0;
-  padding: 0;
-  overflow: hidden;
-  border: 1px solid var(--rule);
-  border-radius: var(--radius);
-  background: var(--pane);
-  list-style: none;
-}
-#triage-list:empty {
-  display: none;
-}
+/* Findings: one list, a heading row per severity */
 .triage-section {
   display: flex;
   align-items: center;
-  min-height: 32px;
-  padding: 0 12px;
-  border-bottom: 1px solid var(--rule);
-  border-left: 3px solid var(--info);
-  background: var(--pane-raised);
-  color: var(--subtle);
-  font: 600 var(--size-1) / 1.2 var(--font-ui);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  gap: var(--space-2);
+  padding: var(--space-5) 0 var(--space-2);
+  border-bottom: 1px solid var(--text);
+  font-weight: 600;
 }
-.triage-section.critical {
-  border-left-color: var(--critical);
+.triage-section:first-child {
+  padding-top: 0;
 }
-.triage-section.high {
-  border-left-color: var(--high);
+.triage-section::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid var(--info);
 }
-.triage-section.medium {
-  border-left-color: var(--medium);
+.triage-section.critical::before {
+  border-color: var(--critical);
+  background: var(--critical);
 }
-.triage-section.low {
-  border-left-color: var(--low);
+.triage-section.high::before {
+  border-color: var(--high);
+  background: var(--high);
+}
+.triage-section.medium::before {
+  border-color: var(--medium);
+  background: var(--medium);
+}
+.triage-section.low::before {
+  border-color: var(--low);
+  background: var(--low);
 }
 .triage-item {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 8px;
   align-items: center;
-  padding-right: 12px;
+  gap: var(--space-4);
   border-bottom: 1px solid var(--rule);
-}
-.triage-item:last-child {
-  border-bottom: 0;
 }
 .triage-item:hover {
   background: var(--hover);
 }
 .triage-row {
   display: grid;
-  grid-template-columns: 12px minmax(0, 1fr) auto;
-  grid-template-rows: auto auto;
-  gap: 0 10px;
+  grid-template-columns: 24px minmax(0, 5fr) minmax(0, 6fr);
   align-items: center;
-  width: 100%;
-  min-height: 36px;
-  padding: 4px 0 4px 12px;
+  column-gap: var(--space-3);
+  min-height: 44px;
+  padding: var(--space-1) 0;
   border: 0;
   border-radius: 0;
-  background: transparent;
   text-align: left;
 }
 .triage-row:hover:not(:disabled) {
   background: transparent;
-  color: var(--text);
 }
-.triage-row:focus-visible {
-  outline-offset: -2px;
-}
-.triage-row .node-symbol {
-  margin-top: 0;
-  justify-self: center;
+.triage-row .kind-code {
+  grid-row: 1 / 3;
 }
 .triage-label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text);
+  grid-column: 2;
   font-size: var(--size-3);
   font-weight: 600;
-  line-height: 16px;
+  overflow-wrap: anywhere;
+}
+.triage-kind {
+  grid-column: 2;
+  color: var(--subtle);
+  font: var(--size-1) / 1.3 var(--font-ui);
 }
 .triage-meta {
   grid-column: 3;
   grid-row: 1 / 3;
-  max-width: 40ch;
   color: var(--muted);
-  font: var(--size-1) / 1.3 var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-}
-.triage-kind {
-  grid-column: 2;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--subtle);
-  font: var(--size-1) / 14px var(--font-mono);
+  font: var(--size-1) / 1.45 var(--font-ui);
 }
 .triage-inspect {
   min-height: 28px;
-  padding: 0 10px;
-  background: var(--pane);
-  font-size: var(--size-2);
-  white-space: nowrap;
+  padding: 0 var(--space-2);
+  border-color: transparent;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+#triage-unscored {
+  margin-top: var(--space-5);
 }
 
-/* Paths: endpoints, then the ordered steps with their relationship basis */
+/* Paths: endpoints, then the steps with their relationship between them */
 .path-fields {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px 16px;
-  max-width: 720px;
-  margin: 0 0 12px;
-}
-.path-fields label {
-  display: grid;
-  gap: 4px;
-  color: var(--subtle);
-  font: 600 var(--size-1) / 1.2 var(--font-ui);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  gap: var(--space-4);
+  max-width: 860px;
+  margin-bottom: var(--space-4);
 }
 .path-fields select {
-  min-height: 32px;
-  padding: 0 8px;
-  background: var(--ink-deep);
+  display: block;
+  width: 100%;
+  margin-top: var(--space-1);
   color: var(--text);
-  font: 400 var(--size-3) var(--font-ui);
-  letter-spacing: 0;
-  text-transform: none;
+  font: var(--size-2) / 1.4 var(--font-ui);
 }
-#paths-workspace .field-row,
-#paths-workspace .inline-status {
-  max-width: 720px;
-  margin-inline: 0;
+.inline-status:not(:empty) {
+  max-width: 75ch;
+  margin-top: var(--space-4);
 }
-#paths-workspace .field-row {
-  flex-wrap: wrap;
-}
-#paths-workspace .field-row > button {
-  min-height: 32px;
-  padding: 0 12px;
-  font-size: var(--size-3);
-}
-#paths-workspace .field-row > .secondary-action {
-  background: var(--pane);
-}
-#paths-workspace .inline-status:not(:empty) {
-  margin-top: 8px;
-  color: var(--muted);
-  font-size: var(--size-2);
-}
-#paths-workspace .path-result {
-  max-width: 720px;
-  margin: var(--space-4) 0 0;
+.path-result {
+  max-width: 860px;
+  margin-top: var(--space-5);
 }
 .path-steps {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  counter-reset: path-step;
+  counter-reset: step;
 }
 .path-step {
-  counter-increment: path-step;
   display: grid;
-  grid-template-columns: 20px 10px minmax(0, 1fr) auto;
+  grid-template-columns: 24px 24px minmax(0, 1fr) auto auto;
   align-items: center;
-  gap: 4px 10px;
+  gap: var(--space-3);
   min-height: 40px;
-  padding: 4px 12px 4px 8px;
+  padding: 0 var(--space-3) 0 0;
   border: 1px solid var(--rule-strong);
-  border-radius: var(--radius);
-  background: var(--pane);
+  counter-increment: step;
 }
 .path-step::before {
-  content: counter(path-step);
+  content: counter(step);
+  align-self: stretch;
   display: grid;
   place-items: center;
-  width: 20px;
-  height: 20px;
-  border: 1px solid var(--path);
-  border-radius: 50%;
-  color: var(--path);
-  font: 600 var(--size-1) / 1 var(--font-mono);
-  font-variant-numeric: tabular-nums;
-}
-.path-step:first-child {
-  border-color: var(--annotation);
-  background: var(--annotation-dim);
-}
-.path-step .node-symbol {
-  grid-row: auto;
-  margin-top: 0;
-  justify-self: center;
+  background: var(--path);
+  color: var(--ink);
+  font: 700 var(--size-1) / 1 var(--font-ui);
 }
 .path-step-node {
   justify-self: start;
-  min-width: 0;
-  min-height: 28px;
-  padding: 0 4px;
+  padding: 0;
   border: 0;
-  background: transparent;
-  color: var(--text);
-  font-size: var(--size-3);
   font-weight: 600;
   text-align: left;
-  overflow-wrap: anywhere;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
 }
 .path-step-node:hover:not(:disabled) {
-  background: var(--hover);
-  text-decoration: underline;
+  background: transparent;
+  text-decoration-thickness: 2px;
 }
-.path-step-kind {
+.path-step-kind,
+.path-edge-traversal,
+.path-steps-caveat {
   color: var(--subtle);
-  font: var(--size-1) var(--font-mono);
+  font-size: var(--size-1);
 }
 .path-edge {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-1) var(--space-3);
-  margin-left: 18px;
-  padding: var(--space-2) 0 var(--space-2) var(--space-4);
+  align-items: center;
+  gap: 0 var(--space-3);
+  min-height: 44px;
+  margin-left: 11px;
+  padding-left: var(--space-5);
   border-left: 2px solid var(--text);
-  color: var(--muted);
 }
 .path-edge.inferred {
   border-left: 2px dashed var(--annotation);
 }
 .path-edge.unknown {
   border-left: 2px dotted var(--subtle);
-  font-size: var(--size-2);
 }
-.path-edge-kind {
-  color: var(--text);
-  font: 500 var(--size-2) var(--font-mono);
-}
-.path-edge .folio-mark {
-  color: var(--text);
-  font: 600 var(--size-1) / 1.2 var(--font-ui);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-.path-edge.inferred .folio-mark {
-  color: var(--annotation);
-}
-.path-edge-traversal {
-  color: var(--subtle);
-  font-size: var(--size-1);
+.path-edge .folio-mark::before {
+  display: none;
 }
 .path-steps-caveat {
   margin-top: var(--space-3);
-  color: var(--muted);
-  font-size: var(--size-2);
 }
 
-/* Saved queries with parameters open a small inline form */
-.query-entry {
+/* Queries: custom Cypher first, then the saved list */
+#app[data-workspace="queries"] .risk-summary,
+#app:not([data-workspace="queries"]) .queries-hint,
+#app:not([data-workspace="graph"]) .graph-hint,
+#app[data-workspace="queries"] .selection-hint {
+  display: none;
+}
+#custom-query-section {
+  margin-bottom: var(--space-6);
+}
+#queries-workspace h2 {
+  margin-bottom: var(--space-2);
+}
+#cypher-input {
+  margin: var(--space-1) 0;
+}
+#custom-query-section .field-row {
+  align-items: center;
+  margin: var(--space-3) 0 var(--space-2);
+}
+.query-entry,
+#query-list > .query-item {
   border-bottom: 1px solid var(--rule);
 }
-.query-entry > .query-item {
-  border-bottom: 0;
+.query-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 36px;
+  padding: var(--space-1) 0;
+  border: 0;
+  border-radius: 0;
+  text-align: left;
+}
+.query-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cat-badge {
+  color: var(--subtle);
+  font-size: var(--size-1);
+  font-weight: 400;
 }
 .query-params {
   display: grid;
   gap: var(--space-1);
-  padding: var(--space-1) var(--space-3) var(--space-3) var(--space-6);
-  color: var(--subtle);
-  font-size: var(--size-1);
-}
-.query-params label {
-  color: var(--subtle);
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-.query-params input {
-  min-height: 32px;
-  font: var(--size-2) var(--font-mono);
+  max-width: 420px;
+  padding: 0 0 var(--space-4) 22px;
 }
 .query-params button {
   justify-self: start;
-  min-height: 32px;
-  margin-top: var(--space-1);
-  padding: 0 12px;
-  background: var(--pane);
-  font-size: var(--size-2);
-}
-
-/* Windows High Contrast: pressed state cannot rely on a background tint */
-@media (forced-colors: active) {
-  #controls button[aria-pressed="true"] {
-    border: 2px solid ButtonText;
-  }
-  .key-kind[aria-pressed="true"] {
-    outline: 2px solid ButtonText;
-    outline-offset: -2px;
-  }
-  /* Node colour is data, so the key's swatches keep their own colours */
-  .key-kind .color-dot {
-    forced-color-adjust: none;
-  }
-  /* Severity stays readable by shape; the fill must follow the system text colour */
-  .node-symbol,
-  .key-owned {
-    forced-color-adjust: none;
-    color: CanvasText;
-    background: CanvasText;
-  }
-  .node-severity-low,
-  .node-severity-informational {
-    background: transparent;
-  }
-  /* Badges keep their word and gain a system border once fills are dropped */
-  .severity-badge,
-  .node-list-risk {
-    border-color: CanvasText;
-  }
+  margin-top: var(--space-2);
 }

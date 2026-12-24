@@ -4,21 +4,12 @@ rootstock-graph-report-graphviz - Graphviz DOT format export for Rootstock graph
 CLI: rootstock-graph-report-graphviz --neo4j bolt://localhost:7687 --output graph.dot
      [--neo4j-user neo4j] [--neo4j-password ...]  (or NEO4J_PASSWORD; NEO4J_AUTH=none skips auth)
 
-Color coding (security dashboard palette for dark backgrounds):
-  Application    = #4a90d9  (steel blue - primary entities)
-  TCC_Permission = #e05252  (red - security-critical grants)
-  Entitlement    = #d4a843  (amber - capability markers)
-  XPC_Service    = #4caf7c  (green - service endpoints)
-  LaunchItem     = #d28f22  (orange - persistence mechanisms)
-  MDM_Profile    = #9c7ec2  (purple - management controls)
-  User           = #b0bec5  (grey - identity)
-  Keychain_Item  = #ab7fcc  (violet - credential stores)
-  Vulnerability  = #e04545  (bright red - threats)
-  Computer       = #5a9fd4  (blue - infrastructure)
+Nodes are drawn in ink on white. The shape and the second label line name the node type,
+so the diagram also works in print and without colour vision.
 
 Edge styles:
-  solid  = explicit relationships (imported directly from scan data)
-  dashed = inferred relationships (CAN_INJECT_INTO, CHILD_INHERITS_TCC, etc.)
+  solid  = observed relationships (imported directly from scan data)
+  dashed violet = inferred relationships (a rule, a match or catalogue data)
 """
 
 from __future__ import annotations
@@ -34,41 +25,15 @@ from neo4j.exceptions import DriverError, Neo4jError
 from ..ingestion.output_files import check_destination, write_atomic
 from ..neo4j import add_neo4j_args, auth_disabled
 from .opengraph_mapping import NODE_TYPE_MAP
-from .report_diagram_common import truncate
+from .report_diagram_common import INFERRED_RELS, truncate
 
 
-# ── Color / Style Tables ──────────────────────────────────────────────────────
+# ── Style Tables ──────────────────────────────────────────────────────────────
 
-NODE_COLORS: dict[str, str] = {
-    "Application": "#4a90d9",
-    "TCC_Permission": "#e05252",
-    "Entitlement": "#d4a843",
-    "XPC_Service": "#4caf7c",
-    "LaunchItem": "#d28f22",
-    "MDM_Profile": "#9c7ec2",
-    "User": "#b0bec5",
-    "Keychain_Item": "#ab7fcc",
-    "LocalGroup": "#6ca3d9",
-    "RemoteAccessService": "#e08850",
-    "FirewallPolicy": "#c75b28",
-    "AuthorizationRight": "#e06b5e",
-    "SudoersRule": "#e07a6a",
-    "CriticalFile": "#e06090",
-    "Computer": "#5a9fd4",
-    "Vulnerability": "#e04545",
-    "AttackTechnique": "#c92e2e",
-    "ThreatGroup": "#9e1e1e",
-    "SandboxProfile": "#2e8b4a",
-    "CWE": "#c98f13",
-    "Recommendation": "#3aad50",
-    "LoginSession": "#7ee787",
-    "KerberosArtifact": "#c297eb",
-}
-
-# Labels the OpenGraph mapping knows but this table does not get the mapping's colour,
-# so they are fetched and drawn instead of silently dropped or left grey.
-for _label, _info in NODE_TYPE_MAP.items():
-    NODE_COLORS.setdefault(_label, _info["color"])
+# The report colours of DESIGN.md on white; a diagram usually ends up on a page.
+INK = "#111111"
+MUTED = "#4a4a4a"
+INFERRED = "#6d28d9"
 
 # Shape mapping: node type -> Graphviz shape
 # Distinct shapes aid rapid identification by security professionals.
@@ -96,24 +61,8 @@ NODE_SHAPES: dict[str, str] = {
     "Recommendation": "cds",
 }
 
-# Relationships inferred at import time (always rendered dashed)
-INFERRED_RELS = {
-    "CAN_INJECT_INTO",
-    "CHILD_INHERITS_TCC",
-    "CAN_SEND_APPLE_EVENT",
-    "HAS_TRANSITIVE_FDA",
-    "MDM_OVERGRANT",
-    "SHARES_KEYCHAIN_GROUP",
-    "CAN_WRITE",
-    "PROTECTS",
-    "CAN_MODIFY_TCC",
-    "CAN_INJECT_SHELL",
-    "CAN_CONTROL_VIA_A11Y",
-    "CAN_BLIND_MONITORING",
-    "CAN_DEBUG",
-    "CAN_CHANGE_PASSWORD",
-    "CAN_READ_KERBEROS",
-}
+# Labels the OpenGraph mapping knows are fetched too; without an own shape they are ellipses.
+NODE_LABELS = tuple(dict.fromkeys((*NODE_SHAPES, *NODE_TYPE_MAP)))
 
 MAX_LABEL_LEN = 35
 
@@ -141,7 +90,7 @@ def fetch_graph_data(
     Returns:
         (nodes, edges, note) - two lists of property dicts, and what was cut off, if anything.
     """
-    label_filter = " OR ".join(f"n:{label}" for label in NODE_COLORS)
+    label_filter = " OR ".join(f"n:{label}" for label in NODE_LABELS)
 
     with driver.session() as session:
         node_result = session.run(
@@ -172,7 +121,9 @@ def fetch_graph_data(
             RETURN DISTINCT elementId(a) AS src_id,
                    elementId(b) AS dst_id,
                    type(r) AS rel_type,
-                   coalesce(r.inferred, false) AS inferred
+                   coalesce(
+                     r.inferred OR r.confidence = 'heuristic' OR r.match = 'team_id', false
+                   ) AS inferred
             LIMIT $limit
         """,
             {"limit": edge_limit + 1, "ids": [node["id"] for node in nodes]},
@@ -213,15 +164,14 @@ def generate_dot(nodes: list[dict], edges: list[dict], note: str | None = None) 
     """
     lines = [
         "digraph rootstock {",
-        '  graph [rankdir=LR fontname="Helvetica Neue" bgcolor="#0d1117" pad=0.5]',
-        '  node  [fontname="Helvetica Neue" fontsize=10 style="filled,rounded"'
-        ' fontcolor="#e6edf3" penwidth=1.5 color="#30363d"]',
-        '  edge  [fontname="Helvetica Neue" fontsize=8 fontcolor="#8b949e" color="#58a6ff"]',
+        '  graph [rankdir=LR fontname="Helvetica Neue" bgcolor="#ffffff" pad=0.5]',
+        f'  node  [fontname="Helvetica Neue" fontsize=10 fontcolor="{INK}" color="{INK}"]',
+        f'  edge  [fontname="Helvetica Neue" fontsize=8 fontcolor="{MUTED}" color="{INK}"]',
         "",
     ]
 
     if note:
-        lines.insert(2, f'  label="{escape_dot_string(note)}" labelloc=t fontcolor="#d29922"')
+        lines.insert(2, f'  label="{escape_dot_string(note)}" labelloc=t fontcolor="{INK}"')
 
     # elementId → dot identifier mapping
     id_map: dict[str, str] = {}
@@ -252,10 +202,10 @@ def _append_dot_node(
     dot_id = _quote_dot_id(_unique_dot_id(bundle if bundle else display, seen_dot_ids))
     id_map[raw_id] = dot_id
 
-    color = NODE_COLORS.get(node_type, "#444c56")
     label = escape_dot_string(truncate(display, MAX_LABEL_LEN))
+    kind = escape_dot_string(node_type.replace("_", " "))
     shape = NODE_SHAPES.get(node_type, "ellipse")
-    lines.append(f'  {dot_id} [label="{label}" fillcolor="{color}" shape={shape}]')
+    lines.append(f'  {dot_id} [label="{label}\\n{kind}" shape={shape}]')
 
 
 def _quote_dot_id(value: str) -> str:
@@ -282,22 +232,12 @@ def _append_dot_edge(lines: list[str], id_map: dict[str, str], edge: dict) -> No
         return
 
     is_inferred = edge.get("inferred", False) or rel in INFERRED_RELS
-    style = "dashed" if is_inferred else "solid"
-    edge_color = _edge_color(rel, is_inferred=is_inferred)
+    style, color, text = ("dashed", INFERRED, INFERRED) if is_inferred else ("solid", INK, MUTED)
     safe_rel = escape_dot_string(rel)
     lines.append(
         f'  {src_dot} -> {dst_dot} [label="{safe_rel}" style={style}'
-        f' color="{edge_color}" fontcolor="{edge_color}"]'
+        f' color="{color}" fontcolor="{text}"]'
     )
-
-
-def _edge_color(rel: str, *, is_inferred: bool) -> str:
-    high_risk_rels = {"CAN_INJECT_INTO", "CAN_MODIFY_TCC", "CAN_ESCAPE_SANDBOX"}
-    if rel in high_risk_rels:
-        return "#f85149"
-    if is_inferred:
-        return "#d29922"
-    return "#58a6ff"
 
 
 # ── CLI ───────────────────────────────────────────────────────────────────────

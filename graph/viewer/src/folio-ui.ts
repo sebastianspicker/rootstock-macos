@@ -8,13 +8,13 @@ import {
   deniedFdaEdges,
   coverageText,
   isPartialCollection,
-  edgeKindLabel,
+  scopeMetadata,
   edgeBasis,
   hostNodes,
   hostPosture,
 } from "./folio-data";
-import type { Controller } from "./runtime";
-import type { GraphEdge, GraphModel, Theme, ViewerNode } from "./types";
+import { displayKind } from "./model";
+import type { GraphEdge, GraphModel, ViewerNode } from "./types";
 export const el = element;
 export const para = (text: string, className = ""): HTMLParagraphElement =>
   el("p", { text, class: className });
@@ -28,38 +28,40 @@ export function button(text: string, action: () => void, primary = false): HTMLB
   control.addEventListener("click", action);
   return control;
 }
-/** Name/value pairs; `label` sets them as the labelled key-value table for scan metadata. */
-export function facts(rows: [string, string][], label = false): HTMLDListElement {
+export function facts(rows: [string, string][]): HTMLDListElement {
   return el(
     "dl",
-    { class: label ? "folio-facts folio-label" : "folio-facts" },
+    { class: "folio-facts" },
     rows.flatMap(([name, content]) => [el("dt", { text: name }), el("dd", { text: content })]),
   );
 }
-/** Opens the Graph tools workspace over the assessment flow. */
-export function openGraphTools(controller: Controller): void {
-  document.body.classList.add("graph-tools-open");
-  document.getElementById("graph-tools-toggle")?.setAttribute("aria-expanded", "true");
-  controller.dom.workspaceTitle.focus();
-  window.dispatchEvent(new Event("resize"));
-}
-/** Mirrors the Graph tools theme select so the assessment flow follows the same theme. */
-export function themeControl(controller: Controller): HTMLElement {
-  const shared = controller.dom.themeSelect;
-  const select = el("select", { id: "folio-theme", class: "folio-theme" });
-  for (const option of Array.from(shared.options))
-    select.append(el("option", { value: option.value, text: option.text }));
-  select.value = shared.value;
-  select.addEventListener("change", () => {
-    shared.value = select.value;
-    controller.actions.applyTheme(controller, select.value as Theme);
-  });
-  return el("div", { class: "folio-theme-field" }, [
-    el("label", { for: "folio-theme", class: "sr-only", text: "Theme" }),
-    select,
+/** One line that names the source on every page; the full metadata opens below it. */
+export function scanLine(
+  graph: GraphModel,
+  open: boolean,
+  onToggle: (open: boolean) => void,
+): HTMLElement {
+  const { host, collected, source, scope } = scopeMetadata(graph);
+  const synthetic = /synthetic|public.?demo/i.test(source);
+  const details = el("details", { class: "folio-scan", ...(open ? { open: "" } : {}) }, [
+    el("summary", {}, [
+      el("strong", { text: host }),
+      el("span", { class: "folio-code", text: collected }),
+      el("span", { text: scope }),
+      ...(synthetic ? [el("span", { class: "status-chip", text: "Synthetic example" })] : []),
+      el("span", { class: "folio-scan-toggle", text: "Scan details" }),
+    ]),
+    facts([
+      ["Source", source],
+      ["Collected", collected],
+      ["Scope", scope],
+      ["Coverage", "TCC · Code signing · Hardening · Injection (modeled)"],
+    ]),
   ]);
+  details.addEventListener("toggle", () => onToggle(details.open));
+  return details;
 }
-/** Coverage note; amber only when the scan reports collection errors or host coverage gaps. */
+/** Coverage note; hatched only when the scan reports collection errors or host coverage gaps. */
 export function warning(graph: GraphModel): HTMLElement {
   const partial = isPartialCollection(graph);
   return el("div", { class: partial ? "folio-warning" : "folio-warning neutral", role: "note" }, [
@@ -101,7 +103,7 @@ function hostBlock(host: ViewerNode): HTMLElement {
   const { level, findings, unknown } = hostPosture(host);
   const name = value(host.properties.hostname ?? host.label);
   const block = el("section", { class: "folio-posture", "aria-label": `Host posture: ${name}` }, [
-    el("h2", { class: "folio-section-label", text: "Host posture" }),
+    heading("Host posture"),
     para(name, "folio-code"),
     ...postureFindings(level, findings),
   ]);
@@ -123,16 +125,15 @@ export function riskReasonList(reasons: string[]): HTMLElement {
     reasons.map((reason) => el("li", { text: reason })),
   );
 }
-export function intro(title: string, text: string, step: string): HTMLElement {
+export function intro(title: string, text: string): HTMLElement {
   return el("header", { class: "folio-intro" }, [
-    para(step, "folio-sheet"),
     el("h1", { text: title, tabindex: "-1" }),
     para(text, "folio-lead"),
   ]);
 }
 /** Key to the evidence basis: what was recorded, what was inferred, and what is missing. */
-export function conventions(): HTMLElement {
-  return el("aside", { class: "folio-aside" }, [
+export function conventions(): HTMLElement[] {
+  return [
     heading("Evidence basis"),
     conventionList(),
     para(
@@ -143,7 +144,7 @@ export function conventions(): HTMLElement {
       "A modeled path is a chain of preconditions. It does not show that anything was exploited. This viewer never changes host settings.",
       "folio-note",
     ),
-  ]);
+  ];
 }
 /** The three bases as a definition list; `compact` drops the descriptions. */
 export function conventionList(compact = false): HTMLDListElement {
@@ -233,7 +234,7 @@ export function modeledPath(graph: GraphModel, node: ViewerNode): HTMLElement {
 function pathPointDetail(node: ViewerNode): string {
   for (const key of ["bundle_id", "service"])
     if (typeof node.properties[key] === "string") return node.properties[key];
-  return node.kind.replace(/^rs_/, "").replace(/([a-z])([A-Z])/g, "$1 $2");
+  return displayKind(node.kind);
 }
 /** Prefer a preferred key, then a traversable allowed relationship, then whatever is recorded. */
 function jointEdge(
@@ -262,7 +263,7 @@ function pathJoint(
   const edge = jointEdge(graph, from, to, preferred);
   const basis = edge ? edgeBasis(edge) : "unknown";
   return el("div", { class: `folio-path-edge ${basis}` }, [
-    el("code", { text: edge ? edgeKindLabel(edge.kind) : "Not recorded" }),
+    el("code", { text: edge ? displayKind(edge.kind) : "Not recorded" }),
     el("span", { class: `folio-mark ${basis}`, text: basis }),
   ]);
 }
@@ -335,20 +336,17 @@ export function recommendationList(nodes: ViewerNode[]): HTMLElement {
 }
 
 /** Restore a focused control when an asynchronous update replaces the document content. */
+const FOCUSABLE = "button, input, select, summary, [tabindex]";
 export function retainFolioFocus(root: HTMLElement): () => void {
   const active = document.activeElement;
-  const controls = Array.from(
-    root.querySelectorAll<HTMLElement>("button, input, select, [tabindex]"),
-  );
+  const controls = Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE));
   const index = controls.indexOf(active as HTMLElement);
   if (index < 0) return () => {};
   const identity = active?.getAttribute("id");
   const name = active?.getAttribute("name");
   const value = active?.getAttribute("value");
   return () => {
-    const current = Array.from(
-      root.querySelectorAll<HTMLElement>("button, input, select, [tabindex]"),
-    );
+    const current = Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE));
     const match = identity
       ? current.find((item) => item.id === identity)
       : current.find(

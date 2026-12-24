@@ -9,7 +9,7 @@ interface ResultsView {
   live: boolean;
   result: QueryResult | undefined;
   select(node: ViewerNode | undefined): void;
-  /** Opens a non-application row's node in Graph tools. */
+  /** Opens a non-application row's node in Graph. */
   inspect(node: ViewerNode): void;
 }
 const DEPTH_NOTE = "Live query 02 follows at most 5 relationships; a longer chain is not listed.";
@@ -109,19 +109,19 @@ export function renderResults(parent: HTMLElement, view: ResultsView): void {
   );
 }
 
-/** App rows open the evidence view; other rows open their node in Graph tools when it is unique. */
+/** App rows open the evidence view; other rows open their node in Graph when it is unique. */
 function inspectControl(view: ResultsView, row: Record<string, unknown>): HTMLElement {
   const app = matchApplication(view.graph, row);
   if (app) return button("Inspect evidence", () => view.select(app));
   const node = resultNode(view.graph, row);
-  if (node) return button("Open in Graph tools", () => view.inspect(node));
+  if (node) return button("Open in graph", () => view.inspect(node));
   const inspect = button("Inspect evidence", () => {});
   inspect.disabled = true;
   // The reason a row cannot be inspected is visible text, not only a tooltip.
   return el("div", {}, [
     inspect,
     para(
-      "No unique node in the loaded snapshot for this row. Use Graph tools for query and path details.",
+      "No unique node in the loaded snapshot for this row. Use Queries and Paths for details.",
       "field-help",
     ),
   ]);

@@ -267,7 +267,7 @@ Where in the code:
 
 Python graph code lives in `graph/src/rootstock_graph/`. Foundation modules
 (`category_predicates`, `constants`, `cypher`, `models`, `models_inventory`, `neo4j`, `paths`,
-`server_validation`) sit below `vulnerability`, `ingestion`, `reporting`,
+`report_style`, `server_validation`) sit below `vulnerability`, `ingestion`, `reporting`,
 `api_support` (routes, schemas, dependencies), and `api`; `inference` sits on
 the foundation and feeds `api_support`. The independent `investigation` layer
 uses foundation, vulnerability and ingestion helpers to produce offline findings

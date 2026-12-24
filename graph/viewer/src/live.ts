@@ -197,7 +197,7 @@ export function queryButton(controller: Controller, query: QueryDescriptor): HTM
       "aria-hidden": "true",
     }),
     element("span", { class: "query-name", text: `[${query.id}] ${query.name}` }),
-    element("span", { class: "cat-badge", text: query.category.split(" ")[0] ?? "Other" }),
+    element("span", { class: "cat-badge", text: query.category }),
   ]);
   const names = queryParameterNames(query.parameters);
   if (names.length === 0) {

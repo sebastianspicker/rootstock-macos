@@ -2,7 +2,8 @@
 
 import { ownedRequest, toggleOwned } from "./live";
 import { nodeKindDescription } from "./glossary";
-import { displayKind } from "./model";
+import { kindMark } from "./kinds";
+import { displayKind, nodeSeverity } from "./model";
 import { element, propertyValue } from "./runtime";
 import type { Controller } from "./runtime";
 import type { NodeId, ViewerNode } from "./types";
@@ -57,15 +58,13 @@ function prepareInspector(controller: Controller, nodeId: NodeId): void {
 }
 
 function inspectorSummary(node: ViewerNode): HTMLElement {
-  const risk = nodeRisk(node);
-  const kindLabel = displayNodeKind(node.kind);
+  const risk = nodeSeverity(node) || "unscored";
   const shortId = node.id.length <= 40 ? node.id : "";
-  const subtitle = shortId ? `${kindLabel} · ${shortId}` : kindLabel;
   const about = nodeKindDescription(node.kind);
   const children = [
-    summaryKicker(kindLabel, propertyText(node.properties.tier ?? node.properties.security_tier)),
+    summaryKicker(node, propertyText(node.properties.tier ?? node.properties.security_tier)),
     element("h3", { text: node.label ?? node.id }),
-    element("p", { class: "field-help", text: subtitle }),
+    ...(shortId ? [element("p", { class: "folio-code", text: shortId })] : []),
     summaryRiskLine(
       risk,
       propertyText(node.properties.risk_score ?? node.properties.score),
@@ -80,9 +79,10 @@ function propertyText(value: unknown): string {
   return typeof value === "string" || typeof value === "number" ? String(value) : "";
 }
 
-function summaryKicker(kindLabel: string, tier: string): HTMLElement {
+function summaryKicker(node: ViewerNode, tier: string): HTMLElement {
   const kicker = element("div", { class: "inspector-kicker-row" }, [
-    element("span", { class: "inspector-kicker", text: kindLabel }),
+    kindMark(node.kind),
+    element("span", { class: "inspector-kicker", text: displayKind(node.kind) }),
   ]);
   if (tier)
     kicker.appendChild(
@@ -238,23 +238,11 @@ function scrollBehavior(): ScrollBehavior {
   return matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
 }
 
-function displayNodeKind(kind: string): string {
-  return displayKind(kind);
-}
-
 function displayPropertyKey(key: string): string {
   return key
     .replace(/^_/, "")
     .replaceAll("_", " ")
     .replace(/^./, (character) => character.toUpperCase());
-}
-
-function nodeRisk(node: ViewerNode): string {
-  const risk = node.properties.risk_level ?? node.properties.severity;
-  return typeof risk === "string" &&
-    ["critical", "high", "medium", "low"].includes(risk.toLowerCase())
-    ? risk.toLowerCase()
-    : "informational";
 }
 
 function inspectorTabs(...panels: HTMLElement[]): HTMLDivElement {
@@ -395,10 +383,7 @@ export function recommendationCard(recommendation: ViewerNode): HTMLElement {
       text: text && text !== title ? text : "Graph recommendation",
     }),
   );
-  return element("div", { class: "recommendation-card" }, [
-    element("span", { class: "recommendation-marker", "aria-hidden": "true" }),
-    element("div", {}, body),
-  ]);
+  return element("div", { class: "recommendation-card" }, [element("div", {}, body)]);
 }
 
 function appendRecommendations(panel: HTMLElement, connected: ViewerNode[]): void {
@@ -418,7 +403,6 @@ function provenanceChain(controller: Controller): HTMLElement {
     const value = typeof metadata[key] === "string" ? metadata[key] : "Not recorded";
     section.appendChild(
       element("div", { class: "provenance-row" }, [
-        element("span", { "aria-hidden": "true", text: "⊙" }),
         element("strong", { text: label }),
         element("code", { text: value }),
       ]),

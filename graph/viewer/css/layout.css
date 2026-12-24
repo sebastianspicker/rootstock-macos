@@ -1,20 +1,43 @@
-/* App shell and Graph tools workbench grid */
+/* One shell: Overview and Report are pages that scroll, the other workspaces share a workbench */
 
 #app {
   display: grid;
-  grid-template-rows: 48px minmax(0, 1fr);
+  grid-template-rows: var(--header-height) minmax(0, 1fr) auto;
   height: 100dvh;
   min-width: 0;
-  background: var(--ink);
+  overflow: hidden;
 }
-
-/* Workbench columns: node index | Triage, Graph, Paths, Queries | evidence inspector. */
+#evidence-folio {
+  display: none;
+}
 #workspace-shell {
-  position: relative;
   display: grid;
-  grid-template-columns: 280px minmax(0, 1fr) 360px;
-  grid-template-rows: auto minmax(0, 1fr) 32px;
+  grid-template-columns: 288px minmax(0, 1fr) 360px;
+  grid-template-rows: auto minmax(0, 1fr) auto;
   min-width: 0;
   min-height: 0;
-  background: var(--ink);
+}
+
+/* Queries need no node index; their results get the width instead */
+#app[data-workspace="queries"] #workspace-shell {
+  grid-template-columns: 0 minmax(0, 2fr) minmax(0, 3fr);
+}
+#app[data-workspace="queries"] #sidebar {
+  display: none;
+}
+
+.page-view #app {
+  display: flex;
+  flex-direction: column;
+  height: auto;
+  min-height: 100dvh;
+  overflow: visible;
+}
+.page-view #workspace-shell {
+  display: none;
+}
+.page-view #evidence-folio {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
 }

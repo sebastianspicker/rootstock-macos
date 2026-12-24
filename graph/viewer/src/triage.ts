@@ -1,6 +1,8 @@
 /** Builds the deterministic, evidence-first triage queue. */
 
 import { element } from "./runtime";
+import { kindMark } from "./kinds";
+import { displayKind } from "./model";
 import { riskLabel } from "./view";
 import { edgeIsInferred } from "./canvas-edges";
 import type { Controller } from "./runtime";
@@ -78,13 +80,10 @@ function triageItem(controller: Controller, node: ViewerNode): HTMLLIElement {
     "button",
     { type: "button", class: "triage-row", "data-node-id": node.id },
     [
-      element("span", {
-        class: `node-symbol node-severity-${severity(node) === "unknown" ? "informational" : severity(node)}`,
-        "aria-hidden": "true",
-      }),
+      kindMark(node.kind),
       element("span", { class: "triage-label", text: label }),
       element("span", { class: "triage-meta", text: triageMeta(controller, node) }),
-      element("span", { class: "triage-kind", text: node.kind.replace(/^rs_/, "") }),
+      element("span", { class: "triage-kind", text: displayKind(node.kind) }),
     ],
   );
   dossier.addEventListener("click", () => {
