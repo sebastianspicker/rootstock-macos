@@ -25,7 +25,7 @@ public enum ArgumentRedaction {
     ]
 
     public static func redact(_ arguments: [String]) -> [String] {
-        let bounded = arguments.enumerated().map { $0.offset == 0 ? $0.element : bounded($0.element) }
+        let bounded = arguments.enumerated().map { $0.offset == 0 ? $0.element : Self.bounded($0.element) }
         return bounded.indices.map { index in
             index > 0 ? redact(at: index, of: bounded) : bounded[index]
         }
